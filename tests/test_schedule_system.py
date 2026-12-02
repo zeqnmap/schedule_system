@@ -199,6 +199,55 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(self.client.delete(f"/course_plans/{plan.json()['id']}").status_code, 200)
         self.assertEqual(self.client.delete(f"/subjects/{subject.json()['id']}").status_code, 200)
 
+    def test_teacher_workload_uses_allocated_hours_and_overlapping_calendar_weeks(self):
+        item = self.fixture()
+        item.term.end_date = date(2026, 9, 4)
+        other_teacher = models.Teacher(name="Второй преподаватель")
+        other_group = models.Group(number=346, course=1)
+        self.db.add_all([other_teacher, other_group])
+        self.db.flush()
+        item.plan.total_hours = 30
+        item.plan.teacher_hours = 12
+        item.plan.teacher2_id = other_teacher.id
+        item.plan.teacher2_hours = 8
+
+        later = models.GroupTerm(
+            academic_year_id=item.year.id, group_id=item.group.id, term_number=2,
+            name="2 семестр", start_week=3, weeks=1,
+            start_date=date(2026, 9, 14), end_date=date(2026, 9, 18),
+        )
+        overlap = models.GroupTerm(
+            academic_year_id=item.year.id, group_id=other_group.id, term_number=2,
+            name="2 семестр", start_week=1, weeks=1,
+            start_date=date(2026, 9, 1), end_date=date(2026, 9, 4),
+        )
+        self.db.add_all([later, overlap])
+        self.db.flush()
+        self.db.add_all([
+            models.CoursePlan(subject_name="Физика", total_hours=10, group_id=item.group.id,
+                              teacher_id=item.teacher.id, term_id=later.id),
+            models.CoursePlan(subject_name="Химия", total_hours=5, group_id=other_group.id,
+                              teacher_id=item.teacher.id, term_id=overlap.id),
+        ])
+        self.db.commit()
+
+        def workload(teacher_id, **params):
+            response = self.client.get("/teachers-workload/", params=params)
+            self.assertEqual(response.status_code, 200, response.text)
+            return next(row for row in response.json() if row["id"] == teacher_id)
+
+        first = workload(item.teacher.id, term_number=1)
+        second = workload(item.teacher.id, term_number=2, academic_year_id=item.year.id)
+        year = workload(item.teacher.id)
+        self.assertEqual((first["total_semester_hours"], first["assigned_weekly_hours"]), (12, 12))
+        self.assertEqual((second["total_semester_hours"], second["assigned_weekly_hours"]), (15, 10))
+        self.assertEqual(second["peak_week_start"], "2026-09-14")
+        self.assertEqual((year["total_semester_hours"], year["assigned_weekly_hours"]), (27, 17))
+        self.assertEqual(year["peak_week_start"], "2026-08-31")
+        self.assertEqual(workload(other_teacher.id, term_number=1)["total_semester_hours"], 8)
+        self.assertEqual(workload(other_teacher.id, term_number=2)["subject_loads"], [])
+        self.assertEqual(self.client.get("/teachers-workload/?term_number=3").status_code, 422)
+
     def test_academic_year_create_update_and_activate(self):
         self.fixture(with_plan=False)
         created = self.client.post("/academic-years/", json={

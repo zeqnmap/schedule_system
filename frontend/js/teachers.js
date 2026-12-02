@@ -1,10 +1,15 @@
-const { createApp, ref, computed, onMounted } = Vue;
+const { createApp, ref, computed, nextTick, onMounted } = Vue;
 
 createApp({
     setup() {
         const rooms = ref([]);
         const teachers = ref([]);
-        const workloads = ref([]);
+        const workloads = ref({});
+        const workloadYears = ref([]);
+        const workloadYearId = ref(null);
+        const workloadTerm = ref('');
+        const workloadStatus = ref('loading');
+        let workloadRequest = 0;
         const errorMessage = ref('');
         const weekDays = [
             { id: 1, name: 'Пн' }, { id: 2, name: 'Вт' }, { id: 3, name: 'Ср' },
@@ -15,19 +20,50 @@ createApp({
         const editingRoomId = ref(null);
         const newTeacher = ref({ name: '', room_id: null, max_hours_per_week: 30, working_days: defaultWorkingDays });
         const editingTeacherId = ref(null);
+        const teacherForm = ref(null);
+        const teacherNameInput = ref(null);
         const vacationEditorId = ref(null);
         const vacations = ref([]);
         const vacationForm = ref({ start_date: '', end_date: '' });
         const activeYear = ref(null);
         const vacationMonth = ref('');
 
+        const fetchWorkloads = async () => {
+            const request = ++workloadRequest;
+            workloadStatus.value = 'loading';
+            const params = new URLSearchParams();
+            if (workloadYearId.value) params.set('academic_year_id', workloadYearId.value);
+            if (workloadTerm.value) params.set('term_number', workloadTerm.value);
+            try {
+                const response = await fetch(`/teachers-workload/?${params}`);
+                if (!response.ok) throw new Error('Workload request failed');
+                const items = await response.json();
+                if (request === workloadRequest) {
+                    workloads.value = Object.fromEntries(items.map(item => [item.id, item]));
+                    workloadStatus.value = 'ready';
+                }
+            } catch {
+                if (request === workloadRequest) workloadStatus.value = 'error';
+            }
+        };
+
         const fetchData = async () => {
-            const [rRes, tRes, wRes, yRes] = await Promise.all([fetch('/rooms/'), fetch('/teachers/'), fetch('/teachers-workload/'), fetch('/academic-years/')]);
+            const [rRes, tRes, yRes] = await Promise.all([fetch('/rooms/'), fetch('/teachers/'), fetch('/academic-years/')]);
             if (rRes.ok) rooms.value = await rRes.json();
             if (tRes.ok) teachers.value = await tRes.json();
-            if (wRes.ok) workloads.value = await wRes.json();
-            if (yRes.ok) { const years = await yRes.json(); activeYear.value = years.find(year => year.is_active) || null; }
-            if (activeYear.value) { const vRes = await fetch(`/teacher-vacations/?academic_year_id=${activeYear.value.id}`); if (vRes.ok) vacations.value = await vRes.json(); }
+            if (yRes.ok) {
+                workloadYears.value = await yRes.json();
+                activeYear.value = workloadYears.value.find(year => year.is_active) || null;
+                if (!workloadYears.value.some(year => year.id === workloadYearId.value)) {
+                    workloadYearId.value = activeYear.value?.id ?? workloadYears.value[0]?.id ?? null;
+                }
+            }
+            const refreshVacations = async () => {
+                if (!activeYear.value) return;
+                const response = await fetch(`/teacher-vacations/?academic_year_id=${activeYear.value.id}`);
+                if (response.ok) vacations.value = await response.json();
+            };
+            await Promise.all([fetchWorkloads(), refreshVacations()]);
         };
         onMounted(fetchData);
 
@@ -37,7 +73,9 @@ createApp({
         });
         const getRoomName = id => rooms.value.find(r => r.id === id)?.name || '???';
         const getRoomOccupant = roomId => teachers.value.find(t => t.room_id === roomId)?.name || null;
-        const workload = teacher => workloads.value.find(item => item.id === teacher.id) || { assigned_weekly_hours: 0, max_hours_per_week: teacher.max_hours_per_week };
+        const emptyWorkload = { assigned_weekly_hours: 0, total_semester_hours: 0, subject_loads: [] };
+        const workload = teacher => workloads.value[teacher.id] || emptyWorkload;
+        const formatDate = value => value.split('-').reverse().join('.');
         const localDate = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
         const selectedVacationMonth = computed(() => new Date(`${vacationMonth.value || activeYear.value?.start_date?.slice(0, 7) || '2026-09'}-01T00:00:00`));
         const vacationMonthTitle = computed(() => selectedVacationMonth.value.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }));
@@ -70,9 +108,13 @@ createApp({
             resetTeacherForm();
             fetchData();
         };
-        const editTeacher = t => {
+        const editTeacher = async t => {
             editingTeacherId.value = t.id;
             newTeacher.value = { name: t.name, room_id: t.room_id, max_hours_per_week: t.max_hours_per_week, working_days: normalizeDays(t.working_days) };
+            await nextTick();
+            const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+            teacherForm.value?.scrollIntoView({ block: 'start', behavior });
+            teacherNameInput.value?.focus({ preventScroll: true });
         };
         const resetTeacherForm = () => {
             editingTeacherId.value = null;
@@ -101,6 +143,6 @@ createApp({
         const previousVacationMonth = () => { const value = selectedVacationMonth.value; vacationMonth.value = localDate(new Date(value.getFullYear(), value.getMonth() - 1, 1)).slice(0, 7); };
         const nextVacationMonth = () => { const value = selectedVacationMonth.value; vacationMonth.value = localDate(new Date(value.getFullYear(), value.getMonth() + 1, 1)).slice(0, 7); };
 
-        return { rooms, teachers, weekDays, newRoom, editingRoomId, newTeacher, editingTeacherId, vacationEditorId, vacationForm, activeYear, vacationMonth, vacationMonthTitle, vacationCalendarDays, availableRooms, saveRoom, editRoom, resetRoomForm, deleteRoom, saveTeacher, editTeacher, resetTeacherForm, deleteTeacher, openVacationEditor, closeVacationEditor, saveVacation, deleteVacation, selectVacationDate, previousVacationMonth, nextVacationMonth, teacherVacations, getRoomName, getRoomOccupant, formatWorkingDays, workload, errorMessage };
+        return { rooms, teachers, weekDays, newRoom, editingRoomId, newTeacher, editingTeacherId, teacherForm, teacherNameInput, vacationEditorId, vacationForm, activeYear, vacationMonth, vacationMonthTitle, vacationCalendarDays, availableRooms, saveRoom, editRoom, resetRoomForm, deleteRoom, saveTeacher, editTeacher, resetTeacherForm, deleteTeacher, openVacationEditor, closeVacationEditor, saveVacation, deleteVacation, selectVacationDate, previousVacationMonth, nextVacationMonth, teacherVacations, getRoomName, getRoomOccupant, formatWorkingDays, workload, workloadYears, workloadYearId, workloadTerm, workloadStatus, fetchWorkloads, formatDate, errorMessage };
     }
 }).component('searchable-select', SearchableSelect).mount('#app');
