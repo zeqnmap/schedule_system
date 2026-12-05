@@ -29,6 +29,19 @@ from backend.app import main
 
 
 class ScheduleSystemTests(unittest.TestCase):
+    def test_progress_separates_past_future_and_legacy_dates(self):
+        item = self.fixture()
+        for day, slot, lesson_date in ((1, 1, date(2026, 8, 31)), (2, 1, date(2026, 9, 1)), (3, 1, None)):
+            self.db.add(models.ScheduleEntry(group_id=item.group.id, term_id=item.term.id,
+                academic_year_id=item.year.id, week_number=1, day_of_week=day, time_slot=slot,
+                schedule_date=lesson_date, room_name="101", subject_name=item.plan.subject_name))
+        self.db.commit()
+        response = self.client.get("/plans-progress/", params={"term_id": item.term.id, "as_of": "2026-09-01"})
+        self.assertEqual(response.status_code, 200)
+        progress = response.json()[0]
+        self.assertEqual((progress["completed_hours"], progress["future_hours"], progress["undated_hours"]), (2, 1, 0))
+        self.assertEqual(progress["scheduled_hours"], 3)
+
     def test_failed_generation_preserves_existing_schedule_for_both_endpoints(self):
         item = self.fixture()
         entry = models.ScheduleEntry(

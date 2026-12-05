@@ -923,7 +923,8 @@ def delete_course_plan(plan_id: int, _: models.User = Depends(require_admin), db
 
 
 @app.get("/plans-progress/")
-def get_plans_progress(group_id: Optional[int] = None, academic_year_id: Optional[int] = None, term_id: Optional[int] = None, db: Session = Depends(database.get_db)):
+def get_plans_progress(group_id: Optional[int] = None, academic_year_id: Optional[int] = None, term_id: Optional[int] = None, as_of: Optional[date] = None, db: Session = Depends(database.get_db)):
+    as_of = as_of or date.today()
     query = db.query(models.CoursePlan)
     if group_id: query = query.filter(models.CoursePlan.group_id == group_id)
     if academic_year_id: query = query.filter(models.CoursePlan.academic_year_id == academic_year_id)
@@ -931,19 +932,31 @@ def get_plans_progress(group_id: Optional[int] = None, academic_year_id: Optiona
     plans = query.all()
     groups_dict = {g.id: g.number for g in db.query(models.Group).all()}
     teachers_dict = {t.id: t.name for t in db.query(models.Teacher).all()}
+    years = {year.id: year for year in db.query(models.AcademicYear).all()}
 
     result = []
     for p in plans:
-        actual_count = db.query(models.ScheduleEntry).filter(
+        entries_query = db.query(models.ScheduleEntry).filter(
             models.ScheduleEntry.group_id == p.group_id,
             models.ScheduleEntry.subject_name == p.subject_name,
-        ).count()
+        )
         if p.term_id:
-            actual_count = db.query(models.ScheduleEntry).filter(
-                models.ScheduleEntry.group_id == p.group_id,
-                models.ScheduleEntry.subject_name == p.subject_name,
-                models.ScheduleEntry.term_id == p.term_id,
-            ).count()
+            entries_query = entries_query.filter(models.ScheduleEntry.term_id == p.term_id)
+
+        entries = entries_query.all()
+        actual_count = len(entries)
+        completed_count = future_count = undated_count = 0
+        for entry in entries:
+            entry_date = entry.schedule_date
+            year = years.get(entry.academic_year_id)
+            if entry_date is None and year and entry.week_number and entry.day_of_week:
+                entry_date = solver.calendar_date_for_slot(year, entry.week_number, entry.day_of_week - 1)
+            if entry_date is None:
+                undated_count += 1
+            elif entry_date <= as_of:
+                completed_count += 1
+            else:
+                future_count += 1
 
         percentage = round((actual_count / p.total_hours * 100), 1) if p.total_hours > 0 else 0
         term = db.query(models.GroupTerm).filter_by(id=p.term_id).first() if p.term_id else None
@@ -957,6 +970,7 @@ def get_plans_progress(group_id: Optional[int] = None, academic_year_id: Optiona
                 else None
             ),
             "total_hours": p.total_hours, "scheduled_hours": actual_count, "diff": actual_count - p.total_hours,
+            "completed_hours": completed_count, "future_hours": future_count, "undated_hours": undated_count,
             "percentage": min(percentage, 100.0), "raw_percentage": percentage,
             "term_id": p.term_id, "term_name": term.name if term else "Семестр не указан"
         })

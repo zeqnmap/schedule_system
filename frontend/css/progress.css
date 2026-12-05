@@ -19,6 +19,7 @@ body { font-family: 'Inter', sans-serif; background-color: #F8FAFC; }
 .progress-card__hours span { color: #cbd5e1; font-size: 16px; }
 .progress-card__bar { height: 6px; overflow: hidden; background: #e2e8f0; border-radius: 999px; }
 .progress-card__bar > div { height: 100%; border-radius: inherit; transition: width .7s ease; }
+.progress-card__bar--detail { margin-top: 5px; }
 .progress-card__status { margin: 9px 0 0; font-size: 12px; font-weight: 800; line-height: 1.2; text-align: right; }
 @media (max-width: 640px) { .progress-card { grid-template-columns: 1fr; gap: 18px; padding: 21px 22px 20px 27px; } .progress-card__hours, .progress-card__status { text-align: left; } }
 body.dark-theme .progress-card { background: #242424; border-color: rgba(255,255,255,.1); box-shadow: 0 16px 34px -18px rgba(0,0,0,.68); }
