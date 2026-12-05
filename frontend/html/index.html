@@ -177,7 +177,7 @@
         </div>
 
         <!-- СЕТКА: ЖЕСТКАЯ ФИКСАЦИЯ И СТОПКА КАРТ (НАКАЛЫВАНИЕ) -->
-        <div class="grid min-w-0 gap-6" :class="showSaturday ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5'">
+        <div class="schedule-grid grid min-w-0 gap-6" :class="showSaturday ? 'schedule-grid--six' : 'schedule-grid--five'">
             <div v-for="day in (showSaturday ? 6 : 5)" :key="day" class="flex min-w-0 flex-col gap-4">
                 <div class="flex min-w-0 flex-col items-start gap-2 mb-1">
                     <div><h2 class="font-black text-slate-400 uppercase tracking-widest text-[11px]" :class="day === 6 ? 'text-indigo-400' : ''">{{ getDayName(day) }}</h2><p class="text-[10px] font-bold" :class="isBeforeTermStart(day) ? 'text-rose-400' : 'text-slate-400'">{{ formatDayDate(day) }}<span v-if="isBeforeTermStart(day)"> · до начала семестра</span></p></div>
