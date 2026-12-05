@@ -651,6 +651,31 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertFalse(created.json()["requires_room"])
         self.assertIsNone(created.json()["room_name"])
 
+    def test_term_limit_counts_classes_and_excludes_curator_hours(self):
+        item = self.fixture()
+        item.term.term_number = 2
+        item.term.weekly_hours_limit = 4
+        item.group.weekly_hours = 3
+        item.plan.total_hours = 8
+        self.db.add(models.CuratorHour(day_of_week=2, time_slot=5, duration=1, hour_type="information"))
+        self.db.commit()
+
+        success, message = solver.solve_global_week(
+            self.db, 1, [item.group], [item.teacher], [item.room], [item.plan],
+            terms_by_group={item.group.id: item.term},
+        )
+        self.assertTrue(success, message)
+        entries = self.db.query(models.ScheduleEntry).all()
+        self.assertEqual(len(entries), 4)
+        self.assertNotIn((2, 5), {(entry.day_of_week, entry.time_slot) for entry in entries})
+        self.db.commit()
+        response = self.client.post("/schedule/", json={
+            "term_id": item.term.id, "group_id": item.group.id, "week_number": 1,
+            "day_of_week": 3, "time_slot": 8, "room_name": "Без кабинета", "subject_name": "Математика",
+        })
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertIn("4 учебных часов", response.json()["detail"])
+
     def test_cp_sat_respects_teacher_working_days(self):
         item = self.fixture()
         item.teacher.working_days = "3"

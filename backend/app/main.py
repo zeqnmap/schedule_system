@@ -2061,6 +2061,14 @@ def validate_schedule_conflicts(data: schemas.ScheduleEntryBase, db: Session, ex
         term = db.query(models.GroupTerm).filter_by(id=data.term_id, group_id=data.group_id).first()
         if term and (target_date < term.start_date or target_date > term.end_date):
             raise HTTPException(status_code=409, detail="Дата занятия находится за пределами выбранного семестра")
+        if term and term.weekly_hours_limit is not None:
+            lessons = db.query(models.ScheduleEntry).filter_by(
+                term_id=term.id, group_id=term.group_id, week_number=data.week_number,
+            )
+            if exclude_entry_id is not None:
+                lessons = lessons.filter(models.ScheduleEntry.id != exclude_entry_id)
+            if lessons.count() >= term.weekly_hours_limit:
+                raise HTTPException(status_code=409, detail=f"У группы уже есть {term.weekly_hours_limit} учебных часов на этой неделе")
     if target_date and target_date.isoweekday() == 7:
         raise HTTPException(status_code=409, detail="В воскресенье занятия не проводятся")
     if target_date and data.academic_year_id and db.query(models.AcademicDayOff).filter_by(academic_year_id=data.academic_year_id, day_date=target_date).first():

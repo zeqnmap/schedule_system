@@ -178,6 +178,7 @@ class GroupTermOut(GroupTermBase):
     start_week: int
     weeks: int
     is_locked: bool
+    weekly_hours_limit: Optional[int] = None
 
     model_config = ConfigDict(from_attributes=True)
 
