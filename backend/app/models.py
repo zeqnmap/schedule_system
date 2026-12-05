@@ -132,6 +132,7 @@ class GroupTerm(Base):
     group_id = Column(Integer, ForeignKey("groups.id"), nullable=False, index=True)
     term_number = Column(Integer, nullable=False)
     name = Column(String, nullable=False)
+    weekly_hours_limit = Column(Integer, nullable=True)
     start_week = Column(Integer, nullable=False)
     weeks = Column(Integer, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)

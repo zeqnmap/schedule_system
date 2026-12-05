@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 
 from . import database, models
 
-CURRENT_REVISION = "0004_resource_configuration"
+PREVIOUS_REVISION = "0004_resource_configuration"
+CURRENT_REVISION = "0005_term_weekly_hours_limit"
 
 
 def _add_column(engine: Engine, table: str, name: str, definition: str) -> bool:
@@ -148,7 +149,9 @@ def upgrade(engine: Engine = database.engine) -> bool:
     if applied:
         return False
 
-    _apply_0001(engine)
+    if current_revision(engine) != PREVIOUS_REVISION:
+        _apply_0001(engine)
+    _add_column(engine, "group_terms", "weekly_hours_limit", "INTEGER")
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO schema_migrations(version) VALUES (:version)"
