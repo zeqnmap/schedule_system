@@ -38,9 +38,10 @@
             <div>
                 <p class="page-eyebrow">Контроль нагрузки</p>
                 <h1 class="page-title">Аналитика часов</h1>
-                <p class="page-subtitle">Контроль соответствия расписания учебным планам</p>
+                <p class="page-subtitle">Проведено по дату включительно, будущие занятия показаны отдельно. Учёт основан на датах расписания.</p>
             </div>
             <div class="mt-6 md:mt-0 flex flex-wrap items-center gap-3 w-full md:w-auto md:max-w-[900px]">
+                <label class="text-sm font-bold text-slate-600">На дату <input v-model="asOf" type="date" class="input-modern px-4 py-3 text-slate-900"></label>
                 <searchable-select v-model="selectedGroupId" :options="groups" option-label="number"
                     placeholder="Все группы" search-placeholder="Найти группу..."
                     :format-option="g => `Группа ${g.number}`" :inline="true" class="input-modern px-5 py-3.5 text-slate-900 font-bold text-lg cursor-pointer flex-1 min-w-[430px] shadow-sm"></searchable-select>
@@ -64,15 +65,28 @@
                     </div>
                 </div>
                 <div class="progress-card__metric">
+                    <p class="progress-card__status text-slate-600">Проведено по расписанию: {{ p.completed_hours }}</p>
+                    <div class="progress-card__bar progress-card__bar--detail" role="progressbar" aria-label="Проведено по расписанию от учебного плана" :aria-valuenow="progressPercent(p.completed_hours, p.total_hours)" aria-valuemin="0" aria-valuemax="100">
+                        <div class="bg-emerald-500" :style="{ width: progressPercent(p.completed_hours, p.total_hours) + '%' }"></div>
+                    </div>
+                    <p class="progress-card__status text-slate-600">Предстоит: {{ p.future_hours }}</p>
+                    <div class="progress-card__bar progress-card__bar--detail" role="progressbar" aria-label="Предстоящие часы от учебного плана" :aria-valuenow="progressPercent(p.future_hours, p.total_hours)" aria-valuemin="0" aria-valuemax="100">
+                        <div class="bg-blue-500" :style="{ width: progressPercent(p.future_hours, p.total_hours) + '%' }"></div>
+                    </div>
+                    <p v-if="p.undated_hours" class="progress-card__status text-amber-700">Без даты: {{ p.undated_hours }}</p>
+                    <div v-if="p.undated_hours" class="progress-card__bar progress-card__bar--detail" role="progressbar" aria-label="Часы без даты от учебного плана" :aria-valuenow="progressPercent(p.undated_hours, p.total_hours)" aria-valuemin="0" aria-valuemax="100">
+                        <div class="bg-amber-400" :style="{ width: progressPercent(p.undated_hours, p.total_hours) + '%' }"></div>
+                    </div>
+                    <p class="progress-card__status text-slate-600">Всего в расписании / план</p>
                     <div class="progress-card__hours" :class="p.diff === 0 ? 'text-emerald-600' : (p.diff < 0 ? 'text-slate-900' : 'text-rose-600')">
                         {{ p.scheduled_hours }} <span>/ {{ p.total_hours }}</span>
                     </div>
-                    <div class="progress-card__bar" aria-label="Прогресс выполнения плана">
+                    <div class="progress-card__bar" aria-label="Доля часов, внесённых в расписание">
                         <div :style="{ width: p.percentage + '%' }" :class="p.diff === 0 ? 'bg-emerald-500' : (p.diff < 0 ? 'bg-amber-400' : 'bg-rose-500')"></div>
                     </div>
-                    <p v-if="p.diff === 0" class="progress-card__status text-emerald-700">Норма закрыта на 100%</p>
-                    <p v-else-if="p.diff < 0" class="progress-card__status text-amber-700">Осталось {{ Math.abs(p.diff) }} уроков</p>
-                    <p v-else class="progress-card__status text-rose-700">Перебор: {{ p.diff }} уроков</p>
+                    <p v-if="p.diff === 0" class="progress-card__status text-emerald-700">План распределён</p>
+                    <p v-else-if="p.diff < 0" class="progress-card__status text-amber-700">Не распределено: {{ Math.abs(p.diff) }}</p>
+                    <p v-else class="progress-card__status text-rose-700">Сверх плана: {{ p.diff }}</p>
                 </div>
             </article>
         </div>
