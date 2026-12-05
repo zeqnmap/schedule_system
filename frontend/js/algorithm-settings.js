@@ -2,6 +2,7 @@ const { createApp, ref, computed, onMounted } = Vue;
 createApp({ setup() {
     const subjects = ref([]), groups = ref([]), teachers = ref([]), rooms = ref([]), rules = ref([]), curatorHours = ref([]), years = ref([]), daysOff = ref([]), groupBreaks = ref([]), error = ref(''), notice = ref(''), curatorNotice = ref(''), curatorError = ref(''), scope = ref('course');
     const generatedDeleteMode = ref('generated'), generatedDeletePassword = ref(''), generatedDeleteError = ref(''), generatedDeleteNotice = ref(''), generatedDeleteBusy = ref(false);
+    const deleteYearId = ref(null);
     const calendarMonth = ref('');
     const calendarScope = ref('all'), groupTerms = ref([]), breakRangeStart = ref('');
     const curatorCount = ref(1);
@@ -84,8 +85,8 @@ createApp({ setup() {
         generatedDeleteError.value = '';
         generatedDeleteNotice.value = '';
         try {
-            const result = await request('/schedule/generated-delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: generatedDeletePassword.value, mode: generatedDeleteMode.value }) });
-            generatedDeleteNotice.value = `Удалено занятий: ${result.deleted}.`;
+            const result = await request('/schedule/generated-delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: generatedDeletePassword.value, mode: generatedDeleteMode.value, academic_year_id: deleteYearId.value }) });
+            generatedDeleteNotice.value = `Удалено занятий: ${result.deleted}. Сохранено в архиве: ${result.skipped_archived}.`;
             generatedDeletePassword.value = '';
         } catch (err) { generatedDeleteError.value = err.message; }
         finally { generatedDeleteBusy.value = false; }
@@ -112,5 +113,5 @@ createApp({ setup() {
         const current = curatorAssignments.value[groupId]?.[index]?.room_name;
         return rooms.value.filter(room => room.name === current || !selectedElsewhere.has(room.name));
     };
-    onMounted(load); return { subjects, groups, teachers, rooms, rules, curatorHours, curatorAssignments, days, daysOff, curatorCount, curatorForms, curatorForm: curatorForms.value[0], error, notice, curatorNotice, curatorError, scope, form, courses, calendarScope, calendarMonth, calendarTitle, calendarDays, groupBreaks, breakRangeStart, selectCalendarScope, toggleCalendarDay, formatBreakDate, load, createRule, removeRule, createCuratorHours, createCuratorHour, removeCuratorHour, previousMonth, nextMonth, scopeLabel, termLabel, modeLabel, availableCuratorRooms, generatedDeleteMode, generatedDeletePassword, generatedDeleteError, generatedDeleteNotice, generatedDeleteBusy, deleteGeneratedSchedule };
+    onMounted(load); return { subjects, groups, teachers, rooms, rules, curatorHours, curatorAssignments, days, daysOff, curatorCount, curatorForms, curatorForm: curatorForms.value[0], error, notice, curatorNotice, curatorError, scope, form, courses, calendarScope, calendarMonth, calendarTitle, calendarDays, groupBreaks, breakRangeStart, selectCalendarScope, toggleCalendarDay, formatBreakDate, load, createRule, removeRule, createCuratorHours, createCuratorHour, removeCuratorHour, previousMonth, nextMonth, scopeLabel, termLabel, modeLabel, availableCuratorRooms, generatedDeleteMode, generatedDeletePassword, generatedDeleteError, generatedDeleteNotice, generatedDeleteBusy, deleteYearId, years, deleteGeneratedSchedule };
 } }).mount('#app');

@@ -1365,14 +1365,23 @@ def delete_generated_schedule(
     if not verify_password(data.password, current.password_hash):
         raise HTTPException(status_code=401, detail="Неверный пароль текущего аккаунта")
     query = db.query(models.ScheduleEntry).filter(
-        models.ScheduleEntry.is_generated.is_(data.mode == "generated")
+        models.ScheduleEntry.is_generated.is_(data.mode == "generated"),
+        models.ScheduleEntry.academic_year_id == data.academic_year_id,
     )
+    if not db.query(models.AcademicYear).filter_by(id=data.academic_year_id).first():
+        raise HTTPException(status_code=404, detail="Учебный год не найден")
+    archived = db.query(models.ArchivedWeek.group_id, models.ArchivedWeek.week_number).filter_by(
+        academic_year_id=data.academic_year_id, is_archived=True
+    ).all()
+    locked = set(archived)
     entries = query.all()
-    deleted = len(entries)
+    skipped = sum((entry.group_id, entry.week_number) in locked for entry in entries)
+    deleted = len(entries) - skipped
     for entry in entries:
-        db.delete(entry)
+        if (entry.group_id, entry.week_number) not in locked:
+            db.delete(entry)
     db.commit()
-    return {"ok": True, "deleted": deleted}
+    return {"ok": True, "deleted": deleted, "skipped_archived": skipped}
 
 
 @app.get("/schedule/available-options")

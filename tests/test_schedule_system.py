@@ -763,9 +763,9 @@ class ScheduleSystemTests(unittest.TestCase):
         admin.password_hash = main.hash_password("delete-pass")
         self.db.commit()
 
-        denied = self.client.post("/schedule/generated-delete", json={"password": "wrong"})
+        denied = self.client.post("/schedule/generated-delete", json={"password": "wrong", "academic_year_id": item.year.id})
         self.assertEqual(denied.status_code, 401)
-        response = self.client.post("/schedule/generated-delete", json={"password": "delete-pass"})
+        response = self.client.post("/schedule/generated-delete", json={"password": "delete-pass", "academic_year_id": item.year.id})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["deleted"], 3)
         self.assertEqual(self.db.query(models.ScheduleEntry).filter_by(subject_name="Auto 1").count(), 0)
@@ -774,7 +774,7 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(self.db.query(models.ScheduleEntry).filter_by(subject_name="Other group").count(), 0)
         self.assertEqual(self.db.query(models.ScheduleEntry).filter_by(is_generated=True).count(), 0)
         self.assertEqual(self.db.query(models.ScheduleEntry).filter_by(subject_name="Manual").count(), 1)
-        manual_response = self.client.post("/schedule/generated-delete", json={"password": "delete-pass", "mode": "manual"})
+        manual_response = self.client.post("/schedule/generated-delete", json={"password": "delete-pass", "mode": "manual", "academic_year_id": item.year.id})
         self.assertEqual(manual_response.status_code, 200, manual_response.text)
         self.assertEqual(manual_response.json()["deleted"], 1)
         self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
@@ -786,12 +786,51 @@ class ScheduleSystemTests(unittest.TestCase):
         self.db.add_all([on_date, elsewhere]); self.db.commit()
         payload = {"academic_year_id": item.year.id, "day_date": "2026-09-02", "title": "Выходной"}
         created = self.client.post("/academic-days-off/", json=payload)
+        self.assertEqual(created.status_code, 409, created.text)
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 2)
+        self.db.delete(on_date); self.db.commit()
+        created = self.client.post("/academic-days-off/", json=payload)
         self.assertEqual(created.status_code, 200, created.text)
-        self.assertEqual(created.headers["x-removed-schedule-entries"], "1")
         repeated = self.client.post("/academic-days-off/", json=payload)
         self.assertEqual(repeated.status_code, 200)
         self.assertEqual(self.db.query(models.AcademicDayOff).count(), 1)
         self.assertEqual(self.db.query(models.ScheduleEntry).count(), 1)
+
+    def test_calendar_changes_and_bulk_delete_preserve_archived_entries(self):
+        item = self.fixture()
+        admin = self.db.get(models.User, 1)
+        admin.password_hash = main.hash_password("delete-pass")
+        self.db.add(models.ArchivedWeek(group_id=item.group.id, academic_year_id=item.year.id, week_number=1, is_archived=True))
+        self.db.add(models.ScheduleEntry(group_id=item.group.id, academic_year_id=item.year.id, term_id=item.term.id,
+            week_number=1, day_of_week=2, time_slot=1, room_name="101", teacher_id=item.teacher.id,
+            subject_name="Math", schedule_date=date(2026, 9, 1), is_generated=True))
+        self.db.commit()
+        year = item.year.id
+        for endpoint, payload in (
+            ("/academic-days-off/", {"academic_year_id": year, "day_date": "2026-09-01"}),
+            ("/group-break-days/", {"academic_year_id": year, "group_id": item.group.id, "day_date": "2026-09-01"}),
+            ("/group-break-days/range/", {"academic_year_id": year, "group_id": item.group.id, "start_date": "2026-09-01", "end_date": "2026-09-02"}),
+            ("/teacher-vacations/", {"academic_year_id": year, "teacher_id": item.teacher.id, "start_date": "2026-09-01", "end_date": "2026-09-01"}),
+        ):
+            self.assertIn(self.client.post(endpoint, json=payload).status_code, (409, 423))
+        response = self.client.post("/schedule/generated-delete", json={"password": "delete-pass", "academic_year_id": year})
+        self.assertEqual(response.json()["skipped_archived"], 1)
+        self.assertEqual(response.json()["deleted"], 0)
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 1)
+        self.assertEqual(self.db.query(models.GroupBreakDay).count(), 0)
+
+    def test_bulk_delete_is_limited_to_selected_year(self):
+        item = self.fixture()
+        other_year = models.AcademicYear(name="2027-2028", start_date=date(2027, 9, 1), end_date=date(2028, 8, 31))
+        self.db.add(other_year); self.db.flush()
+        for year in (item.year, other_year):
+            self.db.add(models.ScheduleEntry(group_id=item.group.id, academic_year_id=year.id, week_number=2,
+                day_of_week=1, time_slot=1, room_name="101", subject_name="Math", is_generated=True))
+        self.db.get(models.User, 1).password_hash = main.hash_password("delete-pass")
+        self.db.commit()
+        response = self.client.post("/schedule/generated-delete", json={"password": "delete-pass", "academic_year_id": item.year.id})
+        self.assertEqual(response.json()["deleted"], 1)
+        self.assertEqual(self.db.query(models.ScheduleEntry).filter_by(academic_year_id=other_year.id).count(), 1)
 
     def test_group_break_range_skips_sunday_and_non_saturday_group(self):
         item = self.fixture()
