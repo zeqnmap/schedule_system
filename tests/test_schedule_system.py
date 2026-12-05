@@ -7,6 +7,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 os.environ.setdefault("ADMIN_LOGIN", "test-owner")
 os.environ.setdefault("ADMIN_PASSWORD", "test-password-123")
@@ -28,6 +29,35 @@ from backend.app import main
 
 
 class ScheduleSystemTests(unittest.TestCase):
+    def test_failed_generation_preserves_existing_schedule_for_both_endpoints(self):
+        item = self.fixture()
+        entry = models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            week_number=1, day_of_week=2, time_slot=1, room_name="101",
+            subject_name="Математика", is_generated=True,
+        )
+        self.db.add(entry)
+        self.db.commit()
+        entry_id = entry.id
+
+        def fail_after_progress(db, **kwargs):
+            db.query(models.ScheduleEntry).filter_by(id=entry_id).delete()
+            db.flush()
+            if kwargs.get("progress"):
+                kwargs["progress"](0, 2)
+                kwargs["progress"](1, 2)
+            return False, "Ошибка расчёта"
+
+        with patch.object(solver, "trigger_global_generation", side_effect=fail_after_progress):
+            for endpoint in ("/generate_schedule/", "/generate_schedule/stream"):
+                response = self.client.post(endpoint)
+                self.assertEqual(response.status_code, 400 if endpoint.endswith("/") else 200)
+                if endpoint.endswith("stream"):
+                    self.assertIn('"ok": false', response.text)
+                self.db.expire_all()
+                self.assertIsNotNone(self.db.get(models.ScheduleEntry, entry_id))
+                self.assertEqual(self.db.query(models.GenerationJob).order_by(models.GenerationJob.id.desc()).first().status, "failed")
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.engine = create_engine(
