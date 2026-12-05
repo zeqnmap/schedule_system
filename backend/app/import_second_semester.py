@@ -48,6 +48,7 @@ class Load:
     lab_hours: int
     teacher: str
     status: str
+    weekly_formula: str = ""
 
     @property
     def vacancy(self):
@@ -134,9 +135,10 @@ def read_load(path):
                 lab = integer_hours(values.get("N"), f"{SHEET}!N{number}")
                 if lab > hours:
                     raise ValueError(f"{SHEET}!N{number}: часы ЛПЗ превышают часы предмета")
+                weekly_formula = node.findtext(f"{NS}c[@r='P{number}']/{NS}f") or ""
                 loads[int(group)].append(Load(
                     number, subject, component, hours, lab,
-                    normalized(values.get("X")), normalized(values.get("W")),
+                    normalized(values.get("X")), normalized(values.get("W")), weekly_formula,
                 ))
         if not valid_header or not loads:
             raise ValueError(f"На листе {SHEET} нет строк для импорта")
