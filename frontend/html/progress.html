@@ -44,7 +44,7 @@
                 <label class="text-sm font-bold text-slate-600">На дату <input v-model="asOf" type="date" class="input-modern px-4 py-3 text-slate-900"></label>
                 <searchable-select v-model="selectedGroupId" :options="groups" option-label="number"
                     placeholder="Все группы" search-placeholder="Найти группу..."
-                    :format-option="g => `Группа ${g.number}`" :inline="true" class="input-modern px-5 py-3.5 text-slate-900 font-bold text-lg cursor-pointer flex-1 min-w-[430px] shadow-sm"></searchable-select>
+                    :format-option="g => `Группа ${g.number}`" :inline="true" class="input-modern px-5 py-3.5 text-slate-900 font-bold text-lg cursor-pointer flex-1 min-w-0 shadow-sm"></searchable-select>
                 <select v-model.number="selectedTermId" :disabled="!selectedGroupId" class="input-modern px-5 py-3.5 text-slate-900 font-bold text-lg cursor-pointer w-full md:w-52 disabled:opacity-50 disabled:cursor-not-allowed">
                     <option :value="null">{{ selectedGroupId ? 'Все семестры' : 'Сначала группа' }}</option><option v-for="term in availableTerms" :key="term.id" :value="term.id">{{ term.name }}</option>
                 </select>

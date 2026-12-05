@@ -7,6 +7,7 @@ body { font-family: 'Inter', sans-serif; background-color: #F8FAFC; }
 .curator-fields > div { min-width: 0; }
 .semester-panel { padding: 20px; border: 1px solid #E2E8F0; border-radius: 20px; background: #F8FAFC; }
 .semester-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border: 1px solid #E2E8F0; border-radius: 16px; background: #fff; }
+.semester-item { flex-wrap: wrap; }
 .semester-item strong { color: #0F172A; font-size: 14px; font-weight: 800; }.semester-item p { margin-top: 3px; color: #94A3B8; font-size: 11px; font-weight: 700; }
 .semester-lock, .semester-locked { border-radius: 10px; padding: 7px 10px; font-size: 11px; font-weight: 800; white-space: nowrap; }.semester-lock { color: #047857; background: #ECFDF5; }.semester-locked { color: #64748B; background: #F1F5F9; }
 .semester-edit { border-radius: 10px; padding: 7px 10px; color: #475569; background: #F1F5F9; font-size: 11px; font-weight: 800; white-space: nowrap; }.semester-edit:hover { background: #E2E8F0; }
