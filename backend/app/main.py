@@ -1285,9 +1285,11 @@ def trigger_generation(approve_adjustments: bool = False, term_number: Optional[
         raise
     finally:
         generation_lock.release()
-    job.status = "completed" if success else "failed"; job.message = msg; job.finished_at = utc_now(); db.commit()
     if not success:
         db.rollback()
+    job = db.query(models.GenerationJob).filter_by(id=job.id).first()
+    job.status = "completed" if success else "failed"; job.message = msg; job.finished_at = utc_now(); db.commit()
+    if not success:
         raise HTTPException(status_code=400, detail=msg)
     return {"status": "success", "message": msg}
 
@@ -1300,6 +1302,7 @@ def stream_generation(term_number: Optional[int] = None, current: models.User = 
         raise HTTPException(status_code=409, detail="Генерация уже выполняется")
     job = create_generation_job(db, term_number, current.id)
     updates = queue.Queue()
+    progress_state = [0, 0]
 
     def run_generation():
         db = database.SessionLocal()
@@ -1307,9 +1310,7 @@ def stream_generation(term_number: Optional[int] = None, current: models.User = 
             row = db.query(models.GenerationJob).filter_by(id=job.id).first()
             row.status = "running"; row.started_at = utc_now(); db.commit()
             def report(completed, total):
-                row = db.query(models.GenerationJob).filter_by(id=job.id).first()
-                row.completed, row.total = completed, total
-                db.commit()
+                progress_state[:] = [completed, total]
                 updates.put({"type": "progress", "completed": completed, "total": total})
 
             success, message = solver.trigger_global_generation(db, term_number=term_number, progress=report)
@@ -1317,6 +1318,7 @@ def stream_generation(term_number: Optional[int] = None, current: models.User = 
                 db.rollback()
             row = db.query(models.GenerationJob).filter_by(id=job.id).first()
             row.status = "completed" if success else "failed"
+            row.completed, row.total = progress_state
             row.message = message; row.finished_at = utc_now()
             db.commit()
             updates.put({"type": "result", "ok": success, "message": message})
