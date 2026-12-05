@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import List, Optional
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
-from fastapi import FastAPI, Depends, HTTPException, Query, Request, Response
+from fastapi import FastAPI, Depends, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import StreamingResponse, RedirectResponse
@@ -27,7 +27,6 @@ from sqlalchemy import or_, text
 from . import models, schemas, database, solver
 from .services.pdf_service import PdfService
 from .services.schedule_validation import entry_room_names
-from .services.teacher_workload import summarize_workload
 from .api.auth import router as auth_router
 from .api.rules import router as rules_router
 from .api.publication import create_publication_router
@@ -414,20 +413,48 @@ def delete_teacher(teacher_id: int, _: models.User = Depends(require_admin), db:
 
 
 @app.get("/teachers-workload/")
-def get_teachers_workload(
-    academic_year_id: Optional[int] = None,
-    term_number: Optional[int] = Query(default=None, ge=1, le=2),
-    db: Session = Depends(database.get_db),
-):
-    years = db.query(models.AcademicYear)
-    default_year = years.order_by(
-        models.AcademicYear.is_active.desc(), models.AcademicYear.start_date.desc(),
-        models.AcademicYear.id.desc(),
-    ).first()
-    year = default_year if academic_year_id is None else db.get(models.AcademicYear, academic_year_id)
-    if academic_year_id is not None and year is None:
-        raise HTTPException(status_code=404, detail="Учебный год не найден")
-    return summarize_workload(db, year, term_number, year is not None and year == default_year)
+def get_teachers_workload(db: Session = Depends(database.get_db)):
+    teachers = db.query(models.Teacher).all()
+    rooms_dict = {r.id: r.name for r in db.query(models.Room).all()}
+    result = []
+    for t in teachers:
+        plans = db.query(models.CoursePlan).filter(
+            or_(models.CoursePlan.teacher_id == t.id, models.CoursePlan.teacher2_id == t.id)).all()
+
+        total_semester_hours = 0
+        total_weekly_hours_estimated = 0
+        subject_loads_by_name = {}
+
+        for p in plans:
+            total_semester_hours += p.total_hours
+            g = db.query(models.Group).filter(models.Group.id == p.group_id).first()
+            weeks = getattr(g, 'semester_weeks', 20) or 20
+            weekly_hours = round(p.total_hours / weeks, 1)
+            total_weekly_hours_estimated += weekly_hours
+            key = (p.subject_name or "").strip()
+            item = subject_loads_by_name.setdefault(key, {
+                "subject_name": key,
+                "weekly_hours": 0,
+                "plan_limit": 0,
+            })
+            item["weekly_hours"] += weekly_hours
+            item["plan_limit"] += p.max_weekly_hours or 0
+
+        subject_loads = [
+            {**item, "weekly_hours": round(item["weekly_hours"], 1)}
+            for item in sorted(subject_loads_by_name.values(), key=lambda item: item["subject_name"].casefold())
+        ]
+
+        result.append({
+            "id": t.id,
+            "name": t.name,
+            "room_name": rooms_dict.get(t.room_id, "Без кабинета"),
+            "max_hours_per_week": t.max_hours_per_week,
+            "assigned_weekly_hours": round(total_weekly_hours_estimated, 1),
+            "total_semester_hours": total_semester_hours,
+            "subject_loads": subject_loads,
+        })
+    return result
 
 
 # ----------------- ГРУППЫ -----------------
