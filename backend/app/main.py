@@ -3,6 +3,8 @@ import io
 import json
 import logging
 import queue
+import hmac
+import secrets
 import threading
 from datetime import date, timedelta, datetime, timezone
 from pathlib import Path
@@ -43,6 +45,7 @@ from .security import (
     ADMIN_ROLE, OWNER_ROLE, SESSION_TTL, can_manage_schedule, current_user,
     hash_password, is_owner, make_session, require_admin, require_owner,
     require_user, user_role, verify_password, configure as configure_security,
+    csrf_token,
 )
 from .migrations import require_current
 
@@ -108,11 +111,44 @@ def favicon():
 app.include_router(auth_router)
 app.include_router(rules_router)
 
+
+@app.get("/auth/csrf", include_in_schema=False)
+def csrf(request: Request, response: Response):
+    nonce = request.cookies.get("schedule_csrf", "")
+    if len(nonce) != 64 or any(c not in "0123456789abcdef" for c in nonce):
+        nonce = secrets.token_hex(32)
+        secure = os.getenv("SESSION_COOKIE_SECURE", "0").lower() in {"1", "true", "yes"}
+        response.set_cookie("schedule_csrf", nonce, httponly=True, secure=secure, samesite="strict", max_age=SESSION_TTL)
+    response.headers["Cache-Control"] = "no-store"
+    return {"token": csrf_token(nonce, request.cookies.get("schedule_session", ""))}
+
+
 @app.middleware("http")
 async def protect_site(request: Request, call_next):
-    public_paths = {"/login.html", "/html/login.html", "/auth/login", "/docs", "/openapi.json", "/redoc", "/favicon.ico"}
+    public_paths = {"/login.html", "/html/login.html", "/auth/login", "/auth/csrf", "/docs", "/openapi.json", "/redoc", "/favicon.ico"}
     public_asset = request.url.path.endswith((".js", ".css"))
     audit_user_id = None
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        source = request.headers.get("origin") or request.headers.get("referer")
+        if source:
+            try:
+                parsed = urlsplit(source)
+                source_port = parsed.port or {"http": 80, "https": 443}.get(parsed.scheme)
+                request_port = request.url.port or {"http": 80, "https": 443}.get(request.url.scheme)
+                if (parsed.scheme, parsed.hostname, source_port) != (request.url.scheme, request.url.hostname, request_port):
+                    raise ValueError
+                if parsed.username is not None or parsed.password is not None:
+                    raise ValueError
+            except ValueError:
+                return Response(content='{"detail":"Недопустимый источник запроса"}', status_code=403, media_type="application/json")
+        if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+            return Response(content='{"detail":"Недопустимый источник запроса"}', status_code=403, media_type="application/json")
+        nonce = request.cookies.get("schedule_csrf", "")
+        token = request.headers.get("x-csrf-token", "")
+        if (len(nonce) != 64 or any(c not in "0123456789abcdef" for c in nonce)
+                or len(token) != 64 or any(c not in "0123456789abcdef" for c in token)
+                or not hmac.compare_digest(token, csrf_token(nonce, request.cookies.get("schedule_session", "")))):
+            return Response(content='{"detail":"Неверный или отсутствующий CSRF-токен"}', status_code=403, media_type="application/json")
     if request.url.path not in public_paths and not public_asset and not request.url.path.startswith(("/docs/", "/redoc/")):
         db = database.SessionLocal()
         try:
@@ -133,10 +169,6 @@ async def protect_site(request: Request, call_next):
                 return Response(content='{"detail":"Управление аккаунтами доступно только владельцу"}', status_code=403, media_type="application/json")
             if admin_only and not can_manage_schedule(user):
                 return Response(content='{"detail":"Нужны права администратора"}', status_code=403, media_type="application/json")
-            if admin_only:
-                origin = request.headers.get("origin") or request.headers.get("referer")
-                if origin and urlsplit(origin).netloc != request.url.netloc:
-                    return Response(content='{"detail":"Недопустимый источник запроса"}', status_code=403, media_type="application/json")
         except HTTPException:
             if request.url.path.endswith(".html") or request.url.path == "/":
                 return Response(status_code=307, headers={"Location": "/html/login.html"})

@@ -28,7 +28,55 @@ migrations.upgrade(database.engine)
 from backend.app import main
 
 
+class CsrfTestClient(TestClient):
+    def request(self, method, url, **kwargs):
+        if method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+            token = super().request("GET", "/auth/csrf").json()["token"]
+            headers = dict(kwargs.pop("headers", {}) or {})
+            headers.setdefault("X-CSRF-Token", token)
+            kwargs["headers"] = headers
+        return super().request(method, url, **kwargs)
+
+
 class ScheduleSystemTests(unittest.TestCase):
+    def test_csrf_rejects_missing_forged_and_cross_origin_requests(self):
+        self.fixture()
+        token_response = TestClient.request(self.client, "GET", "/auth/csrf")
+        self.assertEqual(token_response.headers["cache-control"], "no-store")
+        token = token_response.json()["token"]
+        payload = {"name": "CSRF room"}
+        for headers in (
+            {},
+            {"X-CSRF-Token": "0" * 64},
+            {"X-CSRF-Token": token, "Origin": "https://attacker.example"},
+            {"X-CSRF-Token": token, "Origin": "http://testserver.attacker.example"},
+            {"X-CSRF-Token": token, "Origin": "https://testserver"},
+            {"X-CSRF-Token": token, "Sec-Fetch-Site": "cross-site"},
+        ):
+            with self.subTest(headers=headers):
+                response = TestClient.request(self.client, "POST", "/rooms/", json=payload, headers=headers)
+                self.assertEqual(response.status_code, 403, response.text)
+        self.assertFalse(self.db.query(models.Room).filter_by(name="CSRF room").first())
+        response = TestClient.request(self.client, "POST", "/rooms/", json=payload,
+                                      headers={"X-CSRF-Token": token, "Origin": "http://testserver"})
+        self.assertEqual(response.status_code, 200, response.text)
+
+    def test_csrf_token_is_bound_to_session_and_covers_login_and_logout(self):
+        token = TestClient.request(self.client, "GET", "/auth/csrf").json()["token"]
+        for path in ("/auth/login", "/auth/logout"):
+            response = TestClient.request(self.client, "POST", path, json={})
+            self.assertEqual(response.status_code, 403)
+        other = models.User(login="another-session", password_hash="unused", role="user", is_active=True)
+        self.db.add(other)
+        self.db.commit()
+        self.client.cookies.set("schedule_session", main.make_session(other.id))
+        response = TestClient.request(self.client, "POST", "/auth/logout", headers={"X-CSRF-Token": token})
+        self.assertEqual(response.status_code, 403)
+        fresh = TestClient.request(self.client, "GET", "/auth/csrf").json()["token"]
+        self.assertNotEqual(token, fresh)
+        response = TestClient.request(self.client, "POST", "/auth/logout", headers={"X-CSRF-Token": fresh})
+        self.assertEqual(response.status_code, 200)
+
     def test_cross_origin_requests_never_receive_cors_permission(self):
         for origin in ("https://attacker.example", "null", "http://testserver.attacker.example"):
             with self.subTest(origin=origin):
@@ -148,7 +196,7 @@ class ScheduleSystemTests(unittest.TestCase):
 
         self.original_main_overrides = dict(main.app.dependency_overrides)
         main.app.dependency_overrides[database.get_db] = override_db
-        self.client = TestClient(main.app)
+        self.client = CsrfTestClient(main.app)
         admin = models.User(
             login="test-admin", password_hash="unused", role="admin",
             is_admin=False, is_active=True,
