@@ -11,7 +11,7 @@ createApp({ setup() {
     const errorMessage = ref('');
     const fetchAudit = async () => { const response = await fetch('/audit-logs?limit=100'); if (response.ok) auditLogs.value = await response.json(); };
     const fetchData = async () => { try {
-        const yearId = localStorage.getItem('edusync-academic-year-id'); const yearParam = yearId ? `?academic_year_id=${yearId}&limit=1000` : '?limit=1000';
+        const yearId = localStorage.getItem('elunavi-academic-year-id'); const yearParam = yearId ? `?academic_year_id=${yearId}&limit=1000` : '?limit=1000';
         const [gRes, sRes, tRes, rRes, pRes, termRes] = await Promise.all([fetch('/groups/'), fetch('/subjects/'), fetch('/teachers/'), fetch('/rooms/'), fetch(`/course_plans/${yearParam}`), fetch(`/group-terms/${yearParam}`)]);
         if (gRes.ok) groups.value = await gRes.json(); if (sRes.ok) subjects.value = await sRes.json(); if (tRes.ok) teachers.value = await tRes.json(); if (rRes.ok) rooms.value = await rRes.json(); if (pRes.ok) plans.value = await pRes.json(); if (termRes.ok) terms.value = await termRes.json();
     } catch (e) { errorMessage.value = 'Ошибка подключения к серверу API'; } };

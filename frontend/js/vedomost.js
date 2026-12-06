@@ -30,7 +30,7 @@ createApp({ setup() {
     const canNextMonth = computed(() => currentRange.value && calendarMonth.value < currentRange.value.end.slice(0, 7));
     const formatDate = value => value ? new Date(`${value}T00:00:00`).toLocaleDateString('ru-RU') : 'не выбрано';
     const load = async () => {
-        const yearId = localStorage.getItem('edusync-academic-year-id');
+        const yearId = localStorage.getItem('elunavi-academic-year-id');
         const [groupsResponse, teachersResponse, termsResponse] = await Promise.all([
             fetch('/groups/'), fetch('/teachers/'), fetch(`/group-terms/${yearId ? `?academic_year_id=${yearId}` : ''}`),
         ]);
