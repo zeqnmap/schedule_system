@@ -214,6 +214,13 @@ class User(Base):
     is_active = Column(Boolean, default=True, nullable=False)
 
 
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+    token_hash = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    expires_at = Column(Integer, nullable=False, index=True)
+
+
 class GenerationJob(Base):
     __tablename__ = "generation_jobs"
     id = Column(Integer, primary_key=True, index=True)
