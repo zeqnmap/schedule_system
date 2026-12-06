@@ -1,6 +1,6 @@
 const { createApp, ref, computed, onMounted } = Vue;
 
-createApp({
+createApp({ render: window.elunaviRenders["users.html"],
     setup() {
         const users = ref([]), error = ref(''), currentUserId = ref(null);
         const form = ref({ login: '', password: '', role: 'user' });

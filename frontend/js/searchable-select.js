@@ -30,6 +30,7 @@ const SearchableSelect = {
         };
         return { search, filteredOptions, optionText, optionKey, updateValue };
     },
+    render: window.elunaviRenders.searchableSelect,
     template: `
         <div :class="inline ? 'searchable-select-inline flex flex-wrap items-center gap-3 flex-1 min-w-0' : 'space-y-2'">
             <input v-model="search" type="search" :placeholder="searchPlaceholder"

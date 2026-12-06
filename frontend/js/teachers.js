@@ -1,6 +1,6 @@
 const { createApp, ref, computed, nextTick, onMounted } = Vue;
 
-createApp({
+createApp({ render: window.elunaviRenders["teachers.html"],
     setup() {
         const rooms = ref([]);
         const teachers = ref([]);
