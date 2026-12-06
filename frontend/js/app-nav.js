@@ -21,8 +21,6 @@
         return;
     }
 
-    // Every page ships with a small fallback nav, but the live navigation must
-    // have one outer class so page-specific Tailwind classes cannot resize it.
     nav.className = 'site-nav';
     nav.setAttribute('aria-label', 'Основная навигация');
 
@@ -47,11 +45,15 @@
         const links = visible.map(([href, label]) => `<a href="/html/${href}" class="app-nav-link ${href === current ? 'is-active' : ''} ${href === 'index.html' ? 'is-schedule' : ''}">${label}</a>`).join('');
         const userBlock = user ? `<div class="app-user"><span>${user.login}</span><button type="button" title="Выйти" aria-label="Выйти" data-logout>↗</button></div>` : '';
         nav.innerHTML = `<div class="app-nav"><div class="app-brand-group"><a class="app-brand" href="/html/index.html" aria-label="EduSync"><span class="app-brand-mark">E</span><span class="app-brand-name">EduSync<small>2026</small></span></a><button type="button" class="theme-toggle" data-theme-toggle aria-label="Переключить тему" title="Переключить тему"><span class="theme-toggle-icon theme-toggle-sun">☼</span><span class="theme-toggle-track"><span class="theme-toggle-thumb"></span></span><span class="theme-toggle-icon theme-toggle-moon">☾</span></button></div><div class="app-nav-links">${links}${userBlock}</div></div>`;
+        const linksContainer = nav.querySelector('.app-nav-links');
+        linksContainer.scrollLeft = Number(sessionStorage.getItem('edusync-nav-scroll') || 0);
+        linksContainer.addEventListener('scroll', () => {
+            sessionStorage.setItem('edusync-nav-scroll', String(linksContainer.scrollLeft));
+        }, { passive: true });
         bindThemeToggles();
         nav.querySelector('[data-logout]')?.addEventListener('click', async () => { await fetch('/auth/logout', { method: 'POST' }); location.replace('/login.html'); });
     };
 
     document.body.classList.add('app-with-nav');
-    render();
     fetch('/auth/me').then(response => response.ok ? response.json() : null).then(render).catch(() => render());
 })();
