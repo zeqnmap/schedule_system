@@ -49,9 +49,10 @@ body::before {
 }
 .app-brand-group { display: flex; align-items: center; gap: 18px; flex-shrink: 0; }
 .app-brand { display: flex; align-items: center; gap: 11px; flex-shrink: 0; }
-.app-brand-mark { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 13px; color: #fff; background: linear-gradient(145deg, #34d399, #059669 65%, #047857); box-shadow: 0 8px 22px rgba(5, 150, 105, .28); }
-.app-brand-name { font-size: 20px; font-weight: 900; letter-spacing: -.06em; color: #0f172a; }
-.app-brand-name small { margin-left: 5px; font-size: 11px; font-weight: 800; letter-spacing: .08em; color: #94a3b8; }
+.app-brand-mark { position: relative; display: block; flex: 0 0 36px; width: 36px; height: 36px; border-radius: 12px; background: linear-gradient(145deg, #13b98d, #087c68); box-shadow: 0 8px 22px rgba(5, 150, 105, .25); }
+.app-brand-mark::before { content: ''; position: absolute; inset: 8px; border: 2px solid rgba(255,255,255,.92); border-radius: 50%; }
+.app-brand-mark::after { content: ''; position: absolute; top: 10px; left: 16px; width: 5px; height: 16px; border-radius: 5px 5px 1px 5px; background: #fff; transform: rotate(38deg); }
+.app-brand-name { font-size: 21px; font-weight: 850; letter-spacing: -.045em; color: #0f172a; }
 .app-nav-links { display: flex; align-items: center; justify-content: flex-end; gap: 3px; flex-wrap: nowrap; min-width: 0; }
 .app-nav-link { display: inline-flex; align-items: center; height: 36px; box-sizing: border-box; padding: 0 12px; border-radius: 11px; font-size: 13px; line-height: 1; font-weight: 750; color: #526178; transition: .18s ease; white-space: nowrap; }
 body.app-with-nav .app-nav-link { font-family: 'Inter', Arial, sans-serif !important; font-size: 13px !important; font-weight: 750 !important; line-height: 1 !important; }
