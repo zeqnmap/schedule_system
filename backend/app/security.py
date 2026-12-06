@@ -42,6 +42,11 @@ def configure(secret: str) -> None:
     SESSION_SECRET = secret
 
 
+def csrf_token(nonce: str, session: str) -> str:
+    message = f"csrf\0{nonce}\0{session}".encode()
+    return hmac.new(SESSION_SECRET.encode(), message, hashlib.sha256).hexdigest()
+
+
 def hash_password(password: str, salt: str | None = None) -> str:
     salt = salt or secrets.token_hex(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 210_000).hex()
