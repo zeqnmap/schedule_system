@@ -1,9 +1,14 @@
 """Authentication and account management endpoints."""
 
 from typing import List
+from datetime import datetime, timezone
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
+import pyotp
+from cryptography.fernet import InvalidToken
 
 from .. import database, models, schemas
 from ..security import (
@@ -15,25 +20,70 @@ from ..security import (
     require_user,
     user_role,
     verify_password,
-    clear_login_failures,
-    login_allowed,
-    register_login_failure,
+    consume_login_attempt,
+    security_fingerprint,
+    mfa_cipher,
+    mfa_counter,
     revoke_session,
     revoke_user_sessions,
+    current_user,
 )
 
 router = APIRouter()
+_DUMMY_PASSWORD_HASH = hash_password("elunavi-dummy-password")
+
+
+def _client_address(request: Request) -> str:
+    # Uvicorn may resolve trusted proxy headers; do not read client-provided XFF here.
+    return request.client.host if request.client else "unknown"
+
+
+def _limit(request: Request, login: str, db: Session) -> str:
+    allowed, retry, address_hash, first_block = consume_login_attempt(db, _client_address(request), login)
+    if not allowed:
+        if first_block:
+            db.add(models.AuditLog(user_id=None, action="login_throttled", method="POST", path=request.url.path,
+                                   status_code=429, details=f"source={address_hash}",
+                                   created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
+            db.commit()
+        raise HTTPException(status_code=429, detail="Слишком много попыток. Повторите позже.", headers={"Retry-After": str(retry)})
+    return address_hash
+
+
+def _record_failure(db: Session, login: str, address_hash: str, action: str = "login_failed", path: str = "/auth/login") -> None:
+    db.add(models.AuditLog(user_id=None, action=action, method="POST", path=path, status_code=401,
+                           details=f"source={address_hash}; account={security_fingerprint('account' + login.casefold())}",
+                           created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
+    db.commit()
+
+
+def _check_mfa(db: Session, user_id: int, code: str | None) -> bool:
+    record = db.get(models.UserMFA, user_id)
+    if not record or not record.secret_encrypted:
+        return True
+    try:
+        secret = mfa_cipher().decrypt(record.secret_encrypted.encode()).decode()
+        counter = mfa_counter(secret, code, record.last_counter)
+    except (InvalidToken, ValueError, UnicodeError):
+        return False
+    if counter is None:
+        return False
+    updated = (db.query(models.UserMFA).filter(models.UserMFA.user_id == user_id,
+               models.UserMFA.secret_encrypted == record.secret_encrypted,
+               or_(models.UserMFA.last_counter.is_(None), models.UserMFA.last_counter < counter))
+               .update({models.UserMFA.last_counter: counter}, synchronize_session=False))
+    return updated == 1
 
 
 @router.post("/auth/login")
-def login(data: schemas.LoginRequest, response: Response, db: Session = Depends(database.get_db)):
+def login(data: schemas.LoginRequest, request: Request, response: Response, db: Session = Depends(database.get_db)):
     login_name = data.login.strip()
-    if not login_allowed(login_name):
-        raise HTTPException(status_code=429, detail="Слишком много попыток входа. Повторите позже.")
+    address_hash = _limit(request, login_name, db)
     user = db.query(models.User).filter_by(login=login_name, is_active=True).first()
-    if not user or not verify_password(data.password, user.password_hash):
-        register_login_failure(login_name)
-        raise HTTPException(status_code=401, detail="Неверный логин или пароль")
+    password_ok = verify_password(data.password, user.password_hash if user else _DUMMY_PASSWORD_HASH)
+    if not user or not password_ok:
+        _record_failure(db, login_name, address_hash)
+        raise HTTPException(status_code=401, detail="Неверные данные для входа")
     # Lock and recheck credentials so a concurrent password change or block
     # cannot create a new session using the previous password.
     locked = db.query(models.User).filter_by(id=user.id, password_hash=user.password_hash, is_active=True).update(
@@ -41,10 +91,16 @@ def login(data: schemas.LoginRequest, response: Response, db: Session = Depends(
     )
     if not locked:
         db.rollback()
-        raise HTTPException(status_code=401, detail="Неверный логин или пароль")
+        _record_failure(db, login_name, address_hash)
+        raise HTTPException(status_code=401, detail="Неверные данные для входа")
+    if not _check_mfa(db, user.id, data.code):
+        _record_failure(db, login_name, address_hash)
+        raise HTTPException(status_code=401, detail="Неверные данные для входа")
     token = make_session(user.id, db)
+    db.add(models.AuditLog(user_id=user.id, action="login_success", method="POST", path="/auth/login",
+                           status_code=200, details=f"source={address_hash}",
+                           created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
     db.commit()
-    clear_login_failures(login_name)
     secure = __import__("os").getenv("SESSION_COOKIE_SECURE", "0").lower() in {"1", "true", "yes"}
     response.set_cookie("schedule_session", token, httponly=True, secure=secure, samesite="lax", max_age=SESSION_TTL)
     return {"login": user.login, "role": user_role(user), "is_admin": is_owner(user)}
@@ -61,6 +117,91 @@ def logout(request: Request, response: Response, db: Session = Depends(database.
 @router.get("/auth/me")
 def me(user: models.User = Depends(require_user)):
     return {"id": user.id, "login": user.login, "role": user_role(user), "is_admin": is_owner(user), "is_active": user.is_active}
+
+
+@router.get("/auth/mfa/status")
+def mfa_status(response: Response, user: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    record = db.get(models.UserMFA, user.id)
+    return {"enabled": bool(record and record.secret_encrypted)}
+
+
+@router.post("/auth/mfa/setup")
+def mfa_setup(data: schemas.MFASetupRequest, request: Request, response: Response,
+              user: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
+    address_hash = _limit(request, user.login, db)
+    if not verify_password(data.password, user.password_hash):
+        _record_failure(db, user.login, address_hash, "mfa_setup_failed", request.url.path)
+        raise HTTPException(status_code=401, detail="Неверные данные")
+    # Serialize MFA changes with password changes, blocking, and login.
+    locked = db.query(models.User).filter_by(id=user.id, password_hash=user.password_hash, is_active=True).update(
+        {models.User.password_hash: models.User.password_hash}, synchronize_session=False)
+    if not locked:
+        db.rollback()
+        raise HTTPException(status_code=401, detail="Неверные данные")
+    current_user(request, db)
+    record = db.get(models.UserMFA, user.id)
+    if record and record.secret_encrypted:
+        raise HTTPException(status_code=409, detail="Двухфакторная защита уже включена")
+    if not record:
+        record = models.UserMFA(user_id=user.id)
+        db.add(record)
+    secret = pyotp.random_base32()
+    record.pending_encrypted = mfa_cipher().encrypt(secret.encode()).decode()
+    record.pending_expires = int(time.time()) + 600
+    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return {"secret": secret, "expires_in": 600}
+
+
+@router.post("/auth/mfa/confirm")
+def mfa_confirm(data: schemas.MFACodeRequest, request: Request,
+                user: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
+    address_hash = _limit(request, user.login, db)
+    locked = db.query(models.User).filter_by(id=user.id, is_active=True).update(
+        {models.User.password_hash: models.User.password_hash}, synchronize_session=False)
+    if not locked:
+        db.rollback()
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+    current_user(request, db)
+    record = db.get(models.UserMFA, user.id)
+    try:
+        valid = record and not record.secret_encrypted and record.pending_encrypted and record.pending_expires and record.pending_expires > int(time.time())
+        secret = mfa_cipher().decrypt(record.pending_encrypted.encode()).decode() if valid else ""
+        counter = mfa_counter(secret, data.code) if valid else None
+    except (InvalidToken, ValueError, UnicodeError):
+        counter = None
+    if counter is None:
+        _record_failure(db, user.login, address_hash, "mfa_confirm_failed", request.url.path)
+        raise HTTPException(status_code=401, detail="Неверный или устаревший код")
+    record.secret_encrypted = record.pending_encrypted
+    record.pending_encrypted = None
+    record.pending_expires = None
+    record.last_counter = counter
+    revoke_user_sessions(user.id, db)
+    db.commit()
+    return {"enabled": True}
+
+
+@router.post("/auth/mfa/disable")
+def mfa_disable(data: schemas.MFADisableRequest, request: Request,
+                user: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
+    address_hash = _limit(request, user.login, db)
+    if not verify_password(data.password, user.password_hash):
+        _record_failure(db, user.login, address_hash, "mfa_disable_failed", request.url.path)
+        raise HTTPException(status_code=401, detail="Неверные данные")
+    locked = db.query(models.User).filter_by(id=user.id, password_hash=user.password_hash, is_active=True).update(
+        {models.User.password_hash: models.User.password_hash}, synchronize_session=False)
+    if locked:
+        current_user(request, db)
+    record = db.get(models.UserMFA, user.id)
+    if not locked or not record or not record.secret_encrypted or not _check_mfa(db, user.id, data.code):
+        _record_failure(db, user.login, address_hash, "mfa_disable_failed", request.url.path)
+        raise HTTPException(status_code=401, detail="Неверные данные")
+    db.delete(record)
+    revoke_user_sessions(user.id, db)
+    db.commit()
+    return {"enabled": False}
 
 
 @router.get("/users/", response_model=List[schemas.UserOut])
@@ -94,6 +235,7 @@ def delete_user(user_id: int, current: models.User = Depends(require_owner), db:
     if is_owner(user):
         raise HTTPException(status_code=400, detail="Владельца нельзя удалить")
     revoke_user_sessions(user.id, db)
+    db.query(models.UserMFA).filter_by(user_id=user.id).delete(synchronize_session=False)
     db.delete(user)
     db.commit()
     return {"ok": True}
@@ -113,6 +255,10 @@ def update_user(user_id: int, data: schemas.UserUpdate, current: models.User = D
             raise HTTPException(status_code=400, detail="Пароль должен содержать минимум 8 символов")
         user.password_hash = hash_password(data.password)
         revoke_user_sessions(user.id, db)
+        record = db.get(models.UserMFA, user.id)
+        if record:
+            record.pending_encrypted = None
+            record.pending_expires = None
     if data.is_active is not None:
         user.is_active = data.is_active
         if not data.is_active:

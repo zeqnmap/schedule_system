@@ -2,12 +2,16 @@
 
 import hashlib
 import hmac
+import base64
 import secrets
 import time
-from collections import defaultdict, deque
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
+from sqlalchemy import case
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from cryptography.fernet import Fernet
+import pyotp
 
 from . import database, models
 
@@ -16,25 +20,37 @@ SESSION_SECRET = "change-this-session-secret"
 OWNER_ROLE = "owner"
 ADMIN_ROLE = "admin"
 USER_ROLE = "user"
-_LOGIN_FAILURES: dict[str, deque[float]] = defaultdict(deque)
 LOGIN_WINDOW = 15 * 60
-LOGIN_LIMIT = 8
+LOGIN_IP_LIMIT = 30
+LOGIN_PAIR_LIMIT = 8
 
 
-def login_allowed(login: str) -> bool:
-    now = time.time()
-    failures = _LOGIN_FAILURES[login.casefold()]
-    while failures and now - failures[0] > LOGIN_WINDOW:
-        failures.popleft()
-    return len(failures) < LOGIN_LIMIT
+def security_fingerprint(value: str) -> str:
+    return hmac.new(SESSION_SECRET.encode(), value.encode(), hashlib.sha256).hexdigest()
 
 
-def register_login_failure(login: str) -> None:
-    _LOGIN_FAILURES[login.casefold()].append(time.time())
-
-
-def clear_login_failures(login: str) -> None:
-    _LOGIN_FAILURES.pop(login.casefold(), None)
+def consume_login_attempt(db: Session, address: str, login: str) -> tuple[bool, int, str, bool]:
+    """Atomically count attempts across workers; never trust forwarded headers here."""
+    now = int(time.time())
+    bucket_start = now - now % LOGIN_WINDOW
+    address_key = security_fingerprint("login-ip\0" + address)
+    pair_key = security_fingerprint("login-pair\0" + address + "\0" + login.casefold())
+    if secrets.randbelow(100) == 0:
+        db.query(models.LoginRateLimit).filter(models.LoginRateLimit.window_start < bucket_start - 86400).delete(synchronize_session=False)
+    counts = []
+    for key in (address_key, pair_key):
+        stmt = sqlite_insert(models.LoginRateLimit).values(bucket_key=key, window_start=bucket_start, attempts=1)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[models.LoginRateLimit.bucket_key],
+            set_={"window_start": bucket_start,
+                  "attempts": case((models.LoginRateLimit.window_start == bucket_start,
+                                    models.LoginRateLimit.attempts + 1), else_=1)},
+        ).returning(models.LoginRateLimit.attempts)
+        counts.append(db.execute(stmt).scalar_one())
+    db.commit()
+    allowed = counts[0] <= LOGIN_IP_LIMIT and counts[1] <= LOGIN_PAIR_LIMIT
+    first_block = counts[0] == LOGIN_IP_LIMIT + 1 or counts[1] == LOGIN_PAIR_LIMIT + 1
+    return allowed, LOGIN_WINDOW - (now - bucket_start), address_key, first_block
 
 
 def configure(secret: str) -> None:
@@ -45,6 +61,22 @@ def configure(secret: str) -> None:
 def csrf_token(nonce: str, session: str) -> str:
     message = f"csrf\0{nonce}\0{session}".encode()
     return hmac.new(SESSION_SECRET.encode(), message, hashlib.sha256).hexdigest()
+
+
+def mfa_cipher() -> Fernet:
+    key = hmac.new(SESSION_SECRET.encode(), b"elunavi-mfa-encryption-v1", hashlib.sha256).digest()
+    return Fernet(base64.urlsafe_b64encode(key))
+
+
+def mfa_counter(secret: str, code: str | None, last_counter: int | None = None) -> int | None:
+    if not code or len(code) != 6 or not all(c in "0123456789" for c in code):
+        return None
+    now_counter = int(time.time()) // 30
+    totp = pyotp.TOTP(secret)
+    for counter in (now_counter, now_counter - 1, now_counter + 1):
+        if (last_counter is None or counter > last_counter) and hmac.compare_digest(totp.at(counter * 30), code):
+            return counter
+    return None
 
 
 def hash_password(password: str, salt: str | None = None) -> str:

@@ -221,6 +221,22 @@ class UserSession(Base):
     expires_at = Column(Integer, nullable=False, index=True)
 
 
+class LoginRateLimit(Base):
+    __tablename__ = "login_rate_limits"
+    bucket_key = Column(String(64), primary_key=True)
+    window_start = Column(Integer, nullable=False, index=True)
+    attempts = Column(Integer, nullable=False)
+
+
+class UserMFA(Base):
+    __tablename__ = "user_mfa"
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    secret_encrypted = Column(String, nullable=True)
+    pending_encrypted = Column(String, nullable=True)
+    pending_expires = Column(Integer, nullable=True)
+    last_counter = Column(Integer, nullable=True)
+
+
 class GenerationJob(Base):
     __tablename__ = "generation_jobs"
     id = Column(Integer, primary_key=True, index=True)
