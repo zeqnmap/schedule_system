@@ -20,7 +20,7 @@ createApp({
         const logout = async () => { await fetch('/auth/logout', { method: 'POST' }); location.replace('/login.html'); };
         onMounted(async () => { const response = await fetch('/auth/me'); if (response.ok) currentUserId.value = (await response.json()).id; await load(); });
         const roleLabel = role => ({ owner: 'Владелец', admin: 'Администратор', user: 'Рядовой' }[role] || 'Рядовой');
-        const roleDescription = role => ({ owner: 'Полный доступ, включая управление учётными записями', admin: 'Полный доступ к расписанию и справочникам без управления учётными записями', user: 'Только просмотр расписания' }[role] || 'Только просмотр расписания');
+        const roleDescription = role => ({ owner: 'Полный доступ, включая управление учётными записями', admin: 'Полный доступ к расписанию и данным без управления учётными записями', user: 'Только просмотр расписания' }[role] || 'Только просмотр расписания');
         const changeRole = (user, event) => update(user, { role: event.target.value });
         return { users, error, form, currentUserId, activeCount, adminCount, load, createUser, toggleActive, resetPassword, removeUser, logout, roleLabel, roleDescription, changeRole };
     }

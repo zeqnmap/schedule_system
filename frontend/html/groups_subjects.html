@@ -3,13 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Справочники | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
+    <title>Данные | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
     <link rel="stylesheet" href="../css/app-shell.css?v=20261206-glow">
-    <link rel="stylesheet" href="../css/groups-subjects.css?v=20261206-alignment">
+    <link rel="stylesheet" href="../css/groups-subjects.css?v=20261206-room-width">
     <script src="../js/auth.js" defer></script>
-    <script src="../js/app-nav.js?v=20261206-elunavi" defer></script>
+    <script src="../js/app-nav.js?v=20261206-data" defer></script>
     <script src="../js/groups_subjects.js?v=20261206-directories" defer></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 </head>
@@ -20,8 +20,8 @@
     <main id="app" v-cloak class="page-shell max-w-[1600px] mx-auto px-6 lg:px-10 pt-32 pb-16">
 
         <header class="page-hero">
-            <p class="page-eyebrow">Справочники</p>
-            <h1 class="page-title">Справочники</h1>
+            <p class="page-eyebrow">Данные</p>
+            <h1 class="page-title">Данные</h1>
             <p class="page-subtitle">Учебные группы, кабинеты и каталог дисциплин</p>
         </header>
 
@@ -129,12 +129,15 @@
                 </form>
 
                 <div class="space-y-4 overflow-y-auto max-h-[600px] pr-3">
-                    <div v-for="r in rooms" :key="r.id" class="group flex flex-wrap gap-2 justify-between items-center p-5 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.02)] hover:border-slate-200 transition-all">
-                        <span class="font-extrabold text-lg text-slate-800 tracking-tight">Каб. {{ r.name }} <small class="ml-1 text-xs text-slate-400">до {{ r.max_simultaneous_groups }} гр.</small></span>
-                        <!-- Показываем, кто занял кабинет, если он занят -->
-                        <span v-if="getRoomOccupant(r.id)" class="text-[10px] font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded truncate ml-2 max-w-[100px]">{{ getRoomOccupant(r.id) }}</span>
-                        <button @click="editRoom(r)" class="bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold px-4 py-2 rounded-xl text-xs border border-slate-200 ml-auto">Изменить</button>
-                        <button @click="deleteRoom(r.id)" class="btn-coral font-bold px-4 py-2 rounded-xl text-xs opacity-100 lg:opacity-0 group-hover:opacity-100 transition-opacity">Удалить</button>
+                    <div v-for="r in rooms" :key="r.id" class="room-row group p-5 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.02)] hover:border-slate-200 transition-all">
+                        <div class="room-row__details">
+                            <span class="font-extrabold text-lg text-slate-800 tracking-tight">Каб. {{ r.name }} <small class="text-xs text-slate-400">до {{ r.max_simultaneous_groups }} гр.</small></span>
+                            <span v-if="getRoomOccupant(r.id)" class="room-row__occupant text-[10px] font-bold text-slate-400">{{ getRoomOccupant(r.id) }}</span>
+                        </div>
+                        <div class="room-row__actions">
+                            <button @click="editRoom(r)" class="bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold px-4 py-2 rounded-xl text-xs border border-slate-200">Изменить</button>
+                            <button @click="deleteRoom(r.id)" class="btn-coral font-bold px-4 py-2 rounded-xl text-xs">Удалить</button>
+                        </div>
                     </div>
                     <div v-if="rooms.length === 0" class="text-center text-slate-400 py-12 font-bold text-lg">Нет добавленных кабинетов.</div>
                 </div>
