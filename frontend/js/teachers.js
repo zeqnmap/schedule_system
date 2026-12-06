@@ -13,8 +13,6 @@ createApp({
             { id: 4, name: 'Чт' }, { id: 5, name: 'Пт' }, { id: 6, name: 'Сб' }
         ];
         const defaultWorkingDays = [1, 2, 3, 4, 5];
-        const newRoom = ref({ name: '', max_simultaneous_groups: 1 });
-        const editingRoomId = ref(null);
         const newTeacher = ref({ name: '', room_id: null, max_hours_per_week: 30, working_days: defaultWorkingDays });
         const editingTeacherId = ref(null);
         const teacherForm = ref(null);
@@ -77,7 +75,6 @@ createApp({
             return rooms.value.filter(r => !occupiedRoomIds.includes(r.id));
         });
         const getRoomName = id => rooms.value.find(r => r.id === id)?.name || '???';
-        const getRoomOccupant = roomId => teachers.value.find(t => t.room_id === roomId)?.name || null;
         const emptyWorkload = { week_hours: 0, lesson_hours: 0, curator_hours: 0, subjects: [] };
         const workload = teacher => workloads.value[teacher.id] || emptyWorkload;
         const formatDate = value => value.split('-').reverse().join('.');
@@ -87,22 +84,6 @@ createApp({
         const normalizeDays = days => String(days || '1,2,3,4,5').split(',').map(Number).filter(Number.isInteger);
         const formatWorkingDays = days => normalizeDays(days).map(day => weekDays.find(item => item.id === day)?.name).filter(Boolean).join(', ') || 'Дни не выбраны';
 
-        const saveRoom = async () => {
-            const trimmedName = newRoom.value.name.trim();
-            if (!trimmedName) return;
-            const payload = { name: trimmedName, max_simultaneous_groups: Number(newRoom.value.max_simultaneous_groups) || 1 };
-            const response = await fetch(editingRoomId.value ? `/rooms/${editingRoomId.value}` : '/rooms/', { method: editingRoomId.value ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-            if (!response.ok) { errorMessage.value = (await response.json().catch(() => ({}))).detail || 'Не удалось сохранить кабинет'; return; }
-            resetRoomForm();
-            fetchData();
-        };
-        const editRoom = room => { editingRoomId.value = room.id; newRoom.value = { name: room.name, max_simultaneous_groups: room.max_simultaneous_groups || 1 }; };
-        const resetRoomForm = () => { editingRoomId.value = null; newRoom.value = { name: '', max_simultaneous_groups: 1 }; };
-        const deleteRoom = async id => {
-            if (!confirm('Точно удалить этот кабинет?')) return;
-            await fetch(`/rooms/${id}`, { method: 'DELETE' });
-            fetchData();
-        };
         const saveTeacher = async () => {
             const payload = { ...newTeacher.value, working_days: newTeacher.value.working_days.join(',') };
             const url = editingTeacherId.value ? `/teachers/${editingTeacherId.value}` : '/teachers/';
@@ -147,6 +128,6 @@ createApp({
         const previousVacationMonth = () => { const value = selectedVacationMonth.value; vacationMonth.value = localDate(new Date(value.getFullYear(), value.getMonth() - 1, 1)).slice(0, 7); };
         const nextVacationMonth = () => { const value = selectedVacationMonth.value; vacationMonth.value = localDate(new Date(value.getFullYear(), value.getMonth() + 1, 1)).slice(0, 7); };
 
-        return { rooms, teachers, weekDays, newRoom, editingRoomId, newTeacher, editingTeacherId, teacherForm, teacherNameInput, vacationEditorId, vacationForm, activeYear, vacationMonth, vacationMonthTitle, vacationCalendarDays, availableRooms, saveRoom, editRoom, resetRoomForm, deleteRoom, saveTeacher, editTeacher, resetTeacherForm, deleteTeacher, openVacationEditor, closeVacationEditor, saveVacation, deleteVacation, selectVacationDate, previousVacationMonth, nextVacationMonth, teacherVacations, getRoomName, getRoomOccupant, formatWorkingDays, workload, workloadDate, workloadWeek, workloadWeekEnd, selectWorkloadWeek, workloadStatus, formatDate, errorMessage };
+        return { rooms, teachers, weekDays, newTeacher, editingTeacherId, teacherForm, teacherNameInput, vacationEditorId, vacationForm, activeYear, vacationMonth, vacationMonthTitle, vacationCalendarDays, availableRooms, saveTeacher, editTeacher, resetTeacherForm, deleteTeacher, openVacationEditor, closeVacationEditor, saveVacation, deleteVacation, selectVacationDate, previousVacationMonth, nextVacationMonth, teacherVacations, getRoomName, formatWorkingDays, workload, workloadDate, workloadWeek, workloadWeekEnd, selectWorkloadWeek, workloadStatus, formatDate, errorMessage };
     }
 }).component('searchable-select', SearchableSelect).mount('#app');
