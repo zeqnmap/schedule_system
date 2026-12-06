@@ -32,7 +32,7 @@
 
     const current = location.pathname.split('/').pop() || 'index.html';
     const pages = [
-        ['groups_subjects.html', 'Справочники', 'editor'],
+        ['groups_subjects.html', 'Данные', 'editor'],
         ['academic_years.html', 'Учебные годы', 'editor'],
         ['teachers.html', 'Преподаватели', 'editor'],
         ['admin.html', 'Учебные планы', 'editor'],
