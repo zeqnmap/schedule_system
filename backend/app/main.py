@@ -10,7 +10,6 @@ from typing import List, Optional
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 from fastapi import FastAPI, Depends, HTTPException, Query, Request, Response
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import StreamingResponse, RedirectResponse, FileResponse
 from reportlab.lib import colors
@@ -106,9 +105,6 @@ app = FastAPI(title="Schedule System API")
 def favicon():
     return FileResponse(Path(__file__).resolve().parents[2] / "frontend" / "images" / "elunavi-logo.png", media_type="image/png")
 
-app.add_middleware(
-    CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
-)
 app.include_router(auth_router)
 app.include_router(rules_router)
 
