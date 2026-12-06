@@ -6,3 +6,5 @@ numpy==1.26.4
 ortools==9.14.6206
 pydantic
 reportlab
+cryptography>=44,<47
+pyotp>=2.9,<3

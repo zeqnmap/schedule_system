@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Безопасность | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
+    <link rel="stylesheet" href="/vendor/tailwind.css"><link rel="stylesheet" href="/css/app-shell.css?v=20261206-glow">
+    <script src="/js/csrf.js?v=1" defer></script><script src="/js/auth.js" defer></script>
+    <script src="/js/app-nav.js?v=20261206-data" defer></script><script src="/js/security.js" defer></script>
+</head>
+<body class="min-h-screen text-slate-900">
+<nav></nav>
+<main class="mx-auto max-w-3xl p-6">
+    <h1 class="text-3xl font-black mb-4">Безопасность</h1>
+    <section class="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+        <h2 class="text-xl font-bold">Двухфакторная защита</h2>
+        <p id="status" class="text-slate-600">Проверяем состояние…</p>
+        <p id="message" role="status" class="text-rose-700"></p>
+        <form id="setup" class="space-y-3" hidden>
+            <p>Добавьте аккаунт в приложение-аутентификатор. Для начала введите пароль.</p>
+            <input name="password" type="password" autocomplete="current-password" required placeholder="Текущий пароль" class="w-full rounded-xl border border-slate-200 p-3">
+            <button type="submit" class="btn-emerald rounded-xl px-5 py-3">Начать настройку</button>
+        </form>
+        <form id="confirm" class="space-y-3" hidden>
+            <p>Введите этот ключ вручную в приложение-аутентификатор. Не передавайте его другим людям.</p>
+            <p><code id="secret" class="font-bold"></code></p>
+            <p>Затем введите шестизначный код из приложения. Ключ действует 10 минут.</p>
+            <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="Шестизначный код" class="w-full rounded-xl border border-slate-200 p-3">
+            <button type="submit" class="btn-emerald rounded-xl px-5 py-3">Включить защиту</button>
+        </form>
+        <form id="disable" class="space-y-3" hidden>
+            <p>Для отключения введите пароль и текущий код аутентификатора.</p>
+            <input name="password" type="password" autocomplete="current-password" required placeholder="Текущий пароль" class="w-full rounded-xl border border-slate-200 p-3">
+            <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="Шестизначный код" class="w-full rounded-xl border border-slate-200 p-3">
+            <button type="submit" class="rounded-xl bg-rose-100 text-rose-700 px-5 py-3 font-bold">Отключить защиту</button>
+        </form>
+        <p class="text-sm text-slate-500">После включения или отключения потребуется войти заново. При входе используйте следующий код, когда он обновится. Если потеряете доступ к приложению, восстановление возможно только у администратора сервера.</p>
+    </section>
+</main>
+</body>
+</html>

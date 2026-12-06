@@ -311,8 +311,22 @@ class GroupCuratorHourOverrideOut(GroupCuratorHourOverrideCreate):
 
 
 class LoginRequest(BaseModel):
-    login: str
-    password: str
+    login: str = Field(max_length=256)
+    password: str = Field(max_length=1024)
+    code: Optional[str] = Field(default=None, max_length=6)
+
+
+class MFASetupRequest(BaseModel):
+    password: str = Field(max_length=1024)
+
+
+class MFACodeRequest(BaseModel):
+    code: str = Field(max_length=6)
+
+
+class MFADisableRequest(BaseModel):
+    password: str = Field(max_length=1024)
+    code: str = Field(max_length=6)
 
 
 class UserCreate(BaseModel):

@@ -39,6 +39,69 @@ class CsrfTestClient(TestClient):
 
 
 class ScheduleSystemTests(unittest.TestCase):
+    def test_login_throttle_persists_and_ignores_spoofed_forwarded_for(self):
+        from backend.app.security import LOGIN_PAIR_LIMIT
+        data = {"login": "unknown-user", "password": "wrong"}
+        for i in range(LOGIN_PAIR_LIMIT):
+            response = self.client.post("/auth/login", json=data, headers={"X-Forwarded-For": f"198.51.100.{i}"})
+            self.assertEqual(response.status_code, 401)
+        with CsrfTestClient(main.app) as another_worker:
+            response = another_worker.post("/auth/login", json=data, headers={"X-Forwarded-For": "203.0.113.1"})
+            self.assertEqual(response.status_code, 429)
+            self.assertGreater(int(response.headers["retry-after"]), 0)
+        failures = self.db.query(models.AuditLog).filter_by(action="login_failed").all()
+        self.assertEqual(len(failures), LOGIN_PAIR_LIMIT)
+        self.assertTrue(all("wrong" not in (row.details or "") for row in failures))
+        self.assertEqual(self.db.query(models.AuditLog).filter_by(action="login_throttled").count(), 1)
+        # A different peer is not locked out just because it entered the same login.
+        with CsrfTestClient(main.app, client=("different-peer", 1234)) as other:
+            self.assertEqual(other.post("/auth/login", json=data).status_code, 401)
+
+    def test_login_throttle_is_atomic_across_concurrent_database_sessions(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from backend.app.security import LOGIN_PAIR_LIMIT, consume_login_attempt
+
+        def attempt(_):
+            with self.Session() as session:
+                return consume_login_attempt(session, "concurrent-peer", "target")[0]
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            outcomes = list(executor.map(attempt, range(16)))
+        self.assertEqual(sum(outcomes), LOGIN_PAIR_LIMIT)
+
+    def test_totp_enrollment_login_replay_and_disable(self):
+        import time
+        import pyotp
+        admin = self.db.get(models.User, 1)
+        admin.password_hash = main.hash_password("admin-password")
+        self.db.commit()
+        self.assertFalse(self.client.get("/auth/mfa/status").json()["enabled"])
+        self.assertEqual(TestClient.request(self.client, "POST", "/auth/mfa/setup", json={"password": "admin-password"}).status_code, 403)
+        self.assertEqual(self.client.post("/auth/mfa/setup", json={"password": "wrong"}).status_code, 401)
+        setup = self.client.post("/auth/mfa/setup", json={"password": "admin-password"})
+        self.assertEqual(setup.status_code, 200, setup.text)
+        self.assertEqual(setup.headers["cache-control"], "no-store")
+        secret = setup.json()["secret"]
+        record = self.db.get(models.UserMFA, admin.id)
+        self.assertNotIn(secret, record.pending_encrypted)
+        now = int(time.time())
+        invalid = next(code for code in ("000000", "111111", "222222", "333333")
+                       if code not in {pyotp.TOTP(secret).at(now + offset) for offset in (-30, 0, 30)})
+        self.assertEqual(self.client.post("/auth/mfa/confirm", json={"code": invalid}).status_code, 401)
+        self.assertEqual(self.client.post("/auth/mfa/confirm", json={"code": pyotp.TOTP(secret).at(now)}).status_code, 200)
+        self.assertEqual(self.client.get("/auth/me").status_code, 401)
+        self.client.cookies.clear()
+        login = {"login": "test-admin", "password": "admin-password"}
+        self.assertEqual(self.client.post("/auth/login", json=login).status_code, 401)
+        login["code"] = pyotp.TOTP(secret).at(now + 30)
+        with patch("backend.app.security.time.time", return_value=now + 30):
+            self.assertEqual(self.client.post("/auth/login", json=login).status_code, 200)
+            self.assertEqual(self.client.post("/auth/login", json=login).status_code, 401)
+        with patch("backend.app.security.time.time", return_value=now + 60):
+            response = self.client.post("/auth/mfa/disable", json={"password": "admin-password", "code": pyotp.TOTP(secret).at(now + 60)})
+            self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.client.get("/auth/me").status_code, 401)
+
     def session_token(self, user_id):
         token = main.make_session(user_id, self.db)
         self.db.commit()
