@@ -538,15 +538,23 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
             for group_id, day, slot in fixed_group_slots | blocked
             if group_id == group.id and day < days_by_group[group.id]
         }
-        requested = max(0, int(group.weekly_hours or 0) - len(reserved_slots))
-        capacity = days_by_group[group.id] * GENERATED_SLOTS_PER_DAY
         open_days = [day for day in range(days_by_group[group.id]) if date_available(group, day)]
         term = terms_by_group[group.id]
+        term_limit = getattr(term, "weekly_hours_limit", None)
+        if term_limit is None:
+            requested = max(0, int(group.weekly_hours or 0) - len(reserved_slots))
+            free_slots = max(0, days_by_group[group.id] * GENERATED_SLOTS_PER_DAY - len(reserved_slots))
+        else:
+            fixed_classes = sum((group.id, day, slot) in fixed_group_slots
+                                for day in open_days for slot in range(SLOTS_PER_DAY))
+            requested = max(0, term_limit - fixed_classes)
+            free_slots = sum((day, slot) not in reserved_slots
+                             for day in open_days for slot in range(GENERATED_SLOTS_PER_DAY))
         # Fill as many lessons as this week's group norm and free capacity
         # allow. The previous horizon pacing deliberately left available
         # hours for later weeks, which made subjects such as PE stay at zero
         # even when their teachers and sports rooms were free.
-        target = min(available, requested, max(0, capacity - len(reserved_slots)))
+        target = min(available, requested, free_slots)
         total = sum(
             lesson[group.id, day, slot, demand.id]
             for day in range(days_by_group[group.id])

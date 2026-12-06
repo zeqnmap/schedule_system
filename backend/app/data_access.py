@@ -1,8 +1,9 @@
 """Shared database queries used by API routes and schedule rendering."""
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 
+from fastapi import HTTPException
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -31,7 +32,23 @@ def remove_entries_for_dates(
         query = query.filter(or_(models.ScheduleEntry.teacher_id == teacher_id, models.ScheduleEntry.teacher2_id == teacher_id))
     if group_id is not None:
         query = query.filter(models.ScheduleEntry.group_id == group_id)
-    return query.delete(synchronize_session=False)
+    if query.first():
+        raise HTTPException(status_code=409, detail="На выбранные даты уже назначены занятия. Сначала перенесите или удалите их в расписании.")
+    year = db.query(models.AcademicYear).filter_by(id=academic_year_id).first()
+    if year and teacher_id is None:
+        monday = year.start_date - timedelta(days=year.start_date.weekday())
+        first_week = max(1, (start_date - monday).days // 7 + 1)
+        last_week = max(1, (end_date - monday).days // 7 + 1)
+        locked = db.query(models.ArchivedWeek).filter(
+            models.ArchivedWeek.academic_year_id == academic_year_id,
+            models.ArchivedWeek.week_number.between(first_week, last_week),
+            models.ArchivedWeek.is_archived.is_(True),
+        )
+        if group_id is not None:
+            locked = locked.filter_by(group_id=group_id)
+        if locked.first():
+            raise HTTPException(status_code=423, detail="Выбранная дата относится к заблокированной неделе")
+    return 0
 
 
 def group_has_classes_on_date(db: Session, group_id: int, academic_year_id: Optional[int], target_date: Optional[date]) -> bool:

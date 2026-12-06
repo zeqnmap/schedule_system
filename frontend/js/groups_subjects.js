@@ -1,6 +1,8 @@
 const { createApp, ref, computed, onMounted } = Vue;
 createApp({ setup() {
     const groups = ref([]), subjects = ref([]), teachers = ref([]), rooms = ref([]);
+    const newRoom = ref({ name: '', max_simultaneous_groups: 1 });
+    const editingRoomId = ref(null);
     const newGroup = ref({ number: null, course: 1, has_saturday: false, semester_weeks: 20, curator_teacher_id: null, curator_room_name: '' });
     const editingGroupId = ref(null), newSubject = ref({ name: '' }), errorMessage = ref('');
     const groupTerms = ref([]), termForm = ref({ start_date: '', end_date: '' }), newTermForm = ref({ start_date: '', end_date: '' });
@@ -9,6 +11,24 @@ createApp({ setup() {
     const showError = message => { errorMessage.value = message; clearTimeout(errorTimer); errorTimer = setTimeout(() => { errorMessage.value = ''; }, 6000); };
     const fetchData = async () => { try { const [gRes, sRes, tRes, rRes] = await Promise.all([fetch('/groups/'), fetch('/subjects/'), fetch('/teachers/'), fetch('/rooms/')]); if (gRes.ok) groups.value = await gRes.json(); if (sRes.ok) subjects.value = await sRes.json(); if (tRes.ok) teachers.value = await tRes.json(); if (rRes.ok) rooms.value = await rRes.json(); } catch (e) { errorMessage.value = 'Не удалось подключиться к серверу API.'; } };
     onMounted(fetchData);
+    const resetRoomForm = () => { editingRoomId.value = null; newRoom.value = { name: '', max_simultaneous_groups: 1 }; };
+    const editRoom = room => { editingRoomId.value = room.id; newRoom.value = { name: room.name, max_simultaneous_groups: room.max_simultaneous_groups || 1 }; };
+    const getRoomOccupant = roomId => teachers.value.find(teacher => teacher.room_id === roomId)?.name || null;
+    const saveRoom = async () => {
+        const trimmedName = newRoom.value.name.trim();
+        if (!trimmedName) return;
+        const payload = { name: trimmedName, max_simultaneous_groups: Number(newRoom.value.max_simultaneous_groups) || 1 };
+        const response = await fetch(editingRoomId.value ? `/rooms/${editingRoomId.value}` : '/rooms/', { method: editingRoomId.value ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        if (!response.ok) { showError((await response.json().catch(() => ({}))).detail || 'Не удалось сохранить кабинет'); return; }
+        resetRoomForm();
+        await fetchData();
+    };
+    const deleteRoom = async id => {
+        if (!confirm('Точно удалить этот кабинет?')) return;
+        const response = await fetch(`/rooms/${id}`, { method: 'DELETE' });
+        if (!response.ok) { showError((await response.json().catch(() => ({}))).detail || 'Не удалось удалить кабинет'); return; }
+        await fetchData();
+    };
     const saveGroup = async () => { errorMessage.value = ''; try { const url = editingGroupId.value ? `/groups/${editingGroupId.value}` : '/groups/'; const res = await fetch(url, { method: editingGroupId.value ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newGroup.value) }); if (res.ok) { resetGroupForm(); await fetchData(); } else showError((await res.json()).detail || 'Ошибка сохранения'); } catch (e) { showError('Ошибка сервера'); } };
     const loadTerms = async () => { if (!editingGroupId.value) return; const res = await fetch(`/group-terms/?group_id=${editingGroupId.value}`); if (res.ok) groupTerms.value = await res.json(); };
     const editGroup = async g => { editingGroupId.value = g.id; newGroup.value = { number: g.number, course: g.course || 1, has_saturday: Boolean(g.has_saturday), semester_weeks: g.semester_weeks || 20, curator_teacher_id: g.curator_teacher_id || null, curator_room_name: g.curator_room_name || '' }; await loadTerms(); };
@@ -41,5 +61,5 @@ createApp({ setup() {
     const availableCuratorTeachers = computed(() => teachers.value.filter(t => !groups.value.some(g => g.id !== editingGroupId.value && Number(g.curator_teacher_id) === Number(t.id))));
     const availableCuratorRooms = computed(() => rooms.value.filter(r => !groups.value.some(g => g.id !== editingGroupId.value && (g.curator_room_name || '').trim() === r.name)));
     const deleteSubject = async id => { if (!confirm('Удалить предмет?')) return; await fetch(`/subjects/${id}`, { method: 'DELETE' }); fetchData(); };
-    return { groups, subjects, teachers, rooms, newGroup, editingGroupId, newSubject, errorMessage, groupTerms, termForm, newTermForm, editingTermId, editingTermName, nextTermNumber, calculatedTermEnd, formatDate, termWeeks, termEnd, addTerm, editTerm, cancelTermEdit, saveTermDates, lockTerm, saveGroup, editGroup, resetGroupForm, deleteGroup, toggleSaturday, addSubject, deleteSubject, availableCuratorTeachers, availableCuratorRooms };
+    return { groups, subjects, teachers, rooms, newRoom, editingRoomId, saveRoom, editRoom, resetRoomForm, deleteRoom, getRoomOccupant, newGroup, editingGroupId, newSubject, errorMessage, groupTerms, termForm, newTermForm, editingTermId, editingTermName, nextTermNumber, calculatedTermEnd, formatDate, termWeeks, termEnd, addTerm, editTerm, cancelTermEdit, saveTermDates, lockTerm, saveGroup, editGroup, resetGroupForm, deleteGroup, toggleSaturday, addSubject, deleteSubject, availableCuratorTeachers, availableCuratorRooms };
 } }).mount('#app');

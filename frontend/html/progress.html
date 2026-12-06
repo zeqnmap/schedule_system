@@ -3,34 +3,20 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Аналитика | EduSync 2026</title>
+    <title>Аналитика | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
-    <link rel="stylesheet" href="../css/app-shell.css?v=20260933">
-    <link rel="stylesheet" href="../css/progress.css">
+    <link rel="stylesheet" href="../css/app-shell.css?v=20261206-glow">
+    <link rel="stylesheet" href="../css/progress.css?v=20261206-cards">
     <script src="../js/auth.js" defer></script>
-    <script src="../js/app-nav.js?v=20260933" defer></script>
+    <script src="../js/app-nav.js?v=20261206-data" defer></script>
     <script src="../js/searchable-select.js"></script>
-    <script src="../js/progress.js" defer></script>
+    <script src="../js/progress.js?v=20261206-elunavi" defer></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 </head>
 <body class="page-progress text-slate-800 antialiased min-h-screen">
 
-    <nav class="fixed inset-x-0 top-0 z-50 bg-white/70 backdrop-blur-2xl border-b border-slate-200">
-        <div class="max-w-[1600px] mx-auto px-6 lg:px-10 h-20 flex items-center justify-between">
-            <div class="flex items-center gap-3">
-                <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-600 shadow-[0_4px_20px_rgba(16,185,129,0.4)]"></div>
-                <span class="text-2xl font-black tracking-tighter text-slate-900">EduSync<span class="text-slate-400 font-semibold ml-1">2026</span></span>
-            </div>
-            <div class="hidden lg:flex items-center gap-1.5 bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/50">
-                <a href="groups_subjects.html" class="px-5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-white transition-all">Справочники</a>
-                <a href="teachers.html" class="px-5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-white transition-all">Преподаватели</a>
-                <a href="admin.html" class="px-5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-white transition-all">Учебные планы</a>
-                <a href="progress.html" class="px-5 py-2 rounded-xl text-sm font-bold bg-white text-slate-900 shadow-sm border border-slate-200/50">Часы</a>
-                <a href="index.html" class="ml-2 px-6 py-2 rounded-xl text-sm font-bold bg-slate-900 text-white hover:bg-slate-800 shadow-md transition-all">Расписание</a>
-            </div>
-        </div>
-    </nav>
+    <nav class="site-nav" aria-label="Основная навигация"></nav>
 
     <main id="app" v-cloak class="page-shell max-w-[1600px] mx-auto px-6 lg:px-10 pt-32 pb-16">
 
@@ -38,42 +24,47 @@
             <div>
                 <p class="page-eyebrow">Контроль нагрузки</p>
                 <h1 class="page-title">Аналитика часов</h1>
-                <p class="page-subtitle">Контроль соответствия расписания учебным планам</p>
+                <p class="page-subtitle">Проведено по дату включительно, будущие занятия показаны отдельно. Учёт основан на датах расписания.</p>
             </div>
-            <div class="mt-6 md:mt-0 flex flex-wrap items-center gap-3 w-full md:w-auto md:max-w-[900px]">
+            <div class="progress-filters mt-6 md:mt-0 flex flex-wrap items-center gap-3 w-full md:w-auto md:max-w-[900px]">
+                <label class="text-sm font-bold text-slate-600">На дату <input v-model="asOf" type="date" class="input-modern px-4 py-3 text-slate-900"></label>
                 <searchable-select v-model="selectedGroupId" :options="groups" option-label="number"
                     placeholder="Все группы" search-placeholder="Найти группу..."
-                    :format-option="g => `Группа ${g.number}`" :inline="true" class="input-modern px-5 py-3.5 text-slate-900 font-bold text-lg cursor-pointer flex-1 min-w-[430px] shadow-sm"></searchable-select>
+                    :format-option="g => `Группа ${g.number}`" :inline="true" class="input-modern px-5 py-3.5 text-slate-900 font-bold text-lg cursor-pointer flex-1 min-w-0 shadow-sm"></searchable-select>
                 <select v-model.number="selectedTermId" :disabled="!selectedGroupId" class="input-modern px-5 py-3.5 text-slate-900 font-bold text-lg cursor-pointer w-full md:w-52 disabled:opacity-50 disabled:cursor-not-allowed">
                     <option :value="null">{{ selectedGroupId ? 'Все семестры' : 'Сначала группа' }}</option><option v-for="term in availableTerms" :key="term.id" :value="term.id">{{ term.name }}</option>
                 </select>
             </div>
         </header>
 
-        <!-- Плотные карточки: вся информация видна без высокой вертикальной плитки. -->
         <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
             <article v-for="p in progressList" :key="p.plan_id" class="progress-card" :class="p.diff === 0 ? 'progress-card--complete' : (p.diff < 0 ? 'progress-card--pending' : 'progress-card--over')">
-                <div class="progress-card__main">
-                    <div class="progress-card__heading">
-                        <h3 class="progress-card__subject" :title="p.subject_name">{{ p.subject_name }}</h3>
+                <div class="progress-card__heading">
+                    <div class="progress-card__main">
+                        <div class="progress-card__meta">
                         <span class="progress-card__group">Гр. {{ p.group_number }}</span>
+                            <span>{{ p.term_name }}</span>
+                        </div>
+                        <h3 class="progress-card__subject">{{ p.subject_name }}</h3>
+                        <p class="progress-card__teacher">{{ p.teacher_name }}<template v-if="p.teacher2_name"> + {{ p.teacher2_name }}</template></p>
                     </div>
-                    <div class="progress-card__details">
-                        <span>{{ p.term_name }}</span>
-                        <span class="progress-card__teacher" :title="`${p.teacher_name || ''}${p.teacher2_name ? ` + ${p.teacher2_name}` : ''}`">{{ p.teacher_name }}<template v-if="p.teacher2_name"> + {{ p.teacher2_name }}</template></span>
+                    <div class="progress-card__total"><span>В расписании / план</span><strong>{{ p.scheduled_hours }} <small>/ {{ p.total_hours }} ч</small></strong></div>
+                </div>
+                <div class="progress-card__metrics">
+                    <div class="progress-card__metric">
+                        <div class="progress-card__metric-label"><span><i class="progress-card__dot progress-card__dot--done"></i>Проведено по расписанию</span><strong>{{ p.completed_hours }} ч</strong></div>
+                        <div class="progress-card__bar" role="progressbar" aria-label="Проведено по расписанию от учебного плана" :aria-valuenow="progressPercent(p.completed_hours, p.total_hours)" aria-valuemin="0" aria-valuemax="100"><div class="progress-card__fill--done" :style="{ width: progressPercent(p.completed_hours, p.total_hours) + '%' }"></div></div>
+                    </div>
+                    <div class="progress-card__metric">
+                        <div class="progress-card__metric-label"><span><i class="progress-card__dot progress-card__dot--future"></i>Предстоит</span><strong>{{ p.future_hours }} ч</strong></div>
+                        <div class="progress-card__bar" role="progressbar" aria-label="Предстоящие часы от учебного плана" :aria-valuenow="progressPercent(p.future_hours, p.total_hours)" aria-valuemin="0" aria-valuemax="100"><div class="progress-card__fill--future" :style="{ width: progressPercent(p.future_hours, p.total_hours) + '%' }"></div></div>
+                    </div>
+                    <div v-if="p.undated_hours" class="progress-card__metric">
+                        <div class="progress-card__metric-label"><span><i class="progress-card__dot progress-card__dot--undated"></i>Без даты</span><strong>{{ p.undated_hours }} ч</strong></div>
+                        <div class="progress-card__bar" role="progressbar" aria-label="Часы без даты от учебного плана" :aria-valuenow="progressPercent(p.undated_hours, p.total_hours)" aria-valuemin="0" aria-valuemax="100"><div class="progress-card__fill--undated" :style="{ width: progressPercent(p.undated_hours, p.total_hours) + '%' }"></div></div>
                     </div>
                 </div>
-                <div class="progress-card__metric">
-                    <div class="progress-card__hours" :class="p.diff === 0 ? 'text-emerald-600' : (p.diff < 0 ? 'text-slate-900' : 'text-rose-600')">
-                        {{ p.scheduled_hours }} <span>/ {{ p.total_hours }}</span>
-                    </div>
-                    <div class="progress-card__bar" aria-label="Прогресс выполнения плана">
-                        <div :style="{ width: p.percentage + '%' }" :class="p.diff === 0 ? 'bg-emerald-500' : (p.diff < 0 ? 'bg-amber-400' : 'bg-rose-500')"></div>
-                    </div>
-                    <p v-if="p.diff === 0" class="progress-card__status text-emerald-700">Норма закрыта на 100%</p>
-                    <p v-else-if="p.diff < 0" class="progress-card__status text-amber-700">Осталось {{ Math.abs(p.diff) }} уроков</p>
-                    <p v-else class="progress-card__status text-rose-700">Перебор: {{ p.diff }} уроков</p>
-                </div>
+                <div class="progress-card__footer"><span>Полосы показывают долю от плана</span><strong v-if="p.diff === 0">План распределён</strong><strong v-else-if="p.diff < 0">Не распределено: {{ Math.abs(p.diff) }} ч</strong><strong v-else>Сверх плана: {{ p.diff }} ч</strong></div>
             </article>
         </div>
 
