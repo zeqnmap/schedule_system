@@ -32,7 +32,7 @@
         ['admin.html', 'Учебные планы', 'editor'],
         ['progress.html', 'Часы', 'editor'],
         ['vedomost.html', 'Ведомость', 'editor'],
-        ['algorithm_settings.html', 'Алгоритм', 'editor'],
+        ['algorithm_settings.html', 'Прочее', 'editor'],
         ['users.html', 'Доступы', 'owner'],
         ['index.html', 'Расписание', 'all'],
     ];
