@@ -2,7 +2,7 @@
 
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
 from .. import database, models, schemas
@@ -18,6 +18,8 @@ from ..security import (
     clear_login_failures,
     login_allowed,
     register_login_failure,
+    revoke_session,
+    revoke_user_sessions,
 )
 
 router = APIRouter()
@@ -32,14 +34,26 @@ def login(data: schemas.LoginRequest, response: Response, db: Session = Depends(
     if not user or not verify_password(data.password, user.password_hash):
         register_login_failure(login_name)
         raise HTTPException(status_code=401, detail="Неверный логин или пароль")
+    # Lock and recheck credentials so a concurrent password change or block
+    # cannot create a new session using the previous password.
+    locked = db.query(models.User).filter_by(id=user.id, password_hash=user.password_hash, is_active=True).update(
+        {models.User.password_hash: models.User.password_hash}, synchronize_session=False
+    )
+    if not locked:
+        db.rollback()
+        raise HTTPException(status_code=401, detail="Неверный логин или пароль")
+    token = make_session(user.id, db)
+    db.commit()
     clear_login_failures(login_name)
     secure = __import__("os").getenv("SESSION_COOKIE_SECURE", "0").lower() in {"1", "true", "yes"}
-    response.set_cookie("schedule_session", make_session(user.id), httponly=True, secure=secure, samesite="lax", max_age=SESSION_TTL)
+    response.set_cookie("schedule_session", token, httponly=True, secure=secure, samesite="lax", max_age=SESSION_TTL)
     return {"login": user.login, "role": user_role(user), "is_admin": is_owner(user)}
 
 
 @router.post("/auth/logout")
-def logout(response: Response):
+def logout(request: Request, response: Response, db: Session = Depends(database.get_db)):
+    revoke_session(request.cookies.get("schedule_session", ""), db)
+    db.commit()
     response.delete_cookie("schedule_session")
     return {"ok": True}
 
@@ -79,6 +93,7 @@ def delete_user(user_id: int, current: models.User = Depends(require_owner), db:
         raise HTTPException(status_code=404, detail="Аккаунт не найден")
     if is_owner(user):
         raise HTTPException(status_code=400, detail="Владельца нельзя удалить")
+    revoke_user_sessions(user.id, db)
     db.delete(user)
     db.commit()
     return {"ok": True}
@@ -97,8 +112,11 @@ def update_user(user_id: int, data: schemas.UserUpdate, current: models.User = D
         if len(data.password) < 8:
             raise HTTPException(status_code=400, detail="Пароль должен содержать минимум 8 символов")
         user.password_hash = hash_password(data.password)
+        revoke_user_sessions(user.id, db)
     if data.is_active is not None:
         user.is_active = data.is_active
+        if not data.is_active:
+            revoke_user_sessions(user.id, db)
     if data.role is not None:
         user.role = data.role
         user.is_admin = False

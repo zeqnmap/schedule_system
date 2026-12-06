@@ -62,26 +62,36 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
-def make_session(user_id: int) -> str:
-    payload = f"{user_id}:{int(time.time())}"
-    signature = hmac.new(SESSION_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
-    return f"{payload}:{signature}"
+def make_session(user_id: int, db: Session) -> str:
+    token = secrets.token_hex(32)
+    db.query(models.UserSession).filter(models.UserSession.expires_at <= int(time.time())).delete(synchronize_session=False)
+    db.add(models.UserSession(token_hash=hashlib.sha256(token.encode("ascii")).hexdigest(),
+                              user_id=user_id, expires_at=int(time.time()) + SESSION_TTL))
+    return token
+
+
+def revoke_session(token: str, db: Session) -> None:
+    if len(token) != 64 or any(c not in "0123456789abcdef" for c in token):
+        return
+    digest = hashlib.sha256(token.encode("ascii")).hexdigest()
+    db.query(models.UserSession).filter_by(token_hash=digest).delete(synchronize_session=False)
+
+
+def revoke_user_sessions(user_id: int, db: Session) -> None:
+    db.query(models.UserSession).filter_by(user_id=user_id).delete(synchronize_session=False)
 
 
 def current_user(request: Request, db: Session) -> models.User:
     token = request.cookies.get("schedule_session", "")
-    try:
-        user_id, issued_at, signature = token.split(":", 2)
-        payload = f"{user_id}:{issued_at}"
-        expected = hmac.new(SESSION_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(signature, expected) or time.time() - int(issued_at) > SESSION_TTL:
-            raise ValueError
-        user = db.query(models.User).filter_by(id=int(user_id), is_active=True).first()
-        if not user:
-            raise ValueError
-        return user
-    except (ValueError, TypeError):
+    if len(token) != 64 or any(c not in "0123456789abcdef" for c in token):
         raise HTTPException(status_code=401, detail="Требуется авторизация")
+    digest = hashlib.sha256(token.encode("ascii")).hexdigest()
+    user = (db.query(models.User).join(models.UserSession, models.User.id == models.UserSession.user_id)
+            .filter(models.UserSession.token_hash == digest, models.UserSession.expires_at > int(time.time()),
+                    models.User.is_active.is_(True)).first())
+    if not user:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+    return user
 
 
 def require_user(request: Request, db: Session = Depends(database.get_db)):

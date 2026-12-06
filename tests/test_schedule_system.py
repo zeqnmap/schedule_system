@@ -39,6 +39,11 @@ class CsrfTestClient(TestClient):
 
 
 class ScheduleSystemTests(unittest.TestCase):
+    def session_token(self, user_id):
+        token = main.make_session(user_id, self.db)
+        self.db.commit()
+        return token
+
     def test_application_pages_send_strict_script_policy(self):
         for path in ("/html/login.html", "/html/index.html", "/groups/", "/missing-path"):
             with self.subTest(path=path):
@@ -81,7 +86,7 @@ class ScheduleSystemTests(unittest.TestCase):
         other = models.User(login="another-session", password_hash="unused", role="user", is_active=True)
         self.db.add(other)
         self.db.commit()
-        self.client.cookies.set("schedule_session", main.make_session(other.id))
+        self.client.cookies.set("schedule_session", self.session_token(other.id))
         response = TestClient.request(self.client, "POST", "/auth/logout", headers={"X-CSRF-Token": token})
         self.assertEqual(response.status_code, 403)
         fresh = TestClient.request(self.client, "GET", "/auth/csrf").json()["token"]
@@ -215,7 +220,7 @@ class ScheduleSystemTests(unittest.TestCase):
         )
         self.db.add(admin)
         self.db.commit()
-        self.client.cookies.set("schedule_session", main.make_session(admin.id))
+        self.client.cookies.set("schedule_session", self.session_token(admin.id))
 
     def tearDown(self):
         self.client.close()
@@ -269,6 +274,24 @@ class ScheduleSystemTests(unittest.TestCase):
         finally:
             engine.dispose()
 
+    def test_session_migration_preserves_existing_users(self):
+        from sqlalchemy import text
+        engine = create_engine(f"sqlite:///{Path(self.temp.name) / 'old-schema.db'}")
+        try:
+            models.Base.metadata.create_all(engine)
+            with engine.begin() as connection:
+                connection.execute(text("DROP TABLE user_sessions"))
+                connection.execute(text("CREATE TABLE schema_migrations (version VARCHAR PRIMARY KEY, applied_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL)"))
+                connection.execute(text("INSERT INTO schema_migrations(version) VALUES ('0005_term_weekly_hours_limit')"))
+                connection.execute(text("INSERT INTO users (id, login, password_hash, role, is_admin, is_active) VALUES (10, 'existing', 'hash', 'user', 0, 1)"))
+            self.assertTrue(migrations.upgrade(engine))
+            self.assertFalse(migrations.upgrade(engine))
+            with engine.connect() as connection:
+                self.assertEqual(connection.execute(text("SELECT login, password_hash FROM users WHERE id=10")).one(), ("existing", "hash"))
+                self.assertEqual(connection.execute(text("SELECT COUNT(*) FROM user_sessions")).scalar_one(), 0)
+        finally:
+            engine.dispose()
+
     def test_require_current_rejects_unmigrated_engine(self):
         from sqlalchemy import create_engine
         engine = create_engine("sqlite:///:memory:")
@@ -284,12 +307,12 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertFalse(main.verify_password("incorrect", encoded))
         self.assertFalse(main.verify_password("broken", "not-a-hash"))
 
-    def test_session_signature_is_accepted_and_tampering_rejected(self):
-        token = main.make_session(41)
-        request = SimpleNamespace(cookies={"schedule_session": token})
+    def test_session_is_accepted_and_tampering_rejected(self):
         user = models.User(id=41, login="session-user", password_hash="unused", is_active=True)
         self.db.add(user)
         self.db.commit()
+        token = self.session_token(41)
+        request = SimpleNamespace(cookies={"schedule_session": token})
         self.assertEqual(main.current_user(request, self.db).id, 41)
         request.cookies["schedule_session"] = token[:-1] + ("0" if token[-1] != "0" else "1")
         with self.assertRaises(HTTPException) as raised:
@@ -309,6 +332,65 @@ class ScheduleSystemTests(unittest.TestCase):
         wrong = self.client.post("/auth/login", json={"login": "dispatch", "password": "wrong-pass"})
         self.assertEqual(wrong.status_code, 401)
 
+    def test_logout_revokes_copied_cookie_but_not_other_sessions(self):
+        token = self.client.cookies.get("schedule_session")
+        second = self.session_token(1)
+        self.assertNotEqual(token, second)
+        self.assertEqual(self.client.post("/auth/logout").status_code, 200)
+        self.client.cookies.set("schedule_session", token)
+        self.assertEqual(self.client.get("/auth/me").status_code, 401)
+        self.client.cookies.set("schedule_session", second)
+        self.assertEqual(self.client.get("/auth/me").status_code, 200)
+
+    def test_real_logins_create_independent_sessions(self):
+        self.db.add(models.User(login="multi-login", password_hash=main.hash_password("long-password"), role="user", is_active=True))
+        self.db.commit()
+        self.client.cookies.clear()
+        data = {"login": "multi-login", "password": "long-password"}
+        self.assertEqual(self.client.post("/auth/login", json=data).status_code, 200)
+        first = self.client.cookies.get("schedule_session")
+        self.assertEqual(self.client.post("/auth/login", json=data).status_code, 200)
+        second = self.client.cookies.get("schedule_session")
+        self.assertNotEqual(first, second)
+        self.assertEqual(self.client.post("/auth/logout").status_code, 200)
+        self.client.cookies.set("schedule_session", second, domain="testserver.local")
+        self.assertEqual(self.client.get("/auth/me").status_code, 401)
+        self.client.cookies.set("schedule_session", first, domain="testserver.local")
+        self.assertEqual(self.client.get("/auth/me").status_code, 200)
+
+    def test_password_change_and_block_revoke_all_sessions(self):
+        owner = models.User(login="owner-revocation", password_hash="unused", role="owner", is_active=True)
+        target = models.User(login="target-revocation", password_hash=main.hash_password("old-password"), role="user", is_active=True)
+        self.db.add_all([owner, target])
+        self.db.commit()
+        tokens = [self.session_token(target.id), self.session_token(target.id)]
+        self.client.cookies.set("schedule_session", self.session_token(owner.id))
+        response = self.client.put(f"/users/{target.id}", json={"password": "new-password"})
+        self.assertEqual(response.status_code, 200, response.text)
+        owner_token = self.client.cookies.get("schedule_session")
+        for token in tokens:
+            self.client.cookies.set("schedule_session", token)
+            self.assertEqual(self.client.get("/auth/me").status_code, 401)
+        self.client.cookies.set("schedule_session", owner_token)
+        fresh = self.session_token(target.id)
+        self.assertEqual(self.client.put(f"/users/{target.id}", json={"is_active": False}).status_code, 200)
+        self.assertEqual(self.client.put(f"/users/{target.id}", json={"is_active": True}).status_code, 200)
+        self.client.cookies.set("schedule_session", fresh)
+        self.assertEqual(self.client.get("/auth/me").status_code, 401)
+
+    def test_expired_and_legacy_sessions_are_rejected_and_tokens_are_hashed(self):
+        import hashlib
+        import time
+        token = self.client.cookies.get("schedule_session")
+        stored = self.db.get(models.UserSession, hashlib.sha256(token.encode()).hexdigest())
+        self.assertIsNotNone(stored)
+        self.assertNotEqual(stored.token_hash, token)
+        stored.expires_at = int(time.time()) - 1
+        self.db.commit()
+        self.assertEqual(self.client.get("/auth/me").status_code, 401)
+        self.client.cookies.set("schedule_session", "1:123456:" + "a" * 64)
+        self.assertEqual(self.client.get("/auth/me").status_code, 401)
+
     def test_same_origin_schedule_write_reaches_validation_instead_of_middleware(self):
         response = self.client.post(
             "/schedule/",
@@ -321,7 +403,7 @@ class ScheduleSystemTests(unittest.TestCase):
         editor = models.User(login="read-only", password_hash="unused", role="user", is_active=True)
         self.db.add(editor)
         self.db.commit()
-        self.client.cookies.set("schedule_session", main.make_session(editor.id))
+        self.client.cookies.set("schedule_session", self.session_token(editor.id))
         denied = self.client.post("/rooms/", json={"name": "101"})
         self.assertEqual(denied.status_code, 403)
         denied = self.client.post("/subjects/", json={"name": "Математика"})
@@ -473,7 +555,7 @@ class ScheduleSystemTests(unittest.TestCase):
         owner = models.User(login="owner", password_hash="unused", role="owner", is_active=True)
         self.db.add(owner)
         self.db.commit()
-        self.client.cookies.set("schedule_session", main.make_session(owner.id))
+        self.client.cookies.set("schedule_session", self.session_token(owner.id))
         created = self.client.post("/users/", json={"login": "operator", "password": "operator-pass", "role": "user"})
         self.assertEqual(created.status_code, 200, created.text)
         changed = self.client.put(f"/users/{created.json()['id']}", json={"role": "admin", "is_active": True})
@@ -1018,7 +1100,7 @@ class ScheduleSystemTests(unittest.TestCase):
         self.client.cookies.clear()
         denied = self.client.get("/export/schedule.pdf", params={"week_number": 1, "academic_year_id": item.year.id})
         self.assertEqual(denied.status_code, 401)
-        self.client.cookies.set("schedule_session", main.make_session(1))
+        self.client.cookies.set("schedule_session", self.session_token(1))
         allowed = self.client.get("/export/schedule.pdf", params={"week_number": 1, "academic_year_id": item.year.id})
         self.assertEqual(allowed.status_code, 200)
         self.assertEqual(allowed.headers["content-type"], "application/pdf")
