@@ -29,6 +29,32 @@ from backend.app import main
 
 
 class ScheduleSystemTests(unittest.TestCase):
+    def test_weekly_teacher_workload_counts_scheduled_lessons_and_curator_hours(self):
+        item = self.fixture()
+        second = models.Teacher(name="Second", max_hours_per_week=20)
+        item.group.curator_teacher_id = item.teacher.id
+        self.db.add(second); self.db.flush()
+        for day, lesson_date in ((2, date(2026, 9, 1)), (3, date(2026, 9, 2)), (2, date(2026, 9, 8))):
+            self.db.add(models.ScheduleEntry(group_id=item.group.id, term_id=item.term.id,
+                academic_year_id=item.year.id, week_number=1 if day == 3 or lesson_date.day == 1 else 2,
+                day_of_week=day, time_slot=1, schedule_date=lesson_date, room_name="101",
+                subject_name="Математика", teacher_id=item.teacher.id, teacher2_id=second.id))
+        hour = models.CuratorHour(day_of_week=4, time_slot=1, duration=1, is_active=True)
+        self.db.add(hour)
+        self.db.commit()
+        response = self.client.get('/teachers-workload/week', params={'week_start': '2026-08-31'})
+        self.assertEqual(response.status_code, 200, response.text)
+        rows = {row['id']: row for row in response.json()}
+        self.assertEqual((rows[item.teacher.id]['lesson_hours'], rows[item.teacher.id]['curator_hours'], rows[item.teacher.id]['week_hours']), (2, 1, 3))
+        self.assertEqual((rows[second.id]['lesson_hours'], rows[second.id]['week_hours']), (2, 2))
+        self.assertEqual(rows[item.teacher.id]['subjects'], [{'name': 'Математика', 'hours': 2}])
+        self.db.add(models.GroupCuratorHourOverride(group_id=item.group.id, curator_hour_id=hour.id,
+            schedule_date=date(2026, 9, 3), is_hidden=True))
+        self.db.commit()
+        hidden = self.client.get('/teachers-workload/week', params={'week_start': '2026-08-31'}).json()
+        self.assertEqual(next(row for row in hidden if row['id'] == item.teacher.id)['week_hours'], 2)
+        self.assertEqual(self.client.get('/teachers-workload/week', params={'week_start': '2026-09-01'}).status_code, 400)
+
     def test_progress_separates_past_future_and_legacy_dates(self):
         item = self.fixture()
         for day, slot, lesson_date in ((1, 1, date(2026, 8, 31)), (2, 1, date(2026, 9, 1)), (3, 1, None)):

@@ -4,10 +4,62 @@ from datetime import timedelta
 from sqlalchemy import or_
 
 from .. import models
+from ..data_access import group_has_classes_on_date
 
 
 WEEK = timedelta(weeks=1)
 DAY = timedelta(days=1)
+
+
+def scheduled_week_workload(db, week_start):
+    week_end = week_start + timedelta(days=6)
+    teachers = db.query(models.Teacher).all()
+    totals = {teacher.id: Counter() for teacher in teachers}
+    subjects = defaultdict(Counter)
+    years = {year.id: year for year in db.query(models.AcademicYear).all()}
+    entries = db.query(models.ScheduleEntry).filter(or_(
+        models.ScheduleEntry.schedule_date.between(week_start, week_end),
+        models.ScheduleEntry.schedule_date.is_(None),
+    )).all()
+    for entry in entries:
+        lesson_date = entry.schedule_date
+        year = years.get(entry.academic_year_id)
+        if lesson_date is None and year and entry.week_number and entry.day_of_week:
+            lesson_date = monday(year.start_date) + timedelta(weeks=entry.week_number - 1, days=entry.day_of_week - 1)
+        if lesson_date is None or not week_start <= lesson_date <= week_end:
+            continue
+        for teacher_id in {entry.teacher_id, entry.teacher2_id} - {None}:
+            if teacher_id in totals:
+                totals[teacher_id]['lessons'] += 1
+                subjects[teacher_id][entry.subject_name or 'Без названия'] += 1
+
+    groups = db.query(models.Group).all()
+    hours = db.query(models.CuratorHour).filter_by(is_active=True).all()
+    overrides = {(item.group_id, item.curator_hour_id, item.schedule_date): item
+                 for item in db.query(models.GroupCuratorHourOverride).filter(
+                     models.GroupCuratorHourOverride.schedule_date.between(week_start, week_end)).all()}
+    for hour in hours:
+        if not 1 <= hour.day_of_week <= 6:
+            continue
+        day = week_start + timedelta(days=hour.day_of_week - 1)
+        for group in groups:
+            if hour.group_id not in (None, 0, group.id) or (day.weekday() == 5 and not group.has_saturday):
+                continue
+            if not any(group_has_classes_on_date(db, group.id, year.id, day) for year in years.values()):
+                continue
+            override = overrides.get((group.id, hour.id, day))
+            if override and override.is_hidden:
+                continue
+            teacher_id = override.teacher_id if override and override.teacher_id is not None else (hour.teacher_id or group.curator_teacher_id)
+            if teacher_id in totals:
+                totals[teacher_id]['curator'] += hour.duration
+    return [{
+        'id': teacher.id,
+        'lesson_hours': totals[teacher.id]['lessons'],
+        'curator_hours': totals[teacher.id]['curator'],
+        'week_hours': totals[teacher.id]['lessons'] + totals[teacher.id]['curator'],
+        'subjects': [{'name': name, 'hours': count} for name, count in sorted(subjects[teacher.id].items())],
+    } for teacher in teachers]
 
 
 def monday(day):

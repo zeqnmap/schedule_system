@@ -5,9 +5,6 @@ createApp({
         const rooms = ref([]);
         const teachers = ref([]);
         const workloads = ref({});
-        const workloadYears = ref([]);
-        const workloadYearId = ref(null);
-        const workloadTerm = ref('');
         const workloadStatus = ref('loading');
         let workloadRequest = 0;
         const errorMessage = ref('');
@@ -27,15 +24,26 @@ createApp({
         const vacationForm = ref({ start_date: '', end_date: '' });
         const activeYear = ref(null);
         const vacationMonth = ref('');
+        const localDate = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+        const today = new Date();
+        today.setDate(today.getDate() - (today.getDay() + 6) % 7);
+        const workloadWeek = ref(localDate(today));
+        const workloadDate = ref(localDate(new Date()));
+        const workloadWeekEnd = computed(() => { const day = new Date(`${workloadWeek.value}T12:00:00`); day.setDate(day.getDate() + 6); return localDate(day); });
+        const selectWorkloadWeek = () => {
+            if (!workloadDate.value) return;
+            const day = new Date(`${workloadDate.value}T12:00:00`);
+            day.setDate(day.getDate() - (day.getDay() + 6) % 7);
+            workloadWeek.value = localDate(day);
+            fetchWorkloads();
+        };
 
         const fetchWorkloads = async () => {
             const request = ++workloadRequest;
             workloadStatus.value = 'loading';
-            const params = new URLSearchParams();
-            if (workloadYearId.value) params.set('academic_year_id', workloadYearId.value);
-            if (workloadTerm.value) params.set('term_number', workloadTerm.value);
+            const params = new URLSearchParams({ week_start: workloadWeek.value });
             try {
-                const response = await fetch(`/teachers-workload/?${params}`);
+                const response = await fetch(`/teachers-workload/week?${params}`);
                 if (!response.ok) throw new Error('Workload request failed');
                 const items = await response.json();
                 if (request === workloadRequest) {
@@ -52,11 +60,8 @@ createApp({
             if (rRes.ok) rooms.value = await rRes.json();
             if (tRes.ok) teachers.value = await tRes.json();
             if (yRes.ok) {
-                workloadYears.value = await yRes.json();
-                activeYear.value = workloadYears.value.find(year => year.is_active) || null;
-                if (!workloadYears.value.some(year => year.id === workloadYearId.value)) {
-                    workloadYearId.value = activeYear.value?.id ?? workloadYears.value[0]?.id ?? null;
-                }
+                const years = await yRes.json();
+                activeYear.value = years.find(year => year.is_active) || null;
             }
             const refreshVacations = async () => {
                 if (!activeYear.value) return;
@@ -73,10 +78,9 @@ createApp({
         });
         const getRoomName = id => rooms.value.find(r => r.id === id)?.name || '???';
         const getRoomOccupant = roomId => teachers.value.find(t => t.room_id === roomId)?.name || null;
-        const emptyWorkload = { assigned_weekly_hours: 0, total_semester_hours: 0, subject_loads: [] };
+        const emptyWorkload = { week_hours: 0, lesson_hours: 0, curator_hours: 0, subjects: [] };
         const workload = teacher => workloads.value[teacher.id] || emptyWorkload;
         const formatDate = value => value.split('-').reverse().join('.');
-        const localDate = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
         const selectedVacationMonth = computed(() => new Date(`${vacationMonth.value || activeYear.value?.start_date?.slice(0, 7) || '2026-09'}-01T00:00:00`));
         const vacationMonthTitle = computed(() => selectedVacationMonth.value.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }));
         const vacationCalendarDays = computed(() => { const month = selectedVacationMonth.value, first = new Date(month.getFullYear(), month.getMonth(), 1), offset = (first.getDay() + 6) % 7, count = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); return Array.from({ length: offset + count }, (_, index) => { if (index < offset) return null; const value = localDate(new Date(month.getFullYear(), month.getMonth(), index - offset + 1)); return { value, number: Number(value.slice(-2)), outside: !activeYear.value || value < activeYear.value.start_date || value > activeYear.value.end_date, selected: value === vacationForm.value.start_date || value === vacationForm.value.end_date, between: Boolean(vacationForm.value.start_date && vacationForm.value.end_date && value > vacationForm.value.start_date && value < vacationForm.value.end_date) }; }); });
@@ -143,6 +147,6 @@ createApp({
         const previousVacationMonth = () => { const value = selectedVacationMonth.value; vacationMonth.value = localDate(new Date(value.getFullYear(), value.getMonth() - 1, 1)).slice(0, 7); };
         const nextVacationMonth = () => { const value = selectedVacationMonth.value; vacationMonth.value = localDate(new Date(value.getFullYear(), value.getMonth() + 1, 1)).slice(0, 7); };
 
-        return { rooms, teachers, weekDays, newRoom, editingRoomId, newTeacher, editingTeacherId, teacherForm, teacherNameInput, vacationEditorId, vacationForm, activeYear, vacationMonth, vacationMonthTitle, vacationCalendarDays, availableRooms, saveRoom, editRoom, resetRoomForm, deleteRoom, saveTeacher, editTeacher, resetTeacherForm, deleteTeacher, openVacationEditor, closeVacationEditor, saveVacation, deleteVacation, selectVacationDate, previousVacationMonth, nextVacationMonth, teacherVacations, getRoomName, getRoomOccupant, formatWorkingDays, workload, workloadYears, workloadYearId, workloadTerm, workloadStatus, fetchWorkloads, formatDate, errorMessage };
+        return { rooms, teachers, weekDays, newRoom, editingRoomId, newTeacher, editingTeacherId, teacherForm, teacherNameInput, vacationEditorId, vacationForm, activeYear, vacationMonth, vacationMonthTitle, vacationCalendarDays, availableRooms, saveRoom, editRoom, resetRoomForm, deleteRoom, saveTeacher, editTeacher, resetTeacherForm, deleteTeacher, openVacationEditor, closeVacationEditor, saveVacation, deleteVacation, selectVacationDate, previousVacationMonth, nextVacationMonth, teacherVacations, getRoomName, getRoomOccupant, formatWorkingDays, workload, workloadDate, workloadWeek, workloadWeekEnd, selectWorkloadWeek, workloadStatus, formatDate, errorMessage };
     }
 }).component('searchable-select', SearchableSelect).mount('#app');
