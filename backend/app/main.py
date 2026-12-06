@@ -27,7 +27,7 @@ from sqlalchemy import or_, text
 from . import models, schemas, database, solver
 from .services.pdf_service import PdfService
 from .services.schedule_validation import entry_room_names
-from .services.teacher_workload import summarize_workload
+from .services.teacher_workload import summarize_workload, scheduled_week_workload
 from .api.auth import router as auth_router
 from .api.rules import router as rules_router
 from .api.publication import create_publication_router
@@ -411,6 +411,13 @@ def delete_teacher(teacher_id: int, _: models.User = Depends(require_admin), db:
     db.delete(teacher)
     db.commit()
     return {"ok": True}
+
+
+@app.get("/teachers-workload/week")
+def get_teachers_week_workload(week_start: date, _: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
+    if week_start.weekday() != 0:
+        raise HTTPException(status_code=400, detail="Начало недели должно приходиться на понедельник")
+    return scheduled_week_workload(db, week_start)
 
 
 @app.get("/teachers-workload/")

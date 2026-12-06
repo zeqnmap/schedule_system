@@ -109,26 +109,17 @@
                 </form>
 
                 <div class="flex flex-wrap gap-3 mb-4">
-                    <label v-if="workloadYears.length > 1" class="text-xs font-bold text-slate-600">
-                        Учебный год
-                        <select v-model.number="workloadYearId" @change="fetchWorkloads" class="input-modern ml-2 px-3 py-2">
-                            <option v-for="year in workloadYears" :key="year.id" :value="year.id">{{ year.name }}</option>
-                        </select>
-                    </label>
-                    <label class="text-xs font-bold text-slate-600">
-                        Период нагрузки
-                        <select v-model="workloadTerm" @change="fetchWorkloads" class="input-modern ml-2 px-3 py-2">
-                            <option value="">По календарю</option>
-                            <option value="1">1 семестр</option>
-                            <option value="2">2 семестр</option>
-                        </select>
+                    <label class="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-600">
+                        Выберите дату
+                        <input v-model="workloadDate" @change="selectWorkloadWeek" type="date" class="input-modern px-4 py-2 text-slate-900" aria-label="Дата недели нагрузки">
+                        <span>Неделя {{ formatDate(workloadWeek) }} — {{ formatDate(workloadWeekEnd) }}</span>
                     </label>
                     <span v-if="workloadStatus === 'loading'" class="self-center text-xs text-slate-500" role="status">Загрузка нагрузки…</span>
                     <span v-if="workloadStatus === 'error'" class="self-center text-xs text-rose-600" role="alert">Не удалось загрузить нагрузку</span>
                 </div>
 
                 <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 overflow-y-auto max-h-[700px] pr-3">
-                    <div v-for="t in teachers" :key="t.id" @click="editTeacher(t)" class="group relative flex flex-col gap-4 p-5 rounded-3xl bg-white border border-slate-100 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.02)] hover:border-emerald-300 hover:shadow-md transition-all cursor-pointer">
+                    <div v-for="t in teachers" :key="t.id" class="group relative flex flex-col gap-4 p-5 rounded-3xl bg-white border border-slate-100 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.02)] hover:border-emerald-300 hover:shadow-md transition-all">
                         <div class="flex items-center gap-4 w-full">
                             <div class="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center font-black text-slate-400 text-lg shrink-0">
                                 {{ t.name.charAt(0) }}
@@ -146,25 +137,23 @@
                         <template v-if="workloadStatus === 'ready'">
                             <div class="border-t border-slate-100 pt-3">
                                 <div class="flex justify-between items-end gap-2 mb-2">
-                                    <span class="text-[10px] font-extrabold uppercase tracking-widest text-slate-500">Максимум за неделю (оценка)</span>
-                                    <span class="font-black text-base shrink-0" :class="workload(t).assigned_weekly_hours > t.max_hours_per_week ? 'text-rose-600' : 'text-emerald-600'">{{ workload(t).assigned_weekly_hours }} / {{ t.max_hours_per_week }} ч</span>
+                                    <span class="text-xs font-extrabold text-slate-600">Нагрузка на неделю</span>
+                                    <span class="font-black text-base shrink-0" :class="workload(t).week_hours > t.max_hours_per_week ? 'text-rose-600' : 'text-emerald-600'">{{ workload(t).week_hours }} / {{ t.max_hours_per_week }} ч</span>
                                 </div>
-                                <div class="h-2 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full transition-all" :class="workload(t).assigned_weekly_hours > t.max_hours_per_week ? 'bg-rose-500' : 'bg-emerald-500'" :style="{ width: `${Math.min(100, workload(t).assigned_weekly_hours / Math.max(1, t.max_hours_per_week) * 100)}%` }"></div></div>
+                                <div class="h-2 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full transition-all" :class="workload(t).week_hours > t.max_hours_per_week ? 'bg-rose-500' : 'bg-emerald-500'" :style="{ width: `${Math.min(100, workload(t).week_hours / Math.max(1, t.max_hours_per_week) * 100)}%` }"></div></div>
                                 <div class="mt-2 flex flex-wrap justify-between gap-1 text-[11px] font-semibold text-slate-500">
-                                    <span v-if="workload(t).peak_week_start">Неделя с {{ formatDate(workload(t).peak_week_start) }}</span>
-                                    <span>За {{ workloadTerm ? 'семестр' : 'учебный год' }} {{ workload(t).total_semester_hours }} ч</span>
+                                    <span>Занятия: {{ workload(t).lesson_hours }} ч</span>
                                 </div>
                             </div>
-                            <div v-if="workload(t).subject_loads.length" class="space-y-2">
-                                <div v-for="item in workload(t).subject_loads" :key="item.subject_name" class="flex justify-between gap-3 text-xs rounded-xl bg-slate-50 px-3 py-2.5">
-                                    <span class="font-extrabold text-slate-700">{{ item.subject_name }}</span>
-                                    <span class="font-black text-slate-700 shrink-0">{{ item.total_hours }} ч</span>
+                            <div v-if="workload(t).subjects.length" class="space-y-2">
+                                <div v-for="item in workload(t).subjects" :key="item.name" class="flex justify-between gap-3 text-xs rounded-xl bg-slate-50 px-3 py-2.5">
+                                    <span class="font-extrabold text-slate-700">{{ item.name }}</span>
+                                    <span class="font-black text-slate-700 shrink-0">{{ item.hours }} ч</span>
                                 </div>
                             </div>
                         </template>
-                        <p class="text-[10px] text-slate-400 font-semibold">Нажмите на карточку для редактирования</p>
                         <div class="teacher-vacation-panel rounded-2xl border border-slate-100 bg-slate-50/60 p-3" @click.stop>
-                            <div class="flex items-center justify-between gap-3"><div><p class="text-xs font-black text-slate-700">Отпуск по датам</p><p class="text-[10px] text-slate-400">Занятия в выбранном периоде будут удалены из сетки и учёта часов.</p></div><button v-if="vacationEditorId !== t.id" @click="openVacationEditor(t)" type="button" class="rounded-xl bg-white px-3 py-2 text-[11px] font-black text-slate-600 border border-slate-200 hover:border-emerald-300">Добавить</button></div>
+                            <div class="flex items-center justify-between gap-3"><div><p class="text-xs font-black text-slate-700">Отпуск по датам</p><p class="text-[10px] text-slate-400">Для назначения отпуска перенесите занятия на выбранные даты.</p></div><button v-if="vacationEditorId !== t.id" @click="openVacationEditor(t)" type="button" class="rounded-xl bg-white px-3 py-2 text-[11px] font-black text-slate-600 border border-slate-200 hover:border-emerald-300">Добавить</button></div>
                             <div v-if="vacationEditorId === t.id" class="mt-3"><div class="teacher-vacation-calendar"><div class="flex items-center justify-between mb-2"><button @click="previousVacationMonth" type="button" class="calendar-nav">‹</button><strong class="text-[11px] capitalize">{{ vacationMonthTitle }}</strong><button @click="nextVacationMonth" type="button" class="calendar-nav">›</button></div><div class="grid grid-cols-7 gap-1 text-center text-[9px] font-black text-slate-400 mb-1"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div><div class="grid grid-cols-7 gap-1"><button v-for="(day,index) in vacationCalendarDays" :key="day?.value || index" @click="selectVacationDate(day)" type="button" :class="['teacher-calendar-day', { 'teacher-calendar-day--disabled': day?.outside, 'teacher-calendar-day--selected': day?.selected, 'teacher-calendar-day--between': day?.between }]">{{ day?.number }}</button></div></div><div class="grid grid-cols-2 gap-2 mt-3"><input v-model="vacationForm.start_date" type="date" class="input-modern px-2 py-2 text-xs font-bold"><input v-model="vacationForm.end_date" type="date" class="input-modern px-2 py-2 text-xs font-bold"></div><div class="mt-3 flex gap-2"><button @click="saveVacation(t)" type="button" class="btn-emerald rounded-xl px-3 py-2 text-[11px] font-black">Сохранить отпуск</button><button @click="closeVacationEditor" type="button" class="rounded-xl bg-white px-3 py-2 text-[11px] font-black text-slate-500 border border-slate-200">Отмена</button></div></div>
                             <div v-if="teacherVacations(t).length" class="mt-2 space-y-1"><p v-for="vacation in teacherVacations(t)" :key="vacation.id" class="flex justify-between gap-2 text-[10px] font-bold text-emerald-700"><span>{{ vacation.start_date }} — {{ vacation.end_date }}</span><button @click="deleteVacation(vacation.id)" class="text-rose-600">Удалить</button></p></div><p v-else-if="vacationEditorId !== t.id" class="mt-2 text-[10px] font-semibold text-slate-400">Отпуск не назначен</p>
                         </div>
