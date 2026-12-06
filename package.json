@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "scripts": {
+    "build:frontend": "node scripts/build-frontend.cjs && tailwindcss -i frontend/tailwind.css -o frontend/vendor/tailwind.css --minify",
+    "test:frontend": "node --test tests/test_xss.cjs"
+  },
+  "devDependencies": {
+    "@vue/compiler-dom": "3.5.27",
+    "jsdom": "26.1.0",
+    "tailwindcss": "3.4.19",
+    "vue": "3.5.27"
+  }
+}

@@ -1,6 +1,6 @@
 const { createApp, ref, computed, onMounted, watch } = Vue;
 
-createApp({ setup() {
+createApp({ render: window.elunaviRenders["vedomost.html"], setup() {
     const groups = ref([]), teachers = ref([]), terms = ref([]), selectedGroupId = ref(null), selectedTeacherId = ref(null), mode = ref('group');
     const calendarOpen = ref(false), startDate = ref(''), endDate = ref(''), calendarMonth = ref(''), errorMessage = ref('');
     const localDate = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;

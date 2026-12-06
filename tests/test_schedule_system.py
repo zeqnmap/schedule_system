@@ -39,6 +39,18 @@ class CsrfTestClient(TestClient):
 
 
 class ScheduleSystemTests(unittest.TestCase):
+    def test_application_pages_send_strict_script_policy(self):
+        for path in ("/html/login.html", "/html/index.html", "/groups/", "/missing-path"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                policy = response.headers["content-security-policy"]
+                self.assertIn("script-src 'self';", policy)
+                self.assertNotIn("'unsafe-eval'", policy)
+                self.assertIn("object-src 'none'", policy)
+                self.assertIn("frame-ancestors 'none'", policy)
+                self.assertEqual(response.headers["x-content-type-options"], "nosniff")
+                self.assertEqual(response.headers["x-frame-options"], "DENY")
+
     def test_csrf_rejects_missing_forged_and_cross_origin_requests(self):
         self.fixture()
         token_response = TestClient.request(self.client, "GET", "/auth/csrf")

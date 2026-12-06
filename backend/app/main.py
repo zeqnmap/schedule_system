@@ -186,6 +186,27 @@ async def protect_site(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def browser_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    # FastAPI's interactive API documentation loads its own CDN scripts and
+    # inline initializer. Application pages do not need either exception.
+    docs = request.url.path in {"/docs", "/redoc"}
+    scripts = "'self' https://cdn.jsdelivr.net 'unsafe-inline'" if docs else "'self'"
+    styles = "'self' 'unsafe-inline' https://fonts.googleapis.com"
+    if docs:
+        styles += " https://cdn.jsdelivr.net"
+    response.headers["Content-Security-Policy"] = (
+        f"default-src 'self'; script-src {scripts}; style-src {styles}; "
+        "font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; "
+        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
+
 def bootstrap_admin():
     db = database.SessionLocal()
     try:

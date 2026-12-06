@@ -1,6 +1,6 @@
 const { createApp, ref, computed, onMounted, watch } = Vue;
 document.body.classList.add('academic-years-page');
-createApp({ setup() {
+createApp({ render: window.elunaviRenders["academic_years.html"], setup() {
     const years=ref([]), groups=ref([]), terms=ref([]), daysOff=ref([]), selectedGroupId=ref(null), editingId=ref(null), editingTermId=ref(null), errorMessage=ref(''), notice=ref('');
     const form=ref({name:'',start_date:'',end_date:''}), termForm=ref({start_date:'',end_date:''}), calendarMonth=ref('');
     const activeYear=computed(()=>years.value.find(year=>year.is_active)||null), activeYearId=computed(()=>activeYear.value?.id||null);

@@ -1,5 +1,5 @@
 const { createApp, ref, computed, onMounted } = Vue;
-createApp({ setup() {
+createApp({ render: window.elunaviRenders["groups_subjects.html"], setup() {
     const groups = ref([]), subjects = ref([]), teachers = ref([]), rooms = ref([]);
     const newRoom = ref({ name: '', max_simultaneous_groups: 1 });
     const editingRoomId = ref(null);

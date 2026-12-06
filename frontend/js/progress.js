@@ -1,5 +1,5 @@
 const { createApp, ref, computed, onMounted, watch } = Vue;
-createApp({ setup() {
+createApp({ render: window.elunaviRenders["progress.html"], setup() {
     const groups = ref([]), terms = ref([]), selectedGroupId = ref(null), selectedTermId = ref(null), progressList = ref([]);
     const now = new Date();
     const asOf = ref(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`);

@@ -1,5 +1,5 @@
 const { createApp, ref, computed, onMounted } = Vue;
-createApp({ setup() {
+createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
     const subjects = ref([]), groups = ref([]), teachers = ref([]), rooms = ref([]), rules = ref([]), curatorHours = ref([]), years = ref([]), daysOff = ref([]), groupBreaks = ref([]), error = ref(''), notice = ref(''), curatorNotice = ref(''), curatorError = ref(''), scope = ref('course');
     const generatedDeleteMode = ref('generated'), generatedDeletePassword = ref(''), generatedDeleteError = ref(''), generatedDeleteNotice = ref(''), generatedDeleteBusy = ref(false);
     const deleteYearId = ref(null);

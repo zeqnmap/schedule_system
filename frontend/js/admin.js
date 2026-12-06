@@ -1,5 +1,5 @@
 const { createApp, ref, computed, onMounted, watch } = Vue;
-createApp({ setup() {
+createApp({ render: window.elunaviRenders["admin.html"], setup() {
     const groups = ref([]), subjects = ref([]), teachers = ref([]), rooms = ref([]), plans = ref([]), terms = ref([]), auditLogs = ref([]);
     const editingPlanId = ref(null);
     const selectedGroupId = ref(null), selectedTermId = ref(null), filterGroupSearch = ref('');
