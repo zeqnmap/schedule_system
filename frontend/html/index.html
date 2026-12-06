@@ -3,35 +3,20 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Сетка расписания | EduSync 2026</title>
+    <title>Сетка расписания | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
-    <link rel="stylesheet" href="../css/app-shell.css?v=20260933">
+    <link rel="stylesheet" href="../css/app-shell.css?v=20261206-glow">
     <link rel="stylesheet" href="../css/index.css?v=20261019-remove-cancel">
     <script src="../js/searchable-select.js"></script>
     <script src="../js/auth.js" defer></script>
-    <script src="../js/app-nav.js?v=20260933" defer></script>
-    <script src="../js/index.js?v=20261021-resource-capacity" defer></script>
+    <script src="../js/app-nav.js?v=20261206-data" defer></script>
+    <script src="../js/index.js?v=20261206-elunavi" defer></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 </head>
 <body class="page-schedule text-slate-800 antialiased min-h-screen">
 
-    <nav class="fixed inset-x-0 top-0 z-50 bg-white/70 backdrop-blur-2xl border-b border-slate-200">
-        <div class="max-w-[1800px] mx-auto px-6 lg:px-10 h-20 flex items-center justify-between">
-            <div class="flex items-center gap-3">
-                <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-600 shadow-[0_4px_20px_rgba(16,185,129,0.4)]"></div>
-                <span class="text-2xl font-black tracking-tighter text-slate-900">EduSync<span class="text-slate-400 font-semibold ml-1">2026</span></span>
-            </div>
-            <div class="hidden lg:flex items-center gap-1.5 bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/50">
-                <a href="groups_subjects.html" class="admin-only px-5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-white transition-all" hidden>Справочники</a>
-                <a href="teachers.html" class="admin-only px-5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-white transition-all" hidden>Преподаватели</a>
-                <a href="admin.html" class="admin-only px-5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-white transition-all" hidden>Учебные планы</a>
-                <a href="progress.html" class="admin-only px-5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-white transition-all" hidden>Часы</a>
-                <a href="users.html" class="admin-only px-5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-white transition-all" hidden>Доступы</a>
-                <a href="index.html" class="ml-2 px-6 py-2 rounded-xl text-sm font-bold bg-white text-slate-900 shadow-sm border border-slate-200/50 transition-all">Расписание</a>
-            </div>
-        </div>
-    </nav>
+    <nav class="site-nav" aria-label="Основная навигация"></nav>
 
     <main id="app" v-cloak class="page-shell page-shell--wide max-w-[1800px] mx-auto px-6 lg:px-10 pt-32 pb-16">
 
@@ -177,7 +162,7 @@
         </div>
 
         <!-- СЕТКА: ЖЕСТКАЯ ФИКСАЦИЯ И СТОПКА КАРТ (НАКАЛЫВАНИЕ) -->
-        <div class="grid min-w-0 gap-6" :class="showSaturday ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5'">
+        <div class="schedule-grid grid min-w-0 gap-6" :class="showSaturday ? 'schedule-grid--six' : 'schedule-grid--five'">
             <div v-for="day in (showSaturday ? 6 : 5)" :key="day" class="flex min-w-0 flex-col gap-4">
                 <div class="flex min-w-0 flex-col items-start gap-2 mb-1">
                     <div><h2 class="font-black text-slate-400 uppercase tracking-widest text-[11px]" :class="day === 6 ? 'text-indigo-400' : ''">{{ getDayName(day) }}</h2><p class="text-[10px] font-bold" :class="isBeforeTermStart(day) ? 'text-rose-400' : 'text-slate-400'">{{ formatDayDate(day) }}<span v-if="isBeforeTermStart(day)"> · до начала семестра</span></p></div>
@@ -246,7 +231,7 @@
                     <!-- Кнопка "Замена" поверх красной карточки -->
                     <button v-if="!hasActiveEntry(day, slot) && getEntries(day, slot).length > 0 && !isArchived"
                             @click.stop="openCreateModal(day, slot)"
-                            class="absolute bottom-3 right-3 z-30 bg-emerald-500 text-white rounded-xl px-3 py-1.5 text-xs font-black shadow-lg opacity-0 group-hover:opacity-100 transition-all hover:bg-emerald-600 hover:scale-105">
+                            class="absolute bottom-3 right-3 z-30 bg-emerald-500 text-white rounded-xl px-3 py-1.5 text-xs font-black shadow-lg opacity-0 group-hover:opacity-100 transition-all hover:bg-emerald-600">
                         ➕ ЗАМЕНА
                     </button>
                 </div>

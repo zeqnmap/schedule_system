@@ -9,10 +9,10 @@ from pathlib import Path
 from typing import List, Optional
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
-from fastapi import FastAPI, Depends, HTTPException, Request, Response
+from fastapi import FastAPI, Depends, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import StreamingResponse, RedirectResponse
+from fastapi.responses import StreamingResponse, RedirectResponse, FileResponse
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -27,6 +27,7 @@ from sqlalchemy import or_, text
 from . import models, schemas, database, solver
 from .services.pdf_service import PdfService
 from .services.schedule_validation import entry_room_names
+from .services.teacher_workload import summarize_workload, scheduled_week_workload
 from .api.auth import router as auth_router
 from .api.rules import router as rules_router
 from .api.publication import create_publication_router
@@ -103,8 +104,7 @@ app = FastAPI(title="Schedule System API")
 
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon():
-    # The UI uses no branded icon yet, but browsers should not log a noisy 404.
-    return Response(status_code=204)
+    return FileResponse(Path(__file__).resolve().parents[2] / "frontend" / "images" / "elunavi-logo.png", media_type="image/png")
 
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
@@ -412,49 +412,28 @@ def delete_teacher(teacher_id: int, _: models.User = Depends(require_admin), db:
     return {"ok": True}
 
 
+@app.get("/teachers-workload/week")
+def get_teachers_week_workload(week_start: date, _: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
+    if week_start.weekday() != 0:
+        raise HTTPException(status_code=400, detail="Начало недели должно приходиться на понедельник")
+    return scheduled_week_workload(db, week_start)
+
+
 @app.get("/teachers-workload/")
-def get_teachers_workload(db: Session = Depends(database.get_db)):
-    teachers = db.query(models.Teacher).all()
-    rooms_dict = {r.id: r.name for r in db.query(models.Room).all()}
-    result = []
-    for t in teachers:
-        plans = db.query(models.CoursePlan).filter(
-            or_(models.CoursePlan.teacher_id == t.id, models.CoursePlan.teacher2_id == t.id)).all()
-
-        total_semester_hours = 0
-        total_weekly_hours_estimated = 0
-        subject_loads_by_name = {}
-
-        for p in plans:
-            total_semester_hours += p.total_hours
-            g = db.query(models.Group).filter(models.Group.id == p.group_id).first()
-            weeks = getattr(g, 'semester_weeks', 20) or 20
-            weekly_hours = round(p.total_hours / weeks, 1)
-            total_weekly_hours_estimated += weekly_hours
-            key = (p.subject_name or "").strip()
-            item = subject_loads_by_name.setdefault(key, {
-                "subject_name": key,
-                "weekly_hours": 0,
-                "plan_limit": 0,
-            })
-            item["weekly_hours"] += weekly_hours
-            item["plan_limit"] += p.max_weekly_hours or 0
-
-        subject_loads = [
-            {**item, "weekly_hours": round(item["weekly_hours"], 1)}
-            for item in sorted(subject_loads_by_name.values(), key=lambda item: item["subject_name"].casefold())
-        ]
-
-        result.append({
-            "id": t.id,
-            "name": t.name,
-            "room_name": rooms_dict.get(t.room_id, "Без кабинета"),
-            "max_hours_per_week": t.max_hours_per_week,
-            "assigned_weekly_hours": round(total_weekly_hours_estimated, 1),
-            "total_semester_hours": total_semester_hours,
-            "subject_loads": subject_loads,
-        })
-    return result
+def get_teachers_workload(
+    academic_year_id: Optional[int] = None,
+    term_number: Optional[int] = Query(default=None, ge=1, le=2),
+    db: Session = Depends(database.get_db),
+):
+    years = db.query(models.AcademicYear)
+    default_year = years.order_by(
+        models.AcademicYear.is_active.desc(), models.AcademicYear.start_date.desc(),
+        models.AcademicYear.id.desc(),
+    ).first()
+    year = default_year if academic_year_id is None else db.get(models.AcademicYear, academic_year_id)
+    if academic_year_id is not None and year is None:
+        raise HTTPException(status_code=404, detail="Учебный год не найден")
+    return summarize_workload(db, year, term_number, year is not None and year == default_year)
 
 
 # ----------------- ГРУППЫ -----------------
@@ -950,7 +929,8 @@ def delete_course_plan(plan_id: int, _: models.User = Depends(require_admin), db
 
 
 @app.get("/plans-progress/")
-def get_plans_progress(group_id: Optional[int] = None, academic_year_id: Optional[int] = None, term_id: Optional[int] = None, db: Session = Depends(database.get_db)):
+def get_plans_progress(group_id: Optional[int] = None, academic_year_id: Optional[int] = None, term_id: Optional[int] = None, as_of: Optional[date] = None, db: Session = Depends(database.get_db)):
+    as_of = as_of or date.today()
     query = db.query(models.CoursePlan)
     if group_id: query = query.filter(models.CoursePlan.group_id == group_id)
     if academic_year_id: query = query.filter(models.CoursePlan.academic_year_id == academic_year_id)
@@ -958,19 +938,31 @@ def get_plans_progress(group_id: Optional[int] = None, academic_year_id: Optiona
     plans = query.all()
     groups_dict = {g.id: g.number for g in db.query(models.Group).all()}
     teachers_dict = {t.id: t.name for t in db.query(models.Teacher).all()}
+    years = {year.id: year for year in db.query(models.AcademicYear).all()}
 
     result = []
     for p in plans:
-        actual_count = db.query(models.ScheduleEntry).filter(
+        entries_query = db.query(models.ScheduleEntry).filter(
             models.ScheduleEntry.group_id == p.group_id,
             models.ScheduleEntry.subject_name == p.subject_name,
-        ).count()
+        )
         if p.term_id:
-            actual_count = db.query(models.ScheduleEntry).filter(
-                models.ScheduleEntry.group_id == p.group_id,
-                models.ScheduleEntry.subject_name == p.subject_name,
-                models.ScheduleEntry.term_id == p.term_id,
-            ).count()
+            entries_query = entries_query.filter(models.ScheduleEntry.term_id == p.term_id)
+
+        entries = entries_query.all()
+        actual_count = len(entries)
+        completed_count = future_count = undated_count = 0
+        for entry in entries:
+            entry_date = entry.schedule_date
+            year = years.get(entry.academic_year_id)
+            if entry_date is None and year and entry.week_number and entry.day_of_week:
+                entry_date = solver.calendar_date_for_slot(year, entry.week_number, entry.day_of_week - 1)
+            if entry_date is None:
+                undated_count += 1
+            elif entry_date <= as_of:
+                completed_count += 1
+            else:
+                future_count += 1
 
         percentage = round((actual_count / p.total_hours * 100), 1) if p.total_hours > 0 else 0
         term = db.query(models.GroupTerm).filter_by(id=p.term_id).first() if p.term_id else None
@@ -984,6 +976,7 @@ def get_plans_progress(group_id: Optional[int] = None, academic_year_id: Optiona
                 else None
             ),
             "total_hours": p.total_hours, "scheduled_hours": actual_count, "diff": actual_count - p.total_hours,
+            "completed_hours": completed_count, "future_hours": future_count, "undated_hours": undated_count,
             "percentage": min(percentage, 100.0), "raw_percentage": percentage,
             "term_id": p.term_id, "term_name": term.name if term else "Семестр не указан"
         })
@@ -1312,9 +1305,11 @@ def trigger_generation(approve_adjustments: bool = False, term_number: Optional[
         raise
     finally:
         generation_lock.release()
-    job.status = "completed" if success else "failed"; job.message = msg; job.finished_at = utc_now(); db.commit()
     if not success:
         db.rollback()
+    job = db.query(models.GenerationJob).filter_by(id=job.id).first()
+    job.status = "completed" if success else "failed"; job.message = msg; job.finished_at = utc_now(); db.commit()
+    if not success:
         raise HTTPException(status_code=400, detail=msg)
     return {"status": "success", "message": msg}
 
@@ -1327,6 +1322,7 @@ def stream_generation(term_number: Optional[int] = None, current: models.User = 
         raise HTTPException(status_code=409, detail="Генерация уже выполняется")
     job = create_generation_job(db, term_number, current.id)
     updates = queue.Queue()
+    progress_state = [0, 0]
 
     def run_generation():
         db = database.SessionLocal()
@@ -1334,9 +1330,7 @@ def stream_generation(term_number: Optional[int] = None, current: models.User = 
             row = db.query(models.GenerationJob).filter_by(id=job.id).first()
             row.status = "running"; row.started_at = utc_now(); db.commit()
             def report(completed, total):
-                row = db.query(models.GenerationJob).filter_by(id=job.id).first()
-                row.completed, row.total = completed, total
-                db.commit()
+                progress_state[:] = [completed, total]
                 updates.put({"type": "progress", "completed": completed, "total": total})
 
             success, message = solver.trigger_global_generation(db, term_number=term_number, progress=report)
@@ -1344,6 +1338,7 @@ def stream_generation(term_number: Optional[int] = None, current: models.User = 
                 db.rollback()
             row = db.query(models.GenerationJob).filter_by(id=job.id).first()
             row.status = "completed" if success else "failed"
+            row.completed, row.total = progress_state
             row.message = message; row.finished_at = utc_now()
             db.commit()
             updates.put({"type": "result", "ok": success, "message": message})
@@ -1390,14 +1385,23 @@ def delete_generated_schedule(
     if not verify_password(data.password, current.password_hash):
         raise HTTPException(status_code=401, detail="Неверный пароль текущего аккаунта")
     query = db.query(models.ScheduleEntry).filter(
-        models.ScheduleEntry.is_generated.is_(data.mode == "generated")
+        models.ScheduleEntry.is_generated.is_(data.mode == "generated"),
+        models.ScheduleEntry.academic_year_id == data.academic_year_id,
     )
+    if not db.query(models.AcademicYear).filter_by(id=data.academic_year_id).first():
+        raise HTTPException(status_code=404, detail="Учебный год не найден")
+    archived = db.query(models.ArchivedWeek.group_id, models.ArchivedWeek.week_number).filter_by(
+        academic_year_id=data.academic_year_id, is_archived=True
+    ).all()
+    locked = set(archived)
     entries = query.all()
-    deleted = len(entries)
+    skipped = sum((entry.group_id, entry.week_number) in locked for entry in entries)
+    deleted = len(entries) - skipped
     for entry in entries:
-        db.delete(entry)
+        if (entry.group_id, entry.week_number) not in locked:
+            db.delete(entry)
     db.commit()
-    return {"ok": True, "deleted": deleted}
+    return {"ok": True, "deleted": deleted, "skipped_archived": skipped}
 
 
 @app.get("/schedule/available-options")
@@ -2088,6 +2092,14 @@ def validate_schedule_conflicts(data: schemas.ScheduleEntryBase, db: Session, ex
         term = db.query(models.GroupTerm).filter_by(id=data.term_id, group_id=data.group_id).first()
         if term and (target_date < term.start_date or target_date > term.end_date):
             raise HTTPException(status_code=409, detail="Дата занятия находится за пределами выбранного семестра")
+        if term and term.weekly_hours_limit is not None:
+            lessons = db.query(models.ScheduleEntry).filter_by(
+                term_id=term.id, group_id=term.group_id, week_number=data.week_number,
+            )
+            if exclude_entry_id is not None:
+                lessons = lessons.filter(models.ScheduleEntry.id != exclude_entry_id)
+            if lessons.count() >= term.weekly_hours_limit:
+                raise HTTPException(status_code=409, detail=f"У группы уже есть {term.weekly_hours_limit} учебных часов на этой неделе")
     if target_date and target_date.isoweekday() == 7:
         raise HTTPException(status_code=409, detail="В воскресенье занятия не проводятся")
     if target_date and data.academic_year_id and db.query(models.AcademicDayOff).filter_by(academic_year_id=data.academic_year_id, day_date=target_date).first():

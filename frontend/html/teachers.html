@@ -3,78 +3,31 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Преподаватели и Кабинеты | EduSync 2026</title>
+    <title>Преподаватели | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
-    <link rel="stylesheet" href="../css/app-shell.css?v=20260933">
+    <link rel="stylesheet" href="../css/app-shell.css?v=20261206-glow">
     <link rel="stylesheet" href="../css/teachers.css">
     <script src="../js/auth.js" defer></script>
-    <script src="../js/app-nav.js?v=20260933" defer></script>
+    <script src="../js/app-nav.js?v=20261206-data" defer></script>
     <script src="../js/searchable-select.js"></script>
-    <script src="../js/teachers.js?v=20261202-teacher-edit-main" defer></script>
+    <script src="../js/teachers.js?v=20261206-directories" defer></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 </head>
 <body class="page-teachers text-slate-800 antialiased min-h-screen">
 
-    <nav class="fixed inset-x-0 top-0 z-50 bg-white/70 backdrop-blur-2xl border-b border-slate-200">
-        <div class="max-w-[1600px] mx-auto px-6 lg:px-10 h-20 flex items-center justify-between">
-            <div class="flex items-center gap-3">
-                <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-600 shadow-[0_4px_20px_rgba(16,185,129,0.4)]"></div>
-                <span class="text-2xl font-black tracking-tighter text-slate-900">EduSync<span class="text-slate-400 font-semibold ml-1">2026</span></span>
-            </div>
-            <div class="hidden lg:flex items-center gap-1.5 bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/50">
-                <a href="groups_subjects.html" class="px-5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-white transition-all">Справочники</a>
-                <a href="teachers.html" class="px-5 py-2 rounded-xl text-sm font-bold bg-white text-slate-900 shadow-sm border border-slate-200/50">Преподаватели</a>
-                <a href="admin.html" class="px-5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-white transition-all">Учебные планы</a>
-                <a href="progress.html" class="px-5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-white transition-all">Часы</a>
-                <a href="index.html" class="ml-2 px-6 py-2 rounded-xl text-sm font-bold bg-slate-900 text-white hover:bg-slate-800 shadow-md transition-all">Расписание</a>
-            </div>
-        </div>
-    </nav>
+    <nav class="site-nav" aria-label="Основная навигация"></nav>
 
     <main id="app" v-cloak class="page-shell max-w-[1600px] mx-auto px-6 lg:px-10 pt-32 pb-16">
 
         <header class="page-hero">
-            <p class="page-eyebrow">Состав и аудитории</p>
-            <h1 class="page-title">Преподаватели и кабинеты</h1>
-            <p class="page-subtitle">Управление составом и закрепление аудиторий</p>
+            <p class="page-eyebrow">Управление составом</p>
+            <h1 class="page-title">Преподаватели</h1>
+            <p class="page-subtitle">Состав преподавателей и недельная нагрузка</p>
         </header>
 
-        <div class="grid grid-cols-1 lg:grid-cols-[1fr_2fr] gap-8">
+        <div>
 
-            <!-- КОЛОНКА 1: КАБИНЕТЫ -->
-            <div class="bento-card p-8 lg:p-10 flex flex-col">
-                <div class="flex justify-between items-center mb-8 border-b border-slate-100 pb-5">
-                    <h2 class="text-2xl font-extrabold text-slate-900 tracking-tight">Аудиторный фонд</h2>
-                    <span class="bg-slate-100 text-slate-600 font-bold text-xs px-4 py-2 rounded-xl">Всего: {{ rooms.length }}</span>
-                </div>
-
-                <form @submit.prevent="saveRoom" class="mb-10 space-y-5">
-                    <div>
-                        <label class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">Номер/название кабинета</label>
-                        <input v-model="newRoom.name" type="text" required placeholder="Напр. 15, Актовый зал" class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-lg">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">Групп одновременно</label>
-                        <input v-model.number="newRoom.max_simultaneous_groups" type="number" min="1" max="100" required class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-lg">
-                    </div>
-                    <button type="submit" class="w-full btn-emerald font-extrabold text-base py-4 rounded-2xl">{{ editingRoomId ? 'Сохранить кабинет' : 'Добавить кабинет' }}</button>
-                    <button v-if="editingRoomId" @click="resetRoomForm" type="button" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-3 rounded-2xl transition-all">Отмена</button>
-                </form>
-
-                <div class="space-y-4 overflow-y-auto max-h-[600px] pr-3">
-                    <div v-for="r in rooms" :key="r.id" class="group flex justify-between items-center p-5 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.02)] hover:border-slate-200 transition-all">
-                        <span class="font-extrabold text-lg text-slate-800 tracking-tight">Каб. {{ r.name }} <small class="ml-1 text-xs text-slate-400">до {{ r.max_simultaneous_groups }} гр.</small></span>
-                        <!-- Показываем, кто занял кабинет, если он занят -->
-                        <span v-if="getRoomOccupant(r.id)" class="text-[10px] font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded truncate ml-2 max-w-[100px]">{{ getRoomOccupant(r.id) }}</span>
-                        <button @click="editRoom(r)" class="bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold px-4 py-2 rounded-xl text-xs border border-slate-200 ml-auto">Изменить</button>
-                        <button @click="deleteRoom(r.id)" class="btn-coral font-bold px-4 py-2 rounded-xl text-xs opacity-100 lg:opacity-0 group-hover:opacity-100 transition-opacity">Удалить</button>
-                    </div>
-                    <div v-if="rooms.length === 0" class="text-center text-slate-400 py-12 font-bold text-lg">Нет добавленных кабинетов.</div>
-                </div>
-            </div>
-
-            <!-- КОЛОНКА 2: ПРЕПОДАВАТЕЛИ -->
             <div class="bento-card p-8 lg:p-10 flex flex-col">
                 <div class="flex justify-between items-center mb-8 border-b border-slate-100 pb-5">
                     <h2 class="text-2xl font-extrabold text-slate-900 tracking-tight">Состав преподавателей</h2>
@@ -122,8 +75,18 @@
                     </div>
                 </form>
 
+                <div class="flex flex-wrap gap-3 mb-4">
+                    <label class="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-600">
+                        Выберите дату
+                        <input v-model="workloadDate" @change="selectWorkloadWeek" type="date" class="input-modern px-4 py-2 text-slate-900" aria-label="Дата недели нагрузки">
+                        <span>Неделя {{ formatDate(workloadWeek) }} — {{ formatDate(workloadWeekEnd) }}</span>
+                    </label>
+                    <span v-if="workloadStatus === 'loading'" class="self-center text-xs text-slate-500" role="status">Загрузка нагрузки…</span>
+                    <span v-if="workloadStatus === 'error'" class="self-center text-xs text-rose-600" role="alert">Не удалось загрузить нагрузку</span>
+                </div>
+
                 <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 overflow-y-auto max-h-[700px] pr-3">
-                    <div v-for="t in teachers" :key="t.id" @click="editTeacher(t)" class="group relative flex flex-col gap-4 p-5 rounded-3xl bg-white border border-slate-100 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.02)] hover:border-emerald-300 hover:shadow-md transition-all cursor-pointer">
+                    <div v-for="t in teachers" :key="t.id" class="group relative flex flex-col gap-4 p-5 rounded-3xl bg-white border border-slate-100 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.02)] hover:border-emerald-300 hover:shadow-md transition-all">
                         <div class="flex items-center gap-4 w-full">
                             <div class="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center font-black text-slate-400 text-lg shrink-0">
                                 {{ t.name.charAt(0) }}
@@ -138,22 +101,26 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="border-t border-slate-100 pt-3">
-                            <div class="flex justify-between items-end mb-2">
-                                <span class="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">Всего в неделю</span>
-                                <span class="font-black text-base" :class="workload(t).assigned_weekly_hours > t.max_hours_per_week ? 'text-rose-600' : 'text-emerald-600'">{{ workload(t).assigned_weekly_hours }} / {{ t.max_hours_per_week }} ч</span>
+                        <template v-if="workloadStatus === 'ready'">
+                            <div class="border-t border-slate-100 pt-3">
+                                <div class="flex justify-between items-end gap-2 mb-2">
+                                    <span class="text-xs font-extrabold text-slate-600">Нагрузка на неделю</span>
+                                    <span class="font-black text-base shrink-0" :class="workload(t).week_hours > t.max_hours_per_week ? 'text-rose-600' : 'text-emerald-600'">{{ workload(t).week_hours }} / {{ t.max_hours_per_week }} ч</span>
+                                </div>
+                                <div class="h-2 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full transition-all" :class="workload(t).week_hours > t.max_hours_per_week ? 'bg-rose-500' : 'bg-emerald-500'" :style="{ width: `${Math.min(100, workload(t).week_hours / Math.max(1, t.max_hours_per_week) * 100)}%` }"></div></div>
+                                <div class="mt-2 flex flex-wrap justify-between gap-1 text-[11px] font-semibold text-slate-500">
+                                    <span>Занятия: {{ workload(t).lesson_hours }} ч</span>
+                                </div>
                             </div>
-                            <div class="h-2 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full transition-all" :class="workload(t).assigned_weekly_hours > t.max_hours_per_week ? 'bg-rose-500' : 'bg-emerald-500'" :style="{ width: `${Math.min(100, workload(t).assigned_weekly_hours / Math.max(1, t.max_hours_per_week) * 100)}%` }"></div></div>
-                        </div>
-                        <div v-if="workload(t).subject_loads.length" class="space-y-2">
-                            <div v-for="item in workload(t).subject_loads" :key="item.subject_name" class="rounded-xl bg-slate-50 px-3 py-2.5">
-                                <div class="flex justify-between gap-3 text-xs mb-1.5"><span class="font-extrabold text-slate-700 truncate">{{ item.subject_name }}</span><span class="font-black text-emerald-700 shrink-0">{{ item.weekly_hours }} / {{ item.plan_limit }} ч</span></div>
-                                <div class="h-1.5 rounded-full bg-slate-200 overflow-hidden"><div class="h-full rounded-full bg-indigo-500" :style="{ width: `${Math.min(100, item.weekly_hours / Math.max(1, item.plan_limit) * 100)}%` }"></div></div>
+                            <div v-if="workload(t).subjects.length" class="space-y-2">
+                                <div v-for="item in workload(t).subjects" :key="item.name" class="flex justify-between gap-3 text-xs rounded-xl bg-slate-50 px-3 py-2.5">
+                                    <span class="font-extrabold text-slate-700">{{ item.name }}</span>
+                                    <span class="font-black text-slate-700 shrink-0">{{ item.hours }} ч</span>
+                                </div>
                             </div>
-                        </div>
-                        <p class="text-[10px] text-slate-400 font-semibold">Нажмите на карточку для редактирования</p>
+                        </template>
                         <div class="teacher-vacation-panel rounded-2xl border border-slate-100 bg-slate-50/60 p-3" @click.stop>
-                            <div class="flex items-center justify-between gap-3"><div><p class="text-xs font-black text-slate-700">Отпуск по датам</p><p class="text-[10px] text-slate-400">Занятия в выбранном периоде будут удалены из сетки и учёта часов.</p></div><button v-if="vacationEditorId !== t.id" @click="openVacationEditor(t)" type="button" class="rounded-xl bg-white px-3 py-2 text-[11px] font-black text-slate-600 border border-slate-200 hover:border-emerald-300">Добавить</button></div>
+                            <div class="flex items-center justify-between gap-3"><div><p class="text-xs font-black text-slate-700">Отпуск по датам</p><p class="text-[10px] text-slate-400">Для назначения отпуска перенесите занятия на выбранные даты.</p></div><button v-if="vacationEditorId !== t.id" @click="openVacationEditor(t)" type="button" class="rounded-xl bg-white px-3 py-2 text-[11px] font-black text-slate-600 border border-slate-200 hover:border-emerald-300">Добавить</button></div>
                             <div v-if="vacationEditorId === t.id" class="mt-3"><div class="teacher-vacation-calendar"><div class="flex items-center justify-between mb-2"><button @click="previousVacationMonth" type="button" class="calendar-nav">‹</button><strong class="text-[11px] capitalize">{{ vacationMonthTitle }}</strong><button @click="nextVacationMonth" type="button" class="calendar-nav">›</button></div><div class="grid grid-cols-7 gap-1 text-center text-[9px] font-black text-slate-400 mb-1"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div><div class="grid grid-cols-7 gap-1"><button v-for="(day,index) in vacationCalendarDays" :key="day?.value || index" @click="selectVacationDate(day)" type="button" :class="['teacher-calendar-day', { 'teacher-calendar-day--disabled': day?.outside, 'teacher-calendar-day--selected': day?.selected, 'teacher-calendar-day--between': day?.between }]">{{ day?.number }}</button></div></div><div class="grid grid-cols-2 gap-2 mt-3"><input v-model="vacationForm.start_date" type="date" class="input-modern px-2 py-2 text-xs font-bold"><input v-model="vacationForm.end_date" type="date" class="input-modern px-2 py-2 text-xs font-bold"></div><div class="mt-3 flex gap-2"><button @click="saveVacation(t)" type="button" class="btn-emerald rounded-xl px-3 py-2 text-[11px] font-black">Сохранить отпуск</button><button @click="closeVacationEditor" type="button" class="rounded-xl bg-white px-3 py-2 text-[11px] font-black text-slate-500 border border-slate-200">Отмена</button></div></div>
                             <div v-if="teacherVacations(t).length" class="mt-2 space-y-1"><p v-for="vacation in teacherVacations(t)" :key="vacation.id" class="flex justify-between gap-2 text-[10px] font-bold text-emerald-700"><span>{{ vacation.start_date }} — {{ vacation.end_date }}</span><button @click="deleteVacation(vacation.id)" class="text-rose-600">Удалить</button></p></div><p v-else-if="vacationEditorId !== t.id" class="mt-2 text-[10px] font-semibold text-slate-400">Отпуск не назначен</p>
                         </div>
