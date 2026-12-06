@@ -59,6 +59,13 @@ def _apply_0001(engine: Engine) -> None:
         ("course_plans", "requires_room", "BOOLEAN DEFAULT 1 NOT NULL"),
     ):
         added = _add_column(engine, table, name, definition)
+        if table == "users" and name == "role" and added:
+            # A legacy database has only is_admin. Preserve administrator access
+            # before the new role column's default can be mistaken for a role.
+            with engine.begin() as connection:
+                connection.execute(text(
+                    "UPDATE users SET role = CASE WHEN is_admin = 1 THEN 'owner' ELSE 'user' END"
+                ))
         if table == "group_curator_hour_overrides" and name == "schedule_date" and added:
             # Legacy overrides applied to every week. Restore the common hour
             # cards rather than assigning those overrides an arbitrary date.

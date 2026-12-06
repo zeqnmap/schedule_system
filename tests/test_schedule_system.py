@@ -355,6 +355,22 @@ class ScheduleSystemTests(unittest.TestCase):
         finally:
             engine.dispose()
 
+    def test_legacy_admin_keeps_owner_access_when_role_column_is_added(self):
+        from sqlalchemy import text
+        engine = create_engine(f"sqlite:///{Path(self.temp.name) / 'legacy-admin.db'}")
+        try:
+            models.Base.metadata.create_all(engine)
+            with engine.begin() as connection:
+                connection.execute(text("DROP TABLE users"))
+                connection.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY, login VARCHAR NOT NULL, password_hash VARCHAR NOT NULL, is_admin BOOLEAN NOT NULL, is_active BOOLEAN NOT NULL)"))
+                connection.execute(text("INSERT INTO users VALUES (1, 'old-admin', 'hash', 1, 1), (2, 'old-user', 'hash', 0, 1)"))
+            migrations.upgrade(engine)
+            with engine.connect() as connection:
+                rows = connection.execute(text("SELECT id, role, is_admin FROM users ORDER BY id")).all()
+            self.assertEqual(rows, [(1, 'owner', 1), (2, 'user', 0)])
+        finally:
+            engine.dispose()
+
     def test_require_current_rejects_unmigrated_engine(self):
         from sqlalchemy import create_engine
         engine = create_engine("sqlite:///:memory:")
