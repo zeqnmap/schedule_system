@@ -5,7 +5,7 @@ body { font-family: 'Inter', sans-serif; }
 .input-modern { border: 1px solid #e2e8f0; border-radius: 16px; background: #f8fafc; outline: none; transition: .2s ease; }
 .input-modern:focus { border-color: #10b981; box-shadow: 0 0 0 4px rgba(16,185,129,.13); }
 .btn-emerald { color: white; background: linear-gradient(135deg, #10b981, #047857); box-shadow: 0 10px 26px -10px rgba(5,150,105,.55); transition: .2s ease; }
-.btn-emerald:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 14px 30px -10px rgba(5,150,105,.66); }
+.btn-emerald:hover:not(:disabled) { box-shadow: 0 14px 30px -10px rgba(5,150,105,.66); }
 .range-chip { padding: 8px 11px; border-radius: 10px; background: #f1f5f9; color: #475569; font-size: 12px; }
 .statement-note { display: flex; gap: 13px; padding: 18px; border: 1px solid #e2e8f0; border-radius: 18px; background: rgba(255,255,255,.72); }
 main#app > section.statement-notes,
