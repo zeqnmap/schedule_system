@@ -231,7 +231,7 @@
                     <!-- Кнопка "Замена" поверх красной карточки -->
                     <button v-if="!hasActiveEntry(day, slot) && getEntries(day, slot).length > 0 && !isArchived"
                             @click.stop="openCreateModal(day, slot)"
-                            class="absolute bottom-3 right-3 z-30 bg-emerald-500 text-white rounded-xl px-3 py-1.5 text-xs font-black shadow-lg opacity-0 group-hover:opacity-100 transition-all hover:bg-emerald-600 hover:scale-105">
+                            class="absolute bottom-3 right-3 z-30 bg-emerald-500 text-white rounded-xl px-3 py-1.5 text-xs font-black shadow-lg opacity-0 group-hover:opacity-100 transition-all hover:bg-emerald-600">
                         ➕ ЗАМЕНА
                     </button>
                 </div>
