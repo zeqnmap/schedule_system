@@ -12,7 +12,7 @@ from xml.sax.saxutils import escape
 from fastapi import FastAPI, Depends, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import StreamingResponse, RedirectResponse
+from fastapi.responses import StreamingResponse, RedirectResponse, FileResponse
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -104,8 +104,7 @@ app = FastAPI(title="Schedule System API")
 
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon():
-    # The UI uses no branded icon yet, but browsers should not log a noisy 404.
-    return Response(status_code=204)
+    return FileResponse(Path(__file__).resolve().parents[2] / "frontend" / "images" / "elunavi-logo.png", media_type="image/png")
 
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"],

@@ -49,9 +49,7 @@ body::before {
 }
 .app-brand-group { display: flex; align-items: center; gap: 18px; flex-shrink: 0; }
 .app-brand { display: flex; align-items: center; gap: 11px; flex-shrink: 0; }
-.app-brand-mark { position: relative; display: block; flex: 0 0 36px; width: 36px; height: 36px; border-radius: 12px; background: linear-gradient(145deg, #13b98d, #087c68); box-shadow: 0 8px 22px rgba(5, 150, 105, .25); }
-.app-brand-mark::before { content: ''; position: absolute; inset: 8px; border: 2px solid rgba(255,255,255,.92); border-radius: 50%; }
-.app-brand-mark::after { content: ''; position: absolute; top: 10px; left: 16px; width: 5px; height: 16px; border-radius: 5px 5px 1px 5px; background: #fff; transform: rotate(38deg); }
+.app-brand-mark { display: block; flex: 0 0 36px; width: 36px; height: 36px; background: url('/favicon.ico?v=elunavi-glow') center / contain no-repeat; filter: drop-shadow(0 2px 3px rgba(4, 120, 87, .28)); }
 .app-brand-name { font-size: 21px; font-weight: 850; letter-spacing: -.045em; color: #0f172a; }
 .app-nav-links { display: flex; align-items: center; justify-content: flex-end; gap: 3px; flex-wrap: nowrap; min-width: 0; }
 .app-nav-link { display: inline-flex; align-items: center; height: 36px; box-sizing: border-box; padding: 0 12px; border-radius: 11px; font-size: 13px; line-height: 1; font-weight: 750; color: #526178; transition: .18s ease; white-space: nowrap; }
@@ -151,7 +149,6 @@ body.dark-theme .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-col
 body.dark-theme .bg-slate-900 { background-color: #191919 !important; }
 body.dark-theme .text-white { color: #f8fafc !important; }
 body.dark-theme main { color: #e2e8f0; }
-body.dark-theme .app-brand-mark { box-shadow: 0 8px 28px rgba(16,185,129,.24); }
 
 @media (max-width: 1140px) {
     .app-nav { height: auto !important; min-height: 76px !important; align-items: flex-start !important; }
