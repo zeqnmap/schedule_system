@@ -29,6 +29,28 @@ from backend.app import main
 
 
 class ScheduleSystemTests(unittest.TestCase):
+    def test_cross_origin_requests_never_receive_cors_permission(self):
+        for origin in ("https://attacker.example", "null", "http://testserver.attacker.example"):
+            with self.subTest(origin=origin):
+                for path in ("/groups/", "/auth/login"):
+                    response = self.client.options(path, headers={
+                        "Origin": origin,
+                        "Access-Control-Request-Method": "POST",
+                        "Access-Control-Request-Headers": "content-type,authorization",
+                    })
+                    self.assertNotIn("access-control-allow-origin", response.headers)
+                    self.assertNotIn("access-control-allow-credentials", response.headers)
+                response = self.client.get("/groups/", headers={"Origin": origin})
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("access-control-allow-origin", response.headers)
+                self.assertNotIn("access-control-allow-credentials", response.headers)
+
+    def test_same_origin_and_non_browser_requests_still_work(self):
+        for headers in ({}, {"Origin": "http://testserver"}):
+            with self.subTest(headers=headers):
+                response = self.client.get("/groups/", headers=headers)
+                self.assertEqual(response.status_code, 200)
+
     def test_weekly_teacher_workload_counts_scheduled_lessons_and_curator_hours(self):
         item = self.fixture()
         second = models.Teacher(name="Second", max_hours_per_week=20)
