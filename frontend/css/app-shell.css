@@ -57,7 +57,7 @@ body::before {
 body.app-with-nav .app-nav-link { font-family: 'Inter', Arial, sans-serif !important; font-size: 13px !important; font-weight: 750 !important; line-height: 1 !important; }
 .app-nav-link:hover { color: #0f172a; background: rgba(255,255,255,.9); }
 .app-nav-link.is-active { color: #0f172a; background: #fff; box-shadow: 0 3px 12px rgba(15, 23, 42, .08); }
-.app-nav-link.is-schedule { color: #fff; background: #0f172a; box-shadow: 0 7px 18px rgba(15, 23, 42, .2); }
+.app-nav-link.is-schedule { color: #fff; background: #0f9f7a; box-shadow: 0 7px 18px rgba(15, 23, 42, .2); }
 .app-nav-link.is-schedule.is-active { background: #0f9f7a; }
 .app-user { display: flex; align-items: center; gap: 7px; margin-left: 5px; padding: 5px 6px 5px 10px; border: 1px solid var(--line); border-radius: 999px; color: #475569; background: rgba(255,255,255,.68); font-size: 12px; font-weight: 800; }
 .app-user button { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 50%; color: #64748b; transition: .18s ease; }
@@ -90,7 +90,7 @@ body.app-with-nav .app-nav-link { font-family: 'Inter', Arial, sans-serif !impor
 .calendar-day--off { background: #ecfdf5; border-color: #34d399; color: #047857; }
 .calendar-day--disabled { cursor: default; opacity: .38; background: #f8fafc; }
 .calendar-day--disabled:hover { border-color: #e2e8f0; color: #334155; }
-.btn-emerald { background: linear-gradient(135deg, #10b981, #047857) !important; }
+.btn-emerald { color: #fff; background: linear-gradient(135deg, #10b981, #047857) !important; }
 input, select, textarea { accent-color: var(--accent); }
 input:focus, select:focus, textarea:focus { outline-color: #34d399 !important; }
 
@@ -102,7 +102,7 @@ body.dark-theme > nav.site-nav { background: rgba(25,25,25,.92) !important; }
 body.dark-theme .app-brand-name { color: #f8fafc; }
 body.dark-theme .app-nav-link { color: #a7a7a7; }
 body.dark-theme .app-nav-link:hover, body.dark-theme .app-nav-link.is-active { color: #f5f5f5; background: #303030; }
-body.dark-theme .app-nav-link.is-schedule { color: #fff; background: #252525; }
+body.dark-theme .app-nav-link.is-schedule { color: #fff; background: #0f9f7a; }
 body.dark-theme .app-nav-link.is-schedule.is-active { background: #0f9f7a; }
 body.dark-theme .app-user, body.dark-theme .theme-toggle { color: #d4d4d4; background: #303030; border-color: rgba(255,255,255,.1); }
 body.dark-theme .bento-card, body.dark-theme .slot-card, body.dark-theme main#app > section, body.dark-theme main#app > div > section, body.dark-theme .rule-card { background-color: #242424 !important; border-color: rgba(255,255,255,.08) !important; box-shadow: 0 18px 45px -28px rgba(0,0,0,.75) !important; }
