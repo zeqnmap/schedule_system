@@ -14,7 +14,7 @@
     <script src="../js/users.js" defer></script>
 </head>
 <body class="page-users min-h-screen bg-slate-50 p-6 text-slate-900">
-    <nav class="fixed inset-x-0 top-0 z-50 border-b border-slate-200/70 bg-white/80 backdrop-blur-2xl"></nav>
+    <nav class="site-nav" aria-label="Основная навигация"></nav>
     <main id="app" v-cloak class="page-shell mx-auto max-w-6xl px-6 pb-10 pt-32 lg:px-10">
         <header class="page-hero page-hero--with-actions flex flex-col gap-5 md:flex-row md:items-end md:justify-between"><div><p class="page-eyebrow">Панель владельца</p><h1 class="page-title">Управление доступами</h1><p class="page-subtitle">Выдавайте и отзывайте доступ к расписанию вручную.</p></div><button @click="logout" class="rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white transition hover:bg-slate-700">Выйти</button></header>
         <section class="users-stats-grid mb-8 grid gap-4 md:grid-cols-3"><div class="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200"><p class="text-sm font-semibold text-slate-500">Всего аккаунтов</p><p class="mt-2 text-3xl font-black">{{ users.length }}</p></div><div class="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200"><p class="text-sm font-semibold text-slate-500">Активны</p><p class="mt-2 text-3xl font-black text-emerald-600">{{ activeCount }}</p></div><div class="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200"><p class="text-sm font-semibold text-slate-500">Администраторы</p><p class="mt-2 text-3xl font-black text-indigo-600">{{ adminCount }}</p></div></section>

@@ -9,8 +9,9 @@
     --accent-deep: #047857;
 }
 
-html { min-width: 320px; background: #f5f7fb; }
-body > nav, body > nav.site-nav { position: fixed; inset: 0 0 auto; z-index: 50; width: 100%; height: 76px !important; min-height: 76px !important; box-sizing: border-box; font-family: 'Inter', sans-serif; background: rgba(255,255,255,.82) !important; border-bottom: 1px solid rgba(148,163,184,.22) !important; backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); }
+html { min-width: 320px; background: #f5f7fb; scrollbar-gutter: stable; }
+html::-webkit-scrollbar { width: 6px; }
+body > nav, body > nav.site-nav { position: fixed; inset: 0 auto auto 0; z-index: 50; width: 100vw; height: 76px !important; min-height: 76px !important; box-sizing: border-box; font-family: 'Inter', sans-serif; background: rgba(255,255,255,.82) !important; border-bottom: 1px solid rgba(148,163,184,.22) !important; backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); }
 body > nav > div { height: 76px !important; min-height: 76px !important; box-sizing: border-box; }
 body {
     min-height: 100vh;
