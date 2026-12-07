@@ -40,7 +40,6 @@
         ['vedomost.html', 'Ведомость', 'editor'],
         ['algorithm_settings.html', 'Прочее', 'editor'],
         ['users.html', 'Доступы', 'owner'],
-        ['security.html', 'Безопасность', 'signed-in'],
         ['index.html', 'Расписание', 'all'],
     ];
     const render = (user = null) => {
@@ -48,7 +47,6 @@
             role === 'all'
             || (role === 'editor' && ['owner', 'admin'].includes(user?.role))
             || (role === 'owner' && user?.role === 'owner')
-            || (role === 'signed-in' && user)
         ));
         const links = visible.map(([href, label]) => `<a href="/html/${href}" class="app-nav-link ${href === current ? 'is-active' : ''} ${href === 'index.html' ? 'is-schedule' : ''}">${label}</a>`).join('');
         const userBlock = user ? `<div class="app-user"><span data-user-login></span><button type="button" title="Выйти" aria-label="Выйти" data-logout>↗</button></div>` : '';
