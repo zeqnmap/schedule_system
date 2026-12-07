@@ -17,4 +17,5 @@ __pycache__/
 *.sqlite3-*
 *.bak
 backups/
+data/
 semester1.txt
