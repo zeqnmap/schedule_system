@@ -6,8 +6,8 @@
     <link rel="stylesheet" href="/vendor/tailwind.css">
     <link rel="stylesheet" href="../css/app-shell.css?v=20261206-glow">
     <script src="../js/csrf.js?v=1" defer></script>
-    <script src="../js/login.js" defer></script>
-    <script src="../js/app-nav.js?v=20261206-data" defer></script>
+    <script src="../js/login.js?v=20261207-login" defer></script>
+    <script src="../js/app-nav.js?v=20261207-nav" defer></script>
 </head>
 <body class="min-h-screen flex items-center justify-center p-6 text-slate-900">
     <main class="relative z-10 w-full max-w-md rounded-[32px] border border-white/80 bg-white/90 p-8 shadow-[0_28px_80px_-24px_rgba(15,23,42,.38)] backdrop-blur-xl sm:p-10">
@@ -18,7 +18,6 @@
         <form id="login-form" class="space-y-4">
             <input name="login" required autocomplete="username" placeholder="Логин" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 outline-none focus:border-emerald-500">
             <input name="password" required type="password" autocomplete="current-password" placeholder="Пароль" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 outline-none focus:border-emerald-500">
-            <input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="Код аутентификатора (если включён)" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 outline-none focus:border-emerald-500">
             <p id="error" class="hidden rounded-xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700"></p>
             <button class="btn-emerald w-full rounded-2xl py-4 font-extrabold hover:bg-emerald-700">Войти в elunavi</button>
         </form>
