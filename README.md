@@ -116,6 +116,11 @@ location ~ ^/auth/(login|mfa/(setup|confirm|disable))$ {
 
 ## Быстрый запуск
 
+Для установки и обновления на сервере Ubuntu предусмотрена отдельная конфигурация
+`compose.server.yml`. Код находится внутри Docker-образа, база — в папке `data`,
+настройки — в `.env`. Описание: [развёртывание на сервере](docs/server-deploy.md).
+Существующий `docker-compose.yml` сохранён для прежнего способа запуска.
+
 ### Требования
 
 - Docker Engine и Docker Compose;

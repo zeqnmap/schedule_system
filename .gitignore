@@ -10,6 +10,7 @@
 *.sqlite3-*
 *.bak
 backups/
+data/
 semester1.txt
 __pycache__/
 node_modules/
