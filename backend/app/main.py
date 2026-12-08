@@ -1342,25 +1342,34 @@ def trigger_generation(approve_adjustments: bool = False, term_number: Optional[
         raise HTTPException(status_code=400, detail="Можно генерировать 1-й, 2-й либо все семестры")
     if not generation_lock.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="Генерация уже выполняется")
-    job = create_generation_job(db, term_number, current.id)
-    job.status = "running"; job.started_at = utc_now(); db.commit()
+    job = None
+    result_recorded = False
     try:
+        job = create_generation_job(db, term_number, current.id)
+        job.status = "running"; job.started_at = utc_now(); db.commit()
         success, msg = solver.trigger_global_generation(db, approve_adjustments=approve_adjustments, term_number=term_number)
+        if not success:
+            db.rollback()
+        job = db.query(models.GenerationJob).filter_by(id=job.id).first()
+        job.status = "completed" if success else "failed"; job.message = msg; job.finished_at = utc_now(); db.commit()
+        result_recorded = True
+        if not success:
+            raise HTTPException(status_code=400, detail=msg)
+        return {"status": "success", "message": msg}
     except Exception:
         db.rollback()
-        failed_job = db.query(models.GenerationJob).filter_by(id=job.id).first()
-        failed_job.status = "failed"; failed_job.message = "Ошибка генерации расписания"; failed_job.finished_at = utc_now()
-        db.commit()
+        if job is not None and not result_recorded:
+            try:
+                failed_job = db.query(models.GenerationJob).filter_by(id=job.id).first()
+                if failed_job:
+                    failed_job.status = "failed"; failed_job.message = "Ошибка генерации расписания"; failed_job.finished_at = utc_now()
+                    db.commit()
+            except Exception:
+                db.rollback()
+                logging.exception("Failed to record schedule generation failure")
         raise
     finally:
         generation_lock.release()
-    if not success:
-        db.rollback()
-    job = db.query(models.GenerationJob).filter_by(id=job.id).first()
-    job.status = "completed" if success else "failed"; job.message = msg; job.finished_at = utc_now(); db.commit()
-    if not success:
-        raise HTTPException(status_code=400, detail=msg)
-    return {"status": "success", "message": msg}
 
 
 @app.post("/generate_schedule/stream")
@@ -1369,13 +1378,21 @@ def stream_generation(term_number: Optional[int] = None, current: models.User = 
         raise HTTPException(status_code=400, detail="Можно генерировать 1-й, 2-й либо все семестры")
     if not generation_lock.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="Генерация уже выполняется")
-    job = create_generation_job(db, term_number, current.id)
+    try:
+        job = create_generation_job(db, term_number, current.id)
+    except Exception:
+        try:
+            db.rollback()
+        finally:
+            generation_lock.release()
+        raise
     updates = queue.Queue()
     progress_state = [0, 0]
 
     def run_generation():
-        db = database.SessionLocal()
+        db = None
         try:
+            db = database.SessionLocal()
             row = db.query(models.GenerationJob).filter_by(id=job.id).first()
             row.status = "running"; row.started_at = utc_now(); db.commit()
             def report(completed, total):
@@ -1392,15 +1409,22 @@ def stream_generation(term_number: Optional[int] = None, current: models.User = 
             db.commit()
             updates.put({"type": "result", "ok": success, "message": message})
         except Exception:
-            db.rollback()
             logging.exception("Schedule generation failed")
-            row = db.query(models.GenerationJob).filter_by(id=job.id).first()
-            if row:
-                row.status = "failed"; row.message = "Ошибка генерации расписания"; row.finished_at = utc_now(); db.commit()
+            if db is not None:
+                try:
+                    db.rollback()
+                    row = db.query(models.GenerationJob).filter_by(id=job.id).first()
+                    if row:
+                        row.status = "failed"; row.message = "Ошибка генерации расписания"; row.finished_at = utc_now(); db.commit()
+                except Exception:
+                    logging.exception("Failed to record schedule generation failure")
             updates.put({"type": "result", "ok": False, "message": "Ошибка генерации расписания"})
         finally:
-            db.close()
-            generation_lock.release()
+            try:
+                if db is not None:
+                    db.close()
+            finally:
+                generation_lock.release()
 
     def events():
         while True:
@@ -1410,7 +1434,17 @@ def stream_generation(term_number: Optional[int] = None, current: models.User = 
                 break
 
     updates.put({"type": "job", "job_id": job.id})
-    threading.Thread(target=run_generation, daemon=True).start()
+    try:
+        threading.Thread(target=run_generation, name="elunavi-generation", daemon=True).start()
+    except Exception:
+        try:
+            job.status = "failed"; job.message = "Не удалось запустить генерацию"; job.finished_at = utc_now()
+            db.commit()
+        except Exception:
+            logging.exception("Failed to record schedule generation startup failure")
+        finally:
+            generation_lock.release()
+        raise
     return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
@@ -2115,13 +2149,16 @@ def teacher_is_on_vacation(teacher, week_number: int) -> bool:
 
 
 def entry_calendar_date(data: schemas.ScheduleEntryBase, db: Session) -> Optional[date]:
-    if data.schedule_date:
-        return data.schedule_date
     year = db.query(models.AcademicYear).filter_by(id=data.academic_year_id).first() if data.academic_year_id else None
     if not year:
+        if data.schedule_date:
+            raise HTTPException(status_code=400, detail="Для проверки даты занятия укажите учебный год")
         return None
     monday = year.start_date - timedelta(days=year.start_date.isoweekday() - 1)
-    return monday + timedelta(days=(data.week_number - 1) * 7 + data.day_of_week - 1)
+    expected = monday + timedelta(days=(data.week_number - 1) * 7 + data.day_of_week - 1)
+    if data.schedule_date and data.schedule_date != expected:
+        raise HTTPException(status_code=400, detail="Дата занятия не соответствует выбранной неделе и дню")
+    return expected
 
 
 def is_teacher_on_date_vacation(teacher_id: int, academic_year_id: Optional[int], target_date: Optional[date], db: Session) -> bool:
