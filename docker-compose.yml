@@ -1,30 +1,25 @@
 services:
   api:
-    build: .
-    container_name: schedule_system
+    build:
+      context: .
+      network: host
     ports:
-      - "127.0.0.1:8000:8000"
+      - "${ELUNAVI_BIND_ADDRESS:-0.0.0.0}:${ELUNAVI_PORT:-80}:8000"
     volumes:
-      - ./backend:/app/backend
-      - ./frontend:/app/frontend
-      - ./schedule.db:/app/schedule.db
-    command: uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
-    restart: unless-stopped
+      - type: bind
+        source: ${ELUNAVI_DATA_DIR:-./data}
+        target: /app/data
+        bind:
+          create_host_path: false
     environment:
+      SCHEDULE_DATABASE_URL: sqlite:////app/data/schedule.db
+      APP_ENV: production
       ADMIN_LOGIN: ${ADMIN_LOGIN:-admin}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-me-now}
-      SESSION_SECRET: ${SESSION_SECRET:-change-this-session-secret}
-      BOT_BROADCAST_URL: ${BOT_BROADCAST_URL:-http://mgkap_schedule_bot:8081}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
       BOT_SHARED_SECRET: ${BOT_SHARED_SECRET:-}
-      APP_ENV: ${APP_ENV:-development}
+      BOT_BROADCAST_URL: ${BOT_BROADCAST_URL:-}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-0}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    networks:
-      - default
-      - schedule-bot
-
-networks:
-  schedule-bot:
-    external: true
-    name: mgkap-schedule
+    restart: unless-stopped
+    entrypoint: ["python", "-m", "backend.app.container_start"]
+    command: ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
