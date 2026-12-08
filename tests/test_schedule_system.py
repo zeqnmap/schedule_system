@@ -247,6 +247,38 @@ class ScheduleSystemTests(unittest.TestCase):
                 self.assertIsNotNone(self.db.get(models.ScheduleEntry, entry_id))
                 self.assertEqual(self.db.query(models.GenerationJob).order_by(models.GenerationJob.id.desc()).first().status, "failed")
 
+    def test_generation_lock_released_when_job_creation_fails(self):
+        for endpoint in ("/generate_schedule/", "/generate_schedule/stream"):
+            with self.subTest(endpoint=endpoint):
+                with patch.object(main, "create_generation_job", side_effect=RuntimeError("database failure")):
+                    with self.assertRaisesRegex(RuntimeError, "database failure"):
+                        self.client.post(endpoint)
+                self.assertTrue(main.generation_lock.acquire(blocking=False))
+                main.generation_lock.release()
+
+    def test_stream_generation_lock_released_when_thread_cannot_start(self):
+        with patch.object(main.threading.Thread, "start", side_effect=RuntimeError("thread failure")):
+            with self.assertRaisesRegex(RuntimeError, "thread failure"):
+                self.client.post("/generate_schedule/stream")
+        self.assertTrue(main.generation_lock.acquire(blocking=False))
+        main.generation_lock.release()
+
+    def test_stream_generation_reports_failure_if_worker_session_fails(self):
+        import threading
+        original_factory = database.SessionLocal
+
+        def fail_only_in_worker():
+            if threading.current_thread().name == 'elunavi-generation':
+                raise RuntimeError('session failure')
+            return original_factory()
+
+        with patch.object(database, "SessionLocal", side_effect=fail_only_in_worker):
+            response = self.client.post('/generate_schedule/stream')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('"ok": false', response.text)
+        self.assertTrue(main.generation_lock.acquire(blocking=False))
+        main.generation_lock.release()
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.engine = create_engine(
@@ -660,6 +692,27 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(updated.json()["time_slot"], 2)
         self.assertEqual(self.client.delete(f"/schedule/{created.json()['id']}").status_code, 200)
         self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
+
+    def test_schedule_rejects_date_conflicting_with_week_or_day(self):
+        item = self.fixture()
+        payload = {
+            "week_number": 1, "day_of_week": 2, "time_slot": 1, "room_name": "101",
+            "teacher_id": item.teacher.id, "group_id": item.group.id, "subject_name": "Математика",
+            "term_id": item.term.id, "academic_year_id": item.year.id,
+            "schedule_date": "2026-09-01",
+        }
+        created = self.client.post('/schedule/', json=payload)
+        self.assertEqual(created.status_code, 200, created.text)
+        entry_id = created.json()['id']
+        for bad_date in ('2026-09-02', '2026-09-08'):
+            with self.subTest(date=bad_date):
+                bad = dict(payload, schedule_date=bad_date, time_slot=2)
+                self.assertEqual(self.client.post('/schedule/', json=bad).status_code, 400)
+                self.assertEqual(self.client.put(f'/schedule/{entry_id}', json=bad).status_code, 400)
+        self.db.expire_all()
+        saved = self.db.get(models.ScheduleEntry, entry_id)
+        self.assertEqual(saved.schedule_date, date(2026, 9, 1))
+        self.assertEqual(saved.time_slot, 1)
 
     def test_schedule_rejects_group_teacher_and_room_conflicts(self):
         item = self.fixture()

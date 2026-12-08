@@ -1,0 +1,14 @@
+# Optional Telegram integration. The default installation does not connect to the bot.
+services:
+  api:
+    environment:
+      BOT_BROADCAST_URL: ${BOT_BROADCAST_URL:-http://mgkap_schedule_bot:8081}
+      BOT_SHARED_SECRET: ${BOT_SHARED_SECRET:?Set BOT_SHARED_SECRET in .env to match the bot}
+    networks:
+      - default
+      - schedule-bot
+
+networks:
+  schedule-bot:
+    external: true
+    name: ${BOT_NETWORK_NAME:-mgkap-schedule}
