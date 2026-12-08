@@ -114,59 +114,27 @@ location ~ ^/auth/(login|mfa/(setup|confirm|disable))$ {
 
 Скрипты Vue и стили Tailwind размещены локально. Шаблоны Vue предварительно компилируются, чтобы политика Content Security Policy могла запрещать выполнение встроенных скриптов и `eval`. После изменения HTML-шаблонов, компонента `searchable-select.js` или классов Tailwind разработчику необходимо выполнить `npm ci`, затем `npm run build:frontend` и включить обновлённые файлы `frontend/vendor/` в коммит. Для обычного запуска готовой версии Node.js не нужен. Интерактивная документация `/docs` и `/redoc` использует отдельную, менее строгую политику для своих скриптов CDN.
 
-## Быстрый запуск
+## Быстрый запуск с существующей базой
 
-Для установки и обновления на сервере Ubuntu предусмотрена отдельная конфигурация
-`compose.server.yml`. Код находится внутри Docker-образа, база — в папке `data`,
-настройки — в `.env`. Описание: [развёртывание на сервере](docs/server-deploy.md).
-Существующий `docker-compose.yml` сохранён для прежнего способа запуска.
-
-### Требования
-
-- Docker Engine и Docker Compose;
-- файл `.env` с учётными данными и секретами;
-- при использовании рассылки — запущенный Telegram-бот в Docker-сети `mgkap-schedule`.
-
-### Конфигурация
-
-Создайте файл `.env` в корне проекта:
-
-```env
-ADMIN_LOGIN=admin
-ADMIN_PASSWORD=change-this-password
-SESSION_SECRET=replace-with-a-long-random-secret
-BOT_SHARED_SECRET=replace-with-shared-bot-secret
-BOT_BROADCAST_URL=http://mgkap_schedule_bot:8081
-```
-
-### Запуск
+Для Mac и Ubuntu используется один `docker-compose.yml`. Скопируйте подготовленную
+базу в `data/schedule.db` и выполните:
 
 ```bash
-docker network create mgkap-schedule
-docker compose up -d --build
+docker compose up --build
 ```
 
-Перед первым запуском или после обновления образа применяйте миграции базы:
-
-```bash
-docker compose run --rm api python -m backend.app.migrate
-docker compose up -d
-```
-
-Команда создаёт SQLite backup рядом с `schedule.db`, если файл уже существует,
-и затем применяет ожидающие версии схемы. API проверяет версию при запуске и
-останавливается с подсказкой, если миграцию забыли применить.
-
-После запуска приложение доступно на `http://127.0.0.1:8000`.
-
-Для публикации на VDS/VPS используйте Nginx как обратный прокси: внешний HTTP-трафик приходит на порт `80`, а Nginx передаёт запросы приложению на `127.0.0.1:8000`.
+Сайт по умолчанию слушает порт 80 на сетевых интерфейсах компьютера. Порт должен
+быть свободен; работающий старый сайт эта команда не переключает и не останавливает.
+Для изолированной проверки можно задать другой порт и адрес. Приложение не
+переносит базу и не применяет миграции автоматически. Полная инструкция и важные
+условия: [развёртывание на сервере](docs/server-deploy.md).
 
 ## Структура проекта
 
 ```text
 backend/app/       FastAPI, модели, API и алгоритм расписания
 frontend/          интерфейс elunavi
-schedule.db        рабочая SQLite-база
+data/schedule.db   рабочая SQLite-база вне контейнера
 docker-compose.yml запуск приложения в Docker
 ```
 
