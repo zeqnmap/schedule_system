@@ -61,19 +61,42 @@ Telegram по умолчанию не подключается; при необ�
 
 ## Telegram (необязательно)
 
-Обычный запуск не подключает сеть бота, и отправка в Telegram без настройки
-не работает. Если публикация нужна, сохраните совпадающий с ботом
-`BOT_SHARED_SECRET` в `.env` и убедитесь, что существует сеть `mgkap-schedule`.
-Включайте интеграцию при запуске дополнительным файлом:
+На Mac и Ubuntu используются одинаковые файлы Compose. Бот хранит подписчиков
+и очередь в собственной SQLite-базе, а расписание получает от elunavi в виде PDF.
+
+1. Один раз создайте общую сеть на машине, где будут работать оба контейнера:
+
+   ```bash
+   docker network inspect mgkap-schedule >/dev/null 2>&1 || docker network create mgkap-schedule
+   ```
+
+2. В репозитории бота подготовьте `data/bot.db` из согласованной копии рабочей
+   базы бота и перенесите его каталог `schedules`. Если подписчиков ещё нет,
+   пустую базу бота можно создать командой
+   `docker compose run --rm --build bot python -m storage.migrate`.
+   Укажите `BOT_TOKEN` и `BOT_SHARED_SECRET` в локальном `.env` бота. Бот
+   должен получать обновления Telegram только на одной машине. При переносе
+   остановите экземпляр на Mac перед запуском экземпляра на Ubuntu.
+
+   В папке бота выполните:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+3. В папке elunavi сохраните тот же `BOT_SHARED_SECRET` в его `.env` вместе с
+   настройками базы и порта сайта. Для включения Telegram на Mac и Ubuntu
+   используйте одну и ту же команду:
+
+   ```bash
+   docker compose -f docker-compose.yml -f compose.telegram.yml up -d --build
+   ```
+
+   Без `compose.telegram.yml` сайт запускается самостоятельно.
+
+В папках обоих проектов `docker compose ps` показывает их состояние. Проверка
+связи с ботом и совпадения общего секрета без постановки рассылки в очередь:
 
 ```bash
-docker compose -f docker-compose.yml -f compose.telegram.yml up --build
+docker compose -f docker-compose.yml -f compose.telegram.yml exec api python -c "import os; from urllib.request import Request, urlopen; base = os.environ['BOT_BROADCAST_URL'].rstrip('/'); req = Request(base + '/internal/broadcast/1', headers={'X-Bot-Secret': os.environ['BOT_SHARED_SECRET']}); print(urlopen(req, timeout=5).status)"
 ```
-
-Проверить только сетевое соединение, без публикации или отправки сообщений:
-
-```bash
-docker compose -f docker-compose.yml -f compose.telegram.yml exec api python -c "import socket; s=socket.create_connection(('mgkap_schedule_bot', 8081), timeout=5); s.close(); print('Соединение с ботом установлено')"
-```
-
-Проверка TCP не подтверждает правильность секрета или успешность публикации.
