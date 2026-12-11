@@ -24,6 +24,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, text
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import models, schemas, database, solver
 from .services.pdf_service import PdfService
@@ -92,8 +93,13 @@ def validate_security_configuration() -> None:
         "BOT_SHARED_SECRET": {""},
     }
     invalid = [name for name, rejected in insecure.items() if os.getenv(name, "") in rejected]
-    if invalid or len(os.getenv("SESSION_SECRET", "")) < 32:
-        raise RuntimeError("Production requires non-default ADMIN_PASSWORD, SESSION_SECRET and BOT_SHARED_SECRET")
+    if len(os.getenv("SESSION_SECRET", "")) < 32 and "SESSION_SECRET" not in invalid:
+        invalid.append("SESSION_SECRET")
+    if invalid:
+        raise RuntimeError(
+            "Некорректные настройки production: " + ", ".join(invalid)
+            + ". Проверьте непустые нестандартные значения; SESSION_SECRET должен содержать не менее 32 символов."
+        )
 
 
 validate_security_configuration()
@@ -112,6 +118,15 @@ app.include_router(auth_router)
 app.include_router(rules_router)
 
 
+@app.get("/health", include_in_schema=False)
+def health(db: Session = Depends(database.get_db)):
+    try:
+        db.execute(text("SELECT 1 FROM users LIMIT 1"))
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="База данных недоступна") from exc
+    return {"status": "ok"}
+
+
 @app.get("/auth/csrf", include_in_schema=False)
 def csrf(request: Request, response: Response):
     nonce = request.cookies.get("schedule_csrf", "")
@@ -125,7 +140,7 @@ def csrf(request: Request, response: Response):
 
 @app.middleware("http")
 async def protect_site(request: Request, call_next):
-    public_paths = {"/login.html", "/html/login.html", "/auth/login", "/auth/csrf", "/docs", "/openapi.json", "/redoc", "/favicon.ico"}
+    public_paths = {"/login.html", "/html/login.html", "/auth/login", "/auth/csrf", "/health", "/docs", "/openapi.json", "/redoc", "/favicon.ico"}
     public_asset = request.url.path.endswith((".js", ".css"))
     audit_user_id = None
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
