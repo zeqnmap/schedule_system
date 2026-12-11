@@ -1551,7 +1551,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, normalizeStyle: _normalizeStyle, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, Transition: _Transition, withCtx: _withCtx, createVNode: _createVNode, renderList: _renderList, Fragment: _Fragment, createTextVNode: _createTextVNode, normalizeClass: _normalizeClass, vModelText: _vModelText, withDirectives: _withDirectives, vModelCheckbox: _vModelCheckbox, withModifiers: _withModifiers, resolveComponent: _resolveComponent, vModelSelect: _vModelSelect } = _Vue
+    const { createElementVNode: _createElementVNode, normalizeStyle: _normalizeStyle, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, Transition: _Transition, withCtx: _withCtx, createVNode: _createVNode, renderList: _renderList, Fragment: _Fragment, createTextVNode: _createTextVNode, normalizeClass: _normalizeClass, vModelText: _vModelText, withDirectives: _withDirectives, vModelCheckbox: _vModelCheckbox, withModifiers: _withModifiers, withKeys: _withKeys, resolveComponent: _resolveComponent, vModelSelect: _vModelSelect } = _Vue
 
     const _component_searchable_select = _resolveComponent("searchable-select")
 
@@ -1594,16 +1594,6 @@ return function render(_ctx, _cache) {
           _createElementVNode("p", { class: "page-subtitle" }, "Расписание, замены и управление занятиями")
         ]),
         _createElementVNode("div", { class: "flex flex-col items-stretch gap-2 mt-6 lg:mt-0" }, [
-          _createElementVNode("div", { class: "flex justify-end gap-1.5" }, [
-            _createElementVNode("button", {
-              onClick: $event => (openScheduleActions(null, 'student')),
-              class: "bg-slate-100 border border-slate-200 text-slate-700 hover:border-emerald-400 hover:text-emerald-700 font-extrabold text-[11px] px-3 py-2 rounded-xl transition-all"
-            }, "Учащиеся", 8 /* PROPS */, ["onClick"]),
-            _createElementVNode("button", {
-              onClick: $event => (openScheduleActions(null, 'teacher')),
-              class: "bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-[11px] px-3 py-2 rounded-xl transition-all"
-            }, "Преподаватели", 8 /* PROPS */, ["onClick"])
-          ]),
           _createElementVNode("button", {
             onClick: openGenerationDialog,
             class: "bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-base px-8 py-4 rounded-2xl flex items-center gap-3 shadow-[0_8px_24px_-6px_rgba(79,70,229,0.5)] transition-all"
@@ -1818,87 +1808,125 @@ return function render(_ctx, _cache) {
           scheduleAction
             ? (_openBlock(), _createElementBlock("div", {
                 key: 0,
-                class: "fixed inset-0 modal-glass flex items-center justify-center z-[100] p-6",
-                onClick: _withModifiers($event => (scheduleAction = null), ["self"])
+                class: "fixed inset-0 modal-glass flex items-center justify-center z-[100] p-4",
+                onClick: _withModifiers($event => (scheduleAction = null), ["self"]),
+                onKeydown: _withKeys(_withModifiers($event => (scheduleAction = null), ["stop"]), ["esc"])
               }, [
-                _createElementVNode("div", { class: "bg-white rounded-[28px] shadow-2xl w-full max-w-md overflow-hidden border border-slate-200" }, [
-                  _createElementVNode("div", { class: "p-7 border-b border-slate-100 flex justify-between items-start" }, [
-                    _createElementVNode("div", null, [
-                      _createElementVNode("p", { class: "text-[11px] font-black uppercase tracking-widest text-emerald-600" }, "Расписание · " + _toDisplayString(scheduleAction.start_date && scheduleAction.end_date && scheduleAction.start_date !== scheduleAction.end_date ? `${scheduleAction.start_date.split('-').reverse().join('.')} — ${scheduleAction.end_date.split('-').reverse().join('.')}` : (scheduleAction.day ? formatDayDate(scheduleAction.day) : 'выбор периода')), 1 /* TEXT */),
-                      _createElementVNode("h3", { class: "mt-1 text-2xl font-black text-slate-900" }, _toDisplayString(scheduleAction.audience === 'student' ? 'Для студентов' : 'Для преподавателей'), 1 /* TEXT */),
-                      _createElementVNode("p", { class: "mt-2 text-sm font-semibold leading-relaxed text-slate-500" }, _toDisplayString(scheduleAction.day ? 'Выберите, что сделать с PDF этого дня.' : 'Выберите даты периода и действие с PDF.'), 1 /* TEXT */)
-                    ]),
+                _createElementVNode("div", {
+                  role: "dialog",
+                  "aria-modal": "true",
+                  "aria-labelledby": "schedule-pdf-title",
+                  class: "bg-white rounded-[28px] shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto border border-slate-200"
+                }, [
+                  _createElementVNode("div", { class: "px-6 py-5 border-b border-slate-200 flex items-center justify-between gap-4" }, [
+                    _createElementVNode("h3", {
+                      id: "schedule-pdf-title",
+                      class: "text-xl font-black text-slate-900"
+                    }, "Расписание в PDF"),
                     _createElementVNode("button", {
+                      id: "schedule-pdf-close",
+                      type: "button",
                       onClick: $event => (scheduleAction = null),
-                      class: "text-slate-400 hover:text-slate-900 text-xl font-bold transition-colors",
+                      class: "text-slate-400 hover:text-slate-900 text-xl font-bold",
                       "aria-label": "Закрыть"
                     }, "✕", 8 /* PROPS */, ["onClick"])
                   ]),
-                  _createElementVNode("div", { class: "schedule-action-panel p-7 grid gap-3" }, [
-                    (scheduleAction.dayPicker)
-                      ? (_openBlock(), _createElementBlock("div", {
-                          key: 0,
-                          class: "schedule-action-calendar rounded-2xl border border-emerald-200 bg-white p-4"
-                        }, [
-                          _createElementVNode("div", { class: "flex items-center justify-between gap-3" }, [
-                            _createElementVNode("button", {
-                              onClick: previousScheduleActionMonth,
-                              type: "button",
-                              class: "calendar-nav"
-                            }, "‹", 8 /* PROPS */, ["onClick"]),
-                            _createElementVNode("strong", { class: "capitalize text-sm text-slate-700" }, _toDisplayString(scheduleActionMonthTitle), 1 /* TEXT */),
-                            _createElementVNode("button", {
-                              onClick: nextScheduleActionMonth,
-                              type: "button",
-                              class: "calendar-nav"
-                            }, "›", 8 /* PROPS */, ["onClick"])
-                          ]),
-                          _createElementVNode("div", { class: "mt-4 grid grid-cols-7 gap-1 text-center text-[10px] font-black text-slate-400" }, [
-                            _createElementVNode("span", null, "Пн"),
-                            _createElementVNode("span", null, "Вт"),
-                            _createElementVNode("span", null, "Ср"),
-                            _createElementVNode("span", null, "Чт"),
-                            _createElementVNode("span", null, "Пт"),
-                            _createElementVNode("span", null, "Сб"),
-                            _createElementVNode("span", null, "Вс")
-                          ]),
-                          _createElementVNode("div", { class: "mt-1 grid grid-cols-7 gap-1" }, [
-                            (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(scheduleActionCalendarDays, (day, index) => {
-                              return (_openBlock(), _createElementBlock("button", {
-                                key: day?.value || index,
-                                onClick: $event => (selectScheduleActionDate(day)),
-                                type: "button",
-                                disabled: !day || day.outside || day.sunday,
-                                class: _normalizeClass(['schedule-action-calendar-day', { 'is-selected': day?.selected, 'is-between': day?.between, 'is-disabled': !day || day?.outside || day?.sunday }])
-                              }, _toDisplayString(day?.number), 11 /* TEXT, CLASS, PROPS */, ["onClick", "disabled"]))
-                            }), 128 /* KEYED_FRAGMENT */))
-                          ]),
-                          _createElementVNode("p", { class: "mt-3 text-xs font-bold text-slate-500" }, _toDisplayString(scheduleAction.start_date && scheduleAction.end_date ? `Выбрано: ${scheduleAction.start_date} — ${scheduleAction.end_date}` : 'Нажмите дату начала, затем дату окончания'), 1 /* TEXT */)
-                        ]))
-                      : _createCommentVNode("v-if", true),
-                    _createElementVNode("button", {
-                      onClick: downloadScheduleAction,
-                      class: "schedule-action-button schedule-action-download rounded-2xl border p-5 text-left transition-all"
-                    }, [
-                      _createElementVNode("strong", { class: "block text-base text-slate-900" }, "Скачать PDF"),
-                      _createElementVNode("span", { class: "mt-1 block text-sm font-medium text-slate-500" }, "Открыть файл в браузере.")
-                    ], 8 /* PROPS */, ["onClick"]),
-                    _createElementVNode("button", {
-                      onClick: broadcastScheduleAction,
-                      class: "schedule-action-button schedule-action-telegram rounded-2xl p-5 text-left text-white transition-all shadow-[0_8px_20px_-10px_rgba(34,158,217,0.8)]"
-                    }, [
-                      _createElementVNode("strong", { class: "block text-base" }, "Отправить в Telegram"),
-                      _createElementVNode("span", { class: "mt-1 block text-sm font-medium text-white/80" }, "Разослать подписчикам выбранной роли.")
-                    ], 8 /* PROPS */, ["onClick"])
+                  _createElementVNode("div", { class: "p-6 grid gap-5" }, [
+                    _createElementVNode("fieldset", { class: "min-w-0" }, [
+                      _createElementVNode("legend", { class: "mb-2 text-sm font-bold text-slate-700" }, "Для кого"),
+                      _createElementVNode("div", { class: "flex flex-wrap gap-2" }, [
+                        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(scheduleAudiences, (option) => {
+                          return (_openBlock(), _createElementBlock("button", {
+                            key: option.value,
+                            type: "button",
+                            class: "schedule-export-choice",
+                            "aria-pressed": scheduleAction.audience === option.value,
+                            onClick: $event => (scheduleAction.audience = option.value)
+                          }, _toDisplayString(option.label), 9 /* TEXT, PROPS */, ["aria-pressed", "onClick"]))
+                        }), 128 /* KEYED_FRAGMENT */))
+                      ])
+                    ]),
+                    _createElementVNode("fieldset", { class: "min-w-0" }, [
+                      _createElementVNode("legend", { class: "mb-2 text-sm font-bold text-slate-700" }, "Период"),
+                      _createElementVNode("div", { class: "flex flex-wrap gap-2" }, [
+                        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(schedulePeriods, (option) => {
+                          return (_openBlock(), _createElementBlock("button", {
+                            key: option.value,
+                            type: "button",
+                            class: "schedule-export-choice",
+                            "aria-pressed": scheduleAction.period === option.value,
+                            onClick: $event => (scheduleAction.period = option.value)
+                          }, _toDisplayString(option.label), 9 /* TEXT, PROPS */, ["aria-pressed", "onClick"]))
+                        }), 128 /* KEYED_FRAGMENT */))
+                      ]),
+                      (scheduleAction.period === 'day')
+                        ? (_openBlock(), _createElementBlock("p", {
+                            key: 0,
+                            class: "mt-2 text-sm text-slate-500"
+                          }, _toDisplayString(getDayName(scheduleAction.day)) + ", " + _toDisplayString(formatDayDate(scheduleAction.day)), 1 /* TEXT */))
+                        : _createCommentVNode("v-if", true),
+                      (scheduleAction.period === 'week')
+                        ? (_openBlock(), _createElementBlock("p", {
+                            key: 1,
+                            class: "mt-2 text-sm text-slate-500"
+                          }, _toDisplayString(formatDayDate(1)) + " — " + _toDisplayString(formatDayDate(7)), 1 /* TEXT */))
+                        : _createCommentVNode("v-if", true),
+                      (scheduleAction.period === 'range')
+                        ? (_openBlock(), _createElementBlock("div", {
+                            key: 2,
+                            class: "mt-3 grid grid-cols-2 gap-3"
+                          }, [
+                            _createElementVNode("label", { class: "min-w-0 text-sm font-semibold text-slate-700" }, [
+                              _createTextVNode("С "),
+                              _withDirectives(_createElementVNode("input", {
+                                "onUpdate:modelValue": $event => ((scheduleAction.startDate) = $event),
+                                type: "date",
+                                min: currentAcademicYear?.start_date,
+                                max: currentAcademicYear?.end_date,
+                                class: "input-modern mt-1 w-full px-3 py-2"
+                              }, null, 8 /* PROPS */, ["onUpdate:modelValue", "min", "max"]), [
+                                [_vModelText, scheduleAction.startDate]
+                              ])
+                            ]),
+                            _createElementVNode("label", { class: "min-w-0 text-sm font-semibold text-slate-700" }, [
+                              _createTextVNode("По "),
+                              _withDirectives(_createElementVNode("input", {
+                                "onUpdate:modelValue": $event => ((scheduleAction.endDate) = $event),
+                                type: "date",
+                                min: scheduleAction.startDate || currentAcademicYear?.start_date,
+                                max: currentAcademicYear?.end_date,
+                                class: "input-modern mt-1 w-full px-3 py-2"
+                              }, null, 8 /* PROPS */, ["onUpdate:modelValue", "min", "max"]), [
+                                [_vModelText, scheduleAction.endDate]
+                              ])
+                            ])
+                          ]))
+                        : _createCommentVNode("v-if", true),
+                      scheduleRangeError
+                        ? (_openBlock(), _createElementBlock("p", {
+                            key: 3,
+                            role: "alert",
+                            class: "mt-2 text-sm font-semibold text-rose-600"
+                          }, _toDisplayString(scheduleRangeError), 1 /* TEXT */))
+                        : _createCommentVNode("v-if", true)
+                    ])
                   ]),
-                  _createElementVNode("div", { class: "p-5 border-t border-slate-100 flex justify-end" }, [
+                  _createElementVNode("div", { class: "px-6 py-4 border-t border-slate-200 flex flex-wrap items-center justify-end gap-3" }, [
                     _createElementVNode("button", {
-                      onClick: $event => (scheduleAction = null),
-                      class: "px-5 py-2.5 text-slate-600 hover:bg-slate-100 font-bold rounded-xl transition-all"
-                    }, "Отмена", 8 /* PROPS */, ["onClick"])
+                      type: "button",
+                      onClick: broadcastScheduleAction,
+                      disabled: !scheduleExportParams,
+                      class: "schedule-action-telegram rounded-xl px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+                    }, "Отправить в Telegram", 8 /* PROPS */, ["onClick", "disabled"]),
+                    _createElementVNode("button", {
+                      type: "button",
+                      onClick: downloadScheduleAction,
+                      disabled: !scheduleExportParams,
+                      class: "btn-emerald rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50"
+                    }, "Скачать PDF", 8 /* PROPS */, ["onClick", "disabled"])
                   ])
                 ])
-              ], 8 /* PROPS */, ["onClick"]))
+              ], 40 /* PROPS, NEED_HYDRATION */, ["onClick", "onKeydown"]))
             : _createCommentVNode("v-if", true)
         ]),
         _: 1 /* STABLE */
@@ -2008,18 +2036,13 @@ return function render(_ctx, _cache) {
                     : _createCommentVNode("v-if", true)
                 ], 2 /* CLASS */)
               ]),
-              _createElementVNode("div", { class: "flex max-w-full items-center gap-1 self-stretch" }, [
-                _createElementVNode("button", {
-                  onClick: $event => (openScheduleActions(day, 'student')),
-                  title: "PDF и Telegram для учащихся",
-                  class: "min-w-0 flex-1 bg-slate-100 border border-slate-200 text-slate-700 hover:border-emerald-400 hover:text-emerald-700 px-2 py-1.5 rounded-xl text-[10px] font-black transition-all whitespace-nowrap"
-                }, "Учащиеся", 8 /* PROPS */, ["onClick"]),
-                _createElementVNode("button", {
-                  onClick: $event => (openScheduleActions(day, 'teacher')),
-                  title: "PDF и Telegram для преподавателей",
-                  class: "min-w-0 flex-1 bg-slate-800 text-white hover:bg-slate-700 px-2 py-1.5 rounded-xl text-[10px] font-black transition-all whitespace-nowrap"
-                }, "Преподаватели", 8 /* PROPS */, ["onClick"])
-              ])
+              _createElementVNode("button", {
+                type: "button",
+                onClick: $event => (openScheduleActions(day, $event)),
+                disabled: !selectedAcademicYearId,
+                "aria-label": 'Скачать PDF за ' + formatDayDate(day),
+                class: "schedule-export-choice text-xs disabled:opacity-50"
+              }, "Скачать PDF", 8 /* PROPS */, ["onClick", "disabled", "aria-label"])
             ]),
             _createCommentVNode(" ГЛАВНЫЙ СЛОТ: Жесткая высота 130px. Все карточки внутри позиционируются абсолютно "),
             (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(12, (slot) => {
