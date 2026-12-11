@@ -39,6 +39,33 @@ class CsrfTestClient(TestClient):
 
 
 class ScheduleSystemTests(unittest.TestCase):
+    def test_production_configuration_error_identifies_invalid_setting_without_secret(self):
+        with patch.dict(os.environ, {'APP_ENV': 'production', 'ADMIN_PASSWORD': 'valid-test',
+                                     'SESSION_SECRET': 'short-secret', 'BOT_SHARED_SECRET': 'test-secret'}):
+            with self.assertRaises(RuntimeError) as error:
+                main.validate_security_configuration()
+        self.assertIn('SESSION_SECRET', str(error.exception))
+        self.assertNotIn('short-secret', str(error.exception))
+
+    def test_health_checks_database_without_authentication(self):
+        self.client.cookies.clear()
+        healthy = self.client.get('/health')
+        self.assertEqual(healthy.status_code, 200)
+        self.assertEqual(healthy.json(), {'status': 'ok'})
+
+        class BrokenDatabase:
+            def execute(self, *_args):
+                from sqlalchemy.exc import OperationalError
+                raise OperationalError('query', {}, Exception('unavailable'))
+
+        previous_override = main.app.dependency_overrides[database.get_db]
+        main.app.dependency_overrides[database.get_db] = lambda: BrokenDatabase()
+        try:
+            failed = self.client.get('/health')
+            self.assertEqual(failed.status_code, 503)
+        finally:
+            main.app.dependency_overrides[database.get_db] = previous_override
+
     def test_login_throttle_persists_and_ignores_spoofed_forwarded_for(self):
         from backend.app.security import LOGIN_PAIR_LIMIT
         data = {"login": "unknown-user", "password": "wrong"}
@@ -255,6 +282,13 @@ class ScheduleSystemTests(unittest.TestCase):
                         self.client.post(endpoint)
                 self.assertTrue(main.generation_lock.acquire(blocking=False))
                 main.generation_lock.release()
+                with patch.object(solver, "trigger_global_generation", return_value=(True, "ok")):
+                    retry = self.client.post(endpoint)
+                self.assertEqual(retry.status_code, 200)
+                if endpoint.endswith('/stream'):
+                    self.assertIn('"ok": true', retry.text)
+                else:
+                    self.assertEqual(retry.json()['status'], 'success')
 
     def test_stream_generation_lock_released_when_thread_cannot_start(self):
         with patch.object(main.threading.Thread, "start", side_effect=RuntimeError("thread failure")):

@@ -11,6 +11,7 @@
 *.bak
 backups/
 data/
+проблемы_второго_семестра.html
 semester1.txt
 __pycache__/
 node_modules/
