@@ -1551,7 +1551,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, normalizeStyle: _normalizeStyle, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, Transition: _Transition, withCtx: _withCtx, createVNode: _createVNode, renderList: _renderList, Fragment: _Fragment, createTextVNode: _createTextVNode, normalizeClass: _normalizeClass, vModelText: _vModelText, withDirectives: _withDirectives, vModelCheckbox: _vModelCheckbox, withModifiers: _withModifiers, withKeys: _withKeys, resolveComponent: _resolveComponent, vModelSelect: _vModelSelect } = _Vue
+    const { createElementVNode: _createElementVNode, normalizeStyle: _normalizeStyle, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, Transition: _Transition, withCtx: _withCtx, createVNode: _createVNode, renderList: _renderList, Fragment: _Fragment, createTextVNode: _createTextVNode, normalizeClass: _normalizeClass, vModelText: _vModelText, withDirectives: _withDirectives, vModelCheckbox: _vModelCheckbox, withModifiers: _withModifiers, withKeys: _withKeys, Teleport: _Teleport, createBlock: _createBlock, resolveComponent: _resolveComponent, vModelSelect: _vModelSelect } = _Vue
 
     const _component_searchable_select = _resolveComponent("searchable-select")
 
@@ -1595,6 +1595,8 @@ return function render(_ctx, _cache) {
         ]),
         _createElementVNode("div", { class: "flex flex-col items-stretch gap-2 mt-6 lg:mt-0" }, [
           _createElementVNode("button", {
+            id: "open-generation-dialog",
+            type: "button",
             onClick: openGenerationDialog,
             class: "bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-base px-8 py-4 rounded-2xl flex items-center gap-3 shadow-[0_8px_24px_-6px_rgba(79,70,229,0.5)] transition-all"
           }, [
@@ -1670,139 +1672,161 @@ return function render(_ctx, _cache) {
         ]),
         _: 1 /* STABLE */
       }),
-      _createVNode(_Transition, { name: "fade" }, {
-        default: _withCtx(() => [
-          generationScope
-            ? (_openBlock(), _createElementBlock("div", {
-                key: 0,
-                class: "fixed inset-0 modal-glass flex items-center justify-center z-[100] p-6"
-              }, [
-                _createElementVNode("div", { class: "bg-white rounded-[24px] shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-hidden border border-slate-200 flex flex-col" }, [
-                  _createElementVNode("div", { class: "p-8 border-b border-slate-100 flex justify-between items-start" }, [
-                    _createElementVNode("div", null, [
-                      _createElementVNode("h3", { class: "text-2xl font-black text-slate-900" }, "Что сгенерировать?"),
-                      _createElementVNode("p", { class: "mt-2 text-sm font-semibold leading-relaxed text-slate-500" }, "Будут заменены только занятия, ранее созданные алгоритмом, в выбранных открытых семестрах. Ручные и архивные занятия сохранятся.")
+      (_openBlock(), _createBlock(_Teleport, { to: "body" }, [
+        _createVNode(_Transition, { name: "fade" }, {
+          default: _withCtx(() => [
+            (generationScope && !isGenerating)
+              ? (_openBlock(), _createElementBlock("div", {
+                  key: 0,
+                  class: "generation-overlay modal-glass",
+                  onClick: _withModifiers($event => (generationScope = null), ["self"])
+                }, [
+                  _createElementVNode("section", {
+                    class: "generation-dialog bg-white rounded-[24px] shadow-2xl w-full max-w-3xl border border-slate-200",
+                    role: "dialog",
+                    "aria-modal": "true",
+                    "aria-labelledby": "generation-dialog-title",
+                    onKeydown: _withKeys(_withModifiers($event => (generationScope = null), ["stop"]), ["esc"])
+                  }, [
+                    _createElementVNode("div", { class: "generation-dialog__fixed p-4 sm:p-6 border-b border-slate-100 flex justify-between items-start gap-4" }, [
+                      _createElementVNode("div", null, [
+                        _createElementVNode("h3", {
+                          id: "generation-dialog-title",
+                          tabindex: "-1",
+                          class: "text-2xl font-black text-slate-900"
+                        }, "Что сгенерировать?"),
+                        _createElementVNode("p", { class: "mt-2 text-sm font-semibold leading-relaxed text-slate-500" }, "Будут заменены только занятия, ранее созданные алгоритмом, в выбранных открытых семестрах. Ручные и архивные занятия сохранятся.")
+                      ]),
+                      _createElementVNode("button", {
+                        type: "button",
+                        onClick: $event => (generationScope = null),
+                        class: "text-slate-400 hover:text-slate-900 text-xl font-bold",
+                        "aria-label": "Закрыть окно генерации"
+                      }, "✕", 8 /* PROPS */, ["onClick"])
                     ]),
-                    _createElementVNode("button", {
-                      onClick: $event => (generationScope = null),
-                      class: "text-slate-400 hover:text-slate-900 text-xl font-bold"
-                    }, "✕", 8 /* PROPS */, ["onClick"])
-                  ]),
-                  _createElementVNode("div", { class: "p-8 grid gap-3 sm:grid-cols-3 bg-slate-50/50" }, [
-                    (_openBlock(true), _createElementBlock(_Fragment, null, _renderList([1, 2, 'all'], (scope) => {
-                      return (_openBlock(), _createElementBlock("button", {
-                        key: scope,
-                        onClick: $event => (selectGenerationScope(scope)),
-                        class: _normalizeClass([generationScope === scope ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300', "rounded-2xl border p-4 text-left transition"])
-                      }, [
-                        _createElementVNode("strong", { class: "block text-base" }, _toDisplayString(generationLabel(scope)), 1 /* TEXT */),
-                        _createElementVNode("span", { class: "mt-1 block text-xs font-semibold opacity-70" }, _toDisplayString(scope === 'all' ? '1-й и 2-й' : 'Только выбранный'), 1 /* TEXT */)
-                      ], 10 /* CLASS, PROPS */, ["onClick"]))
-                    }), 128 /* KEYED_FRAGMENT */))
-                  ]),
-                  _createElementVNode("div", { class: "mx-8 mb-6 rounded-2xl border border-slate-200 bg-white p-5" }, [
-                    _createElementVNode("div", { class: "flex items-center justify-between gap-3" }, [
-                      _createElementVNode("h4", { class: "font-extrabold text-slate-900" }, "Проверка перед генерацией"),
-                      preflightLoading
-                        ? (_openBlock(), _createElementBlock("span", {
-                            key: 0,
-                            class: "text-xs font-bold text-slate-400"
-                          }, "Проверяем..."))
-                        : _createCommentVNode("v-if", true)
-                    ]),
-                    generationPreflight
-                      ? (_openBlock(), _createElementBlock("div", {
-                          key: 0,
-                          class: "mt-3 grid gap-2"
-                        }, [
-                          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(generationPreflight.checks, (check) => {
-                            return (_openBlock(), _createElementBlock("div", {
-                              key: check.key,
-                              class: _normalizeClass(["flex gap-3 rounded-xl px-3 py-2", check.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'])
+                    _createElementVNode("div", {
+                      class: "generation-dialog__content",
+                      tabindex: "0",
+                      role: "region",
+                      "aria-label": "Настройки генерации"
+                    }, [
+                      _createElementVNode("div", { class: "p-4 sm:p-6 grid gap-3 sm:grid-cols-3 bg-slate-50/50" }, [
+                        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList([1, 2, 'all'], (scope) => {
+                          return (_openBlock(), _createElementBlock("button", {
+                            key: scope,
+                            onClick: $event => (selectGenerationScope(scope)),
+                            class: _normalizeClass([generationScope === scope ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300', "rounded-2xl border p-4 text-left transition"])
+                          }, [
+                            _createElementVNode("strong", { class: "block text-base" }, _toDisplayString(generationLabel(scope)), 1 /* TEXT */),
+                            _createElementVNode("span", { class: "mt-1 block text-xs font-semibold opacity-70" }, _toDisplayString(scope === 'all' ? '1-й и 2-й' : 'Только выбранный'), 1 /* TEXT */)
+                          ], 10 /* CLASS, PROPS */, ["onClick"]))
+                        }), 128 /* KEYED_FRAGMENT */))
+                      ]),
+                      _createElementVNode("div", { class: "mx-4 sm:mx-6 mb-4 rounded-2xl border border-slate-200 bg-white p-5" }, [
+                        _createElementVNode("div", { class: "flex items-center justify-between gap-3" }, [
+                          _createElementVNode("h4", { class: "font-extrabold text-slate-900" }, "Проверка перед генерацией"),
+                          preflightLoading
+                            ? (_openBlock(), _createElementBlock("span", {
+                                key: 0,
+                                class: "text-xs font-bold text-slate-400"
+                              }, "Проверяем..."))
+                            : _createCommentVNode("v-if", true)
+                        ]),
+                        generationPreflight
+                          ? (_openBlock(), _createElementBlock("div", {
+                              key: 0,
+                              class: "mt-3 grid gap-2"
                             }, [
-                              _createElementVNode("strong", null, _toDisplayString(check.ok ? '✓' : '!'), 1 /* TEXT */),
-                              _createElementVNode("p", { class: "text-xs leading-relaxed" }, [
-                                _createElementVNode("b", null, _toDisplayString(check.label) + ".", 1 /* TEXT */),
-                                _createTextVNode(" " + _toDisplayString(check.detail), 1 /* TEXT */)
+                              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(generationPreflight.checks, (check) => {
+                                return (_openBlock(), _createElementBlock("div", {
+                                  key: check.key,
+                                  class: _normalizeClass(["flex gap-3 rounded-xl px-3 py-2", check.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'])
+                                }, [
+                                  _createElementVNode("strong", null, _toDisplayString(check.ok ? '✓' : '!'), 1 /* TEXT */),
+                                  _createElementVNode("p", { class: "text-xs leading-relaxed" }, [
+                                    _createElementVNode("b", null, _toDisplayString(check.label) + ".", 1 /* TEXT */),
+                                    _createTextVNode(" " + _toDisplayString(check.detail), 1 /* TEXT */)
+                                  ])
+                                ], 2 /* CLASS */))
+                              }), 128 /* KEYED_FRAGMENT */))
+                            ]))
+                          : _createCommentVNode("v-if", true)
+                      ]),
+                      _createElementVNode("div", { class: "px-4 sm:px-6 pb-4" }, [
+                        _createElementVNode("div", { class: "flex flex-wrap items-baseline justify-between gap-2 mb-3" }, [
+                          _createElementVNode("h4", { class: "font-extrabold text-slate-900" }, "Нагрузка групп"),
+                          _createElementVNode("span", { class: "text-xs text-slate-500" }, "Не более 9 уроков в день; суббота только у отмеченных групп")
+                        ]),
+                        _createElementVNode("div", { class: "grid gap-2 sm:grid-cols-2" }, [
+                          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(generationSettings, (group) => {
+                            return (_openBlock(), _createElementBlock("div", {
+                              key: group.group_id,
+                              class: "grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_7rem_6rem] items-center gap-2 rounded-lg border border-slate-200 px-3 py-2"
+                            }, [
+                              _createElementVNode("span", {
+                                class: "col-span-2 sm:col-span-1 font-bold text-slate-800 truncate",
+                                title: `Группа ${group.number}`
+                              }, "Гр. " + _toDisplayString(group.number), 9 /* TEXT, PROPS */, ["title"]),
+                              _createElementVNode("label", { class: "flex items-center gap-1 text-xs text-slate-500" }, [
+                                _withDirectives(_createElementVNode("input", {
+                                  "onUpdate:modelValue": $event => ((group.weekly_hours) = $event),
+                                  type: "number",
+                                  min: "1",
+                                  max: "54",
+                                  step: "1",
+                                  class: "w-14 rounded border border-slate-300 px-1 py-1 text-center text-sm font-bold text-slate-900",
+                                  "aria-label": `Уроков в неделю для группы ${group.number}`
+                                }, null, 8 /* PROPS */, ["onUpdate:modelValue", "aria-label"]), [
+                                  [
+                                    _vModelText,
+                                    group.weekly_hours,
+                                    void 0,
+                                    { number: true }
+                                  ]
+                                ]),
+                                _createTextVNode("ч/нед.")
+                              ]),
+                              _createElementVNode("label", { class: "flex items-center justify-end gap-1.5 text-xs font-semibold text-slate-700" }, [
+                                _withDirectives(_createElementVNode("input", {
+                                  "onUpdate:modelValue": $event => ((group.has_saturday) = $event),
+                                  type: "checkbox",
+                                  class: "accent-emerald-600",
+                                  "aria-label": `Суббота для группы ${group.number}`
+                                }, null, 8 /* PROPS */, ["onUpdate:modelValue", "aria-label"]), [
+                                  [_vModelCheckbox, group.has_saturday]
+                                ]),
+                                _createTextVNode("Суббота")
                               ])
-                            ], 2 /* CLASS */))
+                            ]))
                           }), 128 /* KEYED_FRAGMENT */))
-                        ]))
-                      : _createCommentVNode("v-if", true)
-                  ]),
-                  _createElementVNode("div", { class: "px-8 pb-6 min-h-0 overflow-y-auto" }, [
-                    _createElementVNode("div", { class: "flex flex-wrap items-baseline justify-between gap-2 mb-3" }, [
-                      _createElementVNode("h4", { class: "font-extrabold text-slate-900" }, "Нагрузка групп"),
-                      _createElementVNode("span", { class: "text-xs text-slate-500" }, "Не более 9 уроков в день; суббота только у отмеченных групп")
+                        ])
+                      ])
                     ]),
-                    _createElementVNode("div", { class: "grid gap-2 sm:grid-cols-2" }, [
-                      (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(generationSettings, (group) => {
-                        return (_openBlock(), _createElementBlock("div", {
-                          key: group.group_id,
-                          class: "grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_7rem_6rem] items-center gap-2 rounded-lg border border-slate-200 px-3 py-2"
-                        }, [
-                          _createElementVNode("span", {
-                            class: "col-span-2 sm:col-span-1 font-bold text-slate-800 truncate",
-                            title: `Группа ${group.number}`
-                          }, "Гр. " + _toDisplayString(group.number), 9 /* TEXT, PROPS */, ["title"]),
-                          _createElementVNode("label", { class: "flex items-center gap-1 text-xs text-slate-500" }, [
-                            _withDirectives(_createElementVNode("input", {
-                              "onUpdate:modelValue": $event => ((group.weekly_hours) = $event),
-                              type: "number",
-                              min: "1",
-                              max: "54",
-                              step: "1",
-                              class: "w-14 rounded border border-slate-300 px-1 py-1 text-center text-sm font-bold text-slate-900",
-                              "aria-label": `Уроков в неделю для группы ${group.number}`
-                            }, null, 8 /* PROPS */, ["onUpdate:modelValue", "aria-label"]), [
-                              [
-                                _vModelText,
-                                group.weekly_hours,
-                                void 0,
-                                { number: true }
-                              ]
-                            ]),
-                            _createTextVNode("ч/нед.")
-                          ]),
-                          _createElementVNode("label", { class: "flex items-center justify-end gap-1.5 text-xs font-semibold text-slate-700" }, [
-                            _withDirectives(_createElementVNode("input", {
-                              "onUpdate:modelValue": $event => ((group.has_saturday) = $event),
-                              type: "checkbox",
-                              class: "accent-emerald-600",
-                              "aria-label": `Суббота для группы ${group.number}`
-                            }, null, 8 /* PROPS */, ["onUpdate:modelValue", "aria-label"]), [
-                              [_vModelCheckbox, group.has_saturday]
-                            ]),
-                            _createTextVNode("Суббота")
-                          ])
-                        ]))
-                      }), 128 /* KEYED_FRAGMENT */))
+                    errorMessage
+                      ? (_openBlock(), _createElementBlock("p", {
+                          key: 0,
+                          role: "alert",
+                          class: "generation-dialog__fixed px-4 sm:px-6 py-2 text-sm font-semibold text-red-600"
+                        }, _toDisplayString(errorMessage), 1 /* TEXT */))
+                      : _createCommentVNode("v-if", true),
+                    _createElementVNode("div", { class: "generation-dialog__fixed p-4 sm:p-6 border-t border-slate-100 flex flex-wrap justify-end gap-3" }, [
+                      _createElementVNode("button", {
+                        onClick: $event => (generationScope = null),
+                        class: "px-6 py-3 text-slate-600 hover:bg-slate-100 font-bold rounded-xl"
+                      }, "Отмена", 8 /* PROPS */, ["onClick"]),
+                      _createElementVNode("button", {
+                        onClick: generateScheduleAll,
+                        disabled: preflightLoading || !generationPreflight?.ready,
+                        class: "btn-emerald px-7 py-3 rounded-xl font-extrabold disabled:opacity-50 disabled:cursor-not-allowed"
+                      }, "Сгенерировать", 8 /* PROPS */, ["onClick", "disabled"])
                     ])
-                  ]),
-                  errorMessage
-                    ? (_openBlock(), _createElementBlock("p", {
-                        key: 0,
-                        role: "alert",
-                        class: "mx-8 mb-3 text-sm font-semibold text-red-600"
-                      }, _toDisplayString(errorMessage), 1 /* TEXT */))
-                    : _createCommentVNode("v-if", true),
-                  _createElementVNode("div", { class: "p-6 border-t border-slate-100 flex justify-end gap-3" }, [
-                    _createElementVNode("button", {
-                      onClick: $event => (generationScope = null),
-                      class: "px-6 py-3 text-slate-600 hover:bg-slate-100 font-bold rounded-xl"
-                    }, "Отмена", 8 /* PROPS */, ["onClick"]),
-                    _createElementVNode("button", {
-                      onClick: generateScheduleAll,
-                      disabled: preflightLoading || !generationPreflight?.ready,
-                      class: "btn-emerald px-7 py-3 rounded-xl font-extrabold disabled:opacity-50 disabled:cursor-not-allowed"
-                    }, "Сгенерировать", 8 /* PROPS */, ["onClick", "disabled"])
-                  ])
-                ])
-              ]))
-            : _createCommentVNode("v-if", true)
-        ]),
-        _: 1 /* STABLE */
-      }),
+                  ], 40 /* PROPS, NEED_HYDRATION */, ["onKeydown"])
+                ], 8 /* PROPS */, ["onClick"]))
+              : _createCommentVNode("v-if", true)
+          ]),
+          _: 1 /* STABLE */
+        })
+      ])),
       _createVNode(_Transition, { name: "fade" }, {
         default: _withCtx(() => [
           scheduleAction
