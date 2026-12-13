@@ -24,8 +24,16 @@ def create_algorithm_rule(data: schemas.AlgorithmRuleCreate, _: models.User = De
         raise HTTPException(status_code=400, detail="Выберите курс или конкретную группу")
     if data.lesson_mode not in {"auto", "lessons", "pairs", "pair_and_lesson"}:
         raise HTTPException(status_code=400, detail="Неизвестный режим занятий")
-    if data.term_number not in (None, 1, 2):
-        raise HTTPException(status_code=400, detail="Можно выбрать только 1-й или 2-й семестр")
+    if data.term_number is not None and data.term_number < 1:
+        raise HTTPException(status_code=400, detail="Укажите положительный номер семестра")
+    if data.group_id is not None and db.get(models.Group, data.group_id) is None:
+        raise HTTPException(status_code=404, detail="Группа не найдена")
+    scope = models.AlgorithmRule.group_id == data.group_id
+    if data.group_id is None:
+        scope = scope & (models.AlgorithmRule.course == data.course)
+    similar = db.query(models.AlgorithmRule).filter(scope, models.AlgorithmRule.term_number == data.term_number)
+    if any(rule.subject_name.strip().casefold() == data.subject_name.strip().casefold() for rule in similar):
+        raise HTTPException(status_code=409, detail="Для этого предмета, области действия и семестра уже есть правило")
     rule = models.AlgorithmRule(**data.model_dump(exclude={"subject_name"}), subject_name=data.subject_name.strip())
     db.add(rule)
     db.commit()

@@ -75,7 +75,7 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
         daysOff.value = daysResponse.ok ? await daysResponse.json() : [];
         groupBreakDays.value = breaksResponse.ok ? await breaksResponse.json() : [];
     };
-    const fetchData = async () => { const yRes = await fetch('/academic-years/'); if (yRes.ok) { academicYears.value = await yRes.json(); if (!academicYears.value.some(y => Number(y.id) === Number(selectedAcademicYearId.value))) selectedAcademicYearId.value = academicYears.value.find(y => y.is_active)?.id || academicYears.value[0]?.id || null; } const yearParam = selectedAcademicYearId.value ? `?academic_year_id=${selectedAcademicYearId.value}` : ''; const planParam = selectedAcademicYearId.value ? `?academic_year_id=${selectedAcademicYearId.value}&limit=1000` : '?limit=1000'; const [gRes, tRes, rRes, pRes, cRes, termRes] = await Promise.all([fetch('/groups/'), fetch('/teachers/'), fetch('/rooms/'), fetch(`/course_plans/${planParam}`), fetch('/curator-hours/'), fetch(`/group-terms/${yearParam}`)]); if (gRes.ok) { groups.value = await gRes.json(); if (groups.value.length && !selectedGroupId.value) selectedGroupId.value = groups.value[0].id; } if (tRes.ok) teachers.value = await tRes.json(); if (rRes.ok) rooms.value = await rRes.json(); if (pRes.ok) plans.value = await pRes.json(); if (cRes.ok) curatorHours.value = await cRes.json(); if (termRes.ok) terms.value = await termRes.json(); selectedTermId.value = currentGroupTerms.value[0]?.id || null; await Promise.all([loadCuratorOverrides(), loadCalendarBlocks()]); };
+    const fetchData = async () => { const yRes = await fetch('/academic-years/'); if (yRes.ok) { academicYears.value = await yRes.json(); if (!academicYears.value.some(y => Number(y.id) === Number(selectedAcademicYearId.value))) selectedAcademicYearId.value = academicYears.value.find(y => y.is_active)?.id || academicYears.value[0]?.id || null; } const yearParam = selectedAcademicYearId.value ? `?academic_year_id=${selectedAcademicYearId.value}` : ''; const [gRes, tRes, rRes, pRes, cRes, termRes] = await Promise.all([fetch('/groups/'), fetch('/teachers/'), fetch('/rooms/'), fetch(`/course_plans/${yearParam}`), fetch('/curator-hours/'), fetch(`/group-terms/${yearParam}`)]); if (gRes.ok) { groups.value = await gRes.json(); if (groups.value.length && !selectedGroupId.value) selectedGroupId.value = groups.value[0].id; } if (tRes.ok) teachers.value = await tRes.json(); if (rRes.ok) rooms.value = await rRes.json(); if (pRes.ok) plans.value = await pRes.json(); if (cRes.ok) curatorHours.value = await cRes.json(); if (termRes.ok) terms.value = await termRes.json(); selectedTermId.value = currentGroupTerms.value[0]?.id || null; await Promise.all([loadCuratorOverrides(), loadCalendarBlocks()]); };
     const selectAcademicYear = async id => { if (!id || Number(id) === Number(selectedAcademicYearId.value)) return; const res = await fetch(`/academic-years/${id}/activate`, { method: 'POST' }); if (!res.ok) return; selectedAcademicYearId.value = Number(id); localStorage.setItem('elunavi-academic-year-id', String(id)); selectedTermId.value = null; await fetchData(); await fetchSchedule(); await fetchArchiveStatus(); };
     const fetchSchedule = async () => {
         const groupId = Number(selectedGroupId.value), termId = Number(selectedTermId.value), week = Number(selectedWeek.value);
@@ -111,10 +111,10 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
         isArchivedAll.value = Boolean(allStatus?.is_archived);
     };
     const changeWeeklyHoursPrompt = async () => {
-        const input = prompt(`Введите норму уроков в неделю для группы ${currentGroupNumber.value} (1–54):`, currentGroupWeeklyHours.value);
+        const input = prompt(`Введите норму уроков в неделю для группы ${currentGroupNumber.value} (1–72):`, currentGroupWeeklyHours.value);
         if (input === null) return;
         const parsed = Number(input);
-        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 54) { errorMessage.value = 'Укажите целое число от 1 до 54.'; return; }
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 72) { errorMessage.value = 'Укажите целое число от 1 до 72.'; return; }
         const res = await fetch(`/groups/${selectedGroupId.value}/set-weekly-hours`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ weekly_hours: parsed }) });
         if (res.ok) currentGroup.value.weekly_hours = (await res.json()).weekly_hours;
     };
@@ -262,9 +262,18 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
     const saveEntry = async () => { if (slotOptionsLoading.value || !groupPlans.value.some(plan => Number(plan.id) === Number(selectedPlanId.value)) || !availableTeachers.value.some(teacher => Number(teacher.id) === Number(form.value.teacher_id)) || !availableRooms.value.some(room => room.name === form.value.room_name)) { errorMessage.value = 'Выберите доступные предмет, преподавателя и кабинет'; return; } const url = modalMode.value === 'edit' ? `/schedule/${form.value.id}` : '/schedule/'; const response = await fetch(url, { method: modalMode.value === 'edit' ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form.value) }); if (!response.ok) { const data = await response.json().catch(() => ({})); errorMessage.value = data.detail || 'Не удалось сохранить занятие'; return; } await fetchSchedule(); modalMode.value = null; };
     const deleteEntry = async () => { if (!confirm('ВНИМАНИЕ! Это полностью сотрет урок из базы. Продолжить?')) return; await fetch(`/schedule/${form.value.id}`, { method: 'DELETE' }); await fetchSchedule(); modalMode.value = null; };
     const deleteCardEntry = async entry => { if (!confirm('Удалить занятие без возможности восстановления?')) return; const response = await fetch(`/schedule/${entry.id}`, { method: 'DELETE' }); if (response.ok) { activeCardId.value = null; await fetchSchedule(); } };
-    const generationLabel = scope => ({ 1: '1-й семестр', 2: '2-й семестр', all: 'все открытые семестры' })[scope] || 'все открытые семестры';
+    const generationTerms = computed(() => [...new Set(terms.value.filter(term => !term.is_locked).map(term => term.term_number))].sort((a, b) => a - b));
+    const generationLabel = scope => scope === 'all' ? 'Все открытые семестры' : `Семестр ${scope}`;
+    const generationQuery = scope => {
+        const params = new URLSearchParams();
+        if (scope !== 'all') params.set('term_number', scope);
+        if (selectedAcademicYearId.value) params.set('academic_year_id', selectedAcademicYearId.value);
+        return params.size ? `?${params}` : '';
+    };
     const openGenerationDialog = () => {
+        const eligibleGroups = new Set(terms.value.filter(term => !term.is_locked).map(term => term.group_id));
         generationSettings.value = groups.value
+            .filter(group => eligibleGroups.has(group.id))
             .map(group => ({ group_id: group.id, number: group.number, weekly_hours: group.weekly_hours ?? 30, has_saturday: Boolean(group.has_saturday) }))
             .sort((a, b) => Number(a.number) - Number(b.number));
         errorMessage.value = '';
@@ -279,7 +288,7 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
         preflightLoading.value = true;
         generationPreflight.value = null;
         errorMessage.value = '';
-        const query = scope === 'all' ? '' : `?term_number=${scope}`;
+        const query = generationQuery(scope);
         try {
             const response = await fetch(`/generate_schedule/preflight${query}`);
             const data = await response.json().catch(() => ({}));
@@ -303,14 +312,14 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
     const generateScheduleAll = async () => {
         if (preflightLoading.value || !generationPreflight.value?.ready) return;
         const scope = generationScope.value || 'all';
-        if (generationSettings.value.some(group => !Number.isInteger(Number(group.weekly_hours)) || Number(group.weekly_hours) < 1 || Number(group.weekly_hours) > 54)) {
-            errorMessage.value = 'Норма каждой группы должна быть от 1 до 54 часов.';
+        if (generationSettings.value.some(group => !Number.isInteger(Number(group.weekly_hours)) || Number(group.weekly_hours) < 1 || Number(group.weekly_hours) > 72)) {
+            errorMessage.value = 'Норма каждой группы должна быть от 1 до 72 часов.';
             return;
         }
         if (!confirm(`Сгенерировать расписание: ${generationLabel(scope)}?\nИзменения затронут только выбранные открытые семестры.`)) return;
         isGenerating.value = true; errorMessage.value = '';
         generationProgress.value = 0; generationCompleted.value = 0; generationTotal.value = 0;
-        const termQuery = scope === 'all' ? '' : `?term_number=${scope}`;
+        const termQuery = generationQuery(scope);
         try {
             const settingsRes = await fetch('/groups/schedule-settings/', {
                 method: 'POST',
@@ -440,5 +449,5 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
             alert(data.job_id ? `PDF поставлен в очередь для ${queued} подписчиков. Номер рассылки: ${data.job_id}.` : `Рассылка завершена: отправлено ${data.delivered}, ошибок ${data.failed}.`);
         }
     };
-    return { groups, teachers, rooms, plans, schedule, allSchedule, curatorHours, curatorOverrides, daysOff, groupBreakDays, terms, academicYears, selectedAcademicYearId, selectAcademicYear, selectedGroupId, selectedTermId, selectedWeek, selectedDate, isArchived, isArchivedAll, isGenerating, generationProgress, generationCompleted, generationTotal, generationNotice, generationPreflight, preflightLoading, modalMode, form, selectedPlanId, selectedPlan, slotOptionsLoading, activeCardId, curatorEdit, generationScope, generationSettings, scheduleAction, scheduleAudiences, schedulePeriods, scheduleRangeError, scheduleExportParams, currentAcademicYear, groupPlans, errorMessage, currentGroupTerms, currentTermWeeks, currentTerm, selectTerm, availableTimeSlots, availableTeachers, availableTeachers2, availableRooms, availableRooms2, getDayName, getTeacherName, getTeacherNames, getRoomNames, getEntries, hasActiveEntry, curatorHourAt, hiddenCuratorHourAt, curatorTeacherName, curatorRoomName, curatorCardId, openCuratorEdit, saveCuratorEdit, removeCuratorHourFromGroup, removeCuratorHourForAllGroups, restoreCuratorHourForGroup, onPlanChange, updateRoomFromTeacher, openCreateModal, openEditModal, toggleCardActions, deleteCardEntry, saveEntry, deleteEntry, toggleArchive, toggleArchiveAll, currentGroupNumber, currentGroupWeeklyHours, currentWeekActualHours, currentGroupSemesterWeeks, showSaturday, changeWeeklyHoursPrompt, generationLabel, openGenerationDialog, selectGenerationScope, generateScheduleAll, openScheduleActions, downloadScheduleAction, broadcastScheduleAction, formatDayDate, isBeforeTermStart };
+    return { groups, teachers, rooms, plans, schedule, allSchedule, curatorHours, curatorOverrides, daysOff, groupBreakDays, terms, academicYears, selectedAcademicYearId, selectAcademicYear, selectedGroupId, selectedTermId, selectedWeek, selectedDate, isArchived, isArchivedAll, isGenerating, generationProgress, generationCompleted, generationTotal, generationNotice, generationPreflight, preflightLoading, modalMode, form, selectedPlanId, selectedPlan, slotOptionsLoading, activeCardId, curatorEdit, generationScope, generationSettings, scheduleAction, scheduleAudiences, schedulePeriods, scheduleRangeError, scheduleExportParams, currentAcademicYear, groupPlans, errorMessage, currentGroupTerms, currentTermWeeks, currentTerm, selectTerm, availableTimeSlots, availableTeachers, availableTeachers2, availableRooms, availableRooms2, getDayName, getTeacherName, getTeacherNames, getRoomNames, getEntries, hasActiveEntry, curatorHourAt, hiddenCuratorHourAt, curatorTeacherName, curatorRoomName, curatorCardId, openCuratorEdit, saveCuratorEdit, removeCuratorHourFromGroup, removeCuratorHourForAllGroups, restoreCuratorHourForGroup, onPlanChange, updateRoomFromTeacher, openCreateModal, openEditModal, toggleCardActions, deleteCardEntry, saveEntry, deleteEntry, toggleArchive, toggleArchiveAll, currentGroupNumber, currentGroupWeeklyHours, currentWeekActualHours, currentGroupSemesterWeeks, showSaturday, changeWeeklyHoursPrompt, generationTerms, generationLabel, openGenerationDialog, selectGenerationScope, generateScheduleAll, openScheduleActions, downloadScheduleAction, broadcastScheduleAction, formatDayDate, isBeforeTermStart };
 } }).component('searchable-select', SearchableSelect).mount('#app');

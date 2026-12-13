@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Сетка расписания | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
     <link rel="stylesheet" href="/vendor/tailwind.css">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261213-generation-dialog"></script>
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261213-year-scope"></script>
     <link rel="stylesheet" href="../css/app-shell.css?v=20261206-glow">
     <link rel="stylesheet" href="../css/index.css?v=20261213-generation-dialog">
     <script src="../js/searchable-select.js"></script>
     <script src="../js/csrf.js?v=1" defer></script>
     <script src="../js/auth.js" defer></script>
     <script src="../js/app-nav.js?v=20261207-nav" defer></script>
-    <script src="../js/index.js?v=20261213-generation-dialog" defer></script>
+    <script src="../js/index.js?v=20261213-year-scope" defer></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 </head>
 <body class="page-schedule text-slate-800 antialiased min-h-screen">
@@ -25,10 +25,10 @@
             <div v-if="isGenerating" class="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-[200] flex flex-col items-center justify-center text-white px-6">
                 <div class="spinner mb-6"></div>
                 <h2 class="text-3xl font-black mb-5 text-center">Глобальная генерация расписания...</h2>
-                <div class="generation-progress" role="progressbar" :aria-valuenow="generationProgress" aria-valuemin="0" aria-valuemax="100" :aria-label="generationTotal ? `Обработано недель: ${generationCompleted} из ${generationTotal}` : 'Подготовка генерации'">
+                <div class="generation-progress" role="progressbar" :aria-valuenow="generationProgress" aria-valuemin="0" aria-valuemax="100" :aria-label="generationTotal ? `Выполнено ${generationCompleted} из ${generationTotal} шагов` : 'Подготовка генерации'">
                     <div class="generation-progress__fill" :style="{ width: generationProgress + '%' }"></div>
                 </div>
-                <p class="text-slate-300 font-medium text-sm mt-3" aria-live="polite">{{ generationTotal ? `Обработано недель: ${generationCompleted} из ${generationTotal}` : 'Подготовка генерации...' }}</p>
+                <p class="text-slate-300 font-medium text-sm mt-3" aria-live="polite">{{ generationTotal ? `Выполнено ${generationCompleted} из ${generationTotal} шагов` : 'Подготовка генерации...' }}</p>
             </div>
         </Transition>
 
@@ -73,14 +73,14 @@
                         role="dialog" aria-modal="true" aria-labelledby="generation-dialog-title" @keydown.esc.stop="generationScope = null">
                         <div class="generation-dialog__fixed p-4 sm:p-6 border-b border-slate-100 flex justify-between items-start gap-4"><div><h3 id="generation-dialog-title" tabindex="-1" class="text-2xl font-black text-slate-900">Что сгенерировать?</h3><p class="mt-2 text-sm font-semibold leading-relaxed text-slate-500">Будут заменены только занятия, ранее созданные алгоритмом, в выбранных открытых семестрах. Ручные и архивные занятия сохранятся.</p></div><button type="button" @click="generationScope = null" class="text-slate-400 hover:text-slate-900 text-xl font-bold" aria-label="Закрыть окно генерации">✕</button></div>
                         <div class="generation-dialog__content" tabindex="0" role="region" aria-label="Настройки генерации">
-                            <div class="p-4 sm:p-6 grid gap-3 sm:grid-cols-3 bg-slate-50/50"><button v-for="scope in [1, 2, 'all']" :key="scope" @click="selectGenerationScope(scope)" :class="generationScope === scope ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300'" class="rounded-2xl border p-4 text-left transition"><strong class="block text-base">{{ generationLabel(scope) }}</strong><span class="mt-1 block text-xs font-semibold opacity-70">{{ scope === 'all' ? '1-й и 2-й' : 'Только выбранный' }}</span></button></div>
+                            <div class="p-4 sm:p-6 grid gap-3 sm:grid-cols-3 bg-slate-50/50"><button v-for="scope in [...generationTerms, 'all']" :key="scope" @click="selectGenerationScope(scope)" :class="generationScope === scope ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300'" class="rounded-2xl border p-4 text-left transition"><strong class="block text-base">{{ generationLabel(scope) }}</strong><span class="mt-1 block text-xs font-semibold opacity-70">{{ scope === 'all' ? 'В выбранном учебном году' : 'Только выбранный' }}</span></button></div>
                             <div class="mx-4 sm:mx-6 mb-4 rounded-2xl border border-slate-200 bg-white p-5"><div class="flex items-center justify-between gap-3"><h4 class="font-extrabold text-slate-900">Проверка перед генерацией</h4><span v-if="preflightLoading" class="text-xs font-bold text-slate-400">Проверяем...</span></div><div v-if="generationPreflight" class="mt-3 grid gap-2"><div v-for="check in generationPreflight.checks" :key="check.key" class="flex gap-3 rounded-xl px-3 py-2" :class="check.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'"><strong>{{ check.ok ? '✓' : '!' }}</strong><p class="text-xs leading-relaxed"><b>{{ check.label }}.</b> {{ check.detail }}</p></div></div></div>
                             <div class="px-4 sm:px-6 pb-4">
-                                <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3"><h4 class="font-extrabold text-slate-900">Нагрузка групп</h4><span class="text-xs text-slate-500">Не более 9 уроков в день; суббота только у отмеченных групп</span></div>
+                                <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3"><h4 class="font-extrabold text-slate-900">Нагрузка групп</h4><span class="text-xs text-slate-500"><template v-if="generationPreflight?.max_daily_lessons">Максимум {{ generationPreflight.max_daily_lessons }} уроков в день. </template>Суббота только у отмеченных групп</span></div>
                                 <div class="grid gap-2 sm:grid-cols-2">
                                     <div v-for="group in generationSettings" :key="group.group_id" class="grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_7rem_6rem] items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
                                         <span class="col-span-2 sm:col-span-1 font-bold text-slate-800 truncate" :title="`Группа ${group.number}`">Гр. {{ group.number }}</span>
-                                        <label class="flex items-center gap-1 text-xs text-slate-500"><input v-model.number="group.weekly_hours" type="number" min="1" max="54" step="1" class="w-14 rounded border border-slate-300 px-1 py-1 text-center text-sm font-bold text-slate-900" :aria-label="`Уроков в неделю для группы ${group.number}`">ч/нед.</label>
+                                        <label class="flex items-center gap-1 text-xs text-slate-500"><input v-model.number="group.weekly_hours" type="number" min="1" max="72" step="1" class="w-14 rounded border border-slate-300 px-1 py-1 text-center text-sm font-bold text-slate-900" :aria-label="`Уроков в неделю для группы ${group.number}`">ч/нед.</label>
                                         <label class="flex items-center justify-end gap-1.5 text-xs font-semibold text-slate-700"><input v-model="group.has_saturday" type="checkbox" class="accent-emerald-600" :aria-label="`Суббота для группы ${group.number}`">Суббота</label>
                                     </div>
                                 </div>

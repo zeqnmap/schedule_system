@@ -20,6 +20,10 @@ services:
       BOT_SHARED_SECRET: ${BOT_SHARED_SECRET:-}
       BOT_BROADCAST_URL: ${BOT_BROADCAST_URL:-}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-0}
+      ELUNAVI_MIN_DAILY_LESSONS: ${ELUNAVI_MIN_DAILY_LESSONS:-}
+      ELUNAVI_PREFERRED_DAILY_LESSONS: ${ELUNAVI_PREFERRED_DAILY_LESSONS:-}
+      ELUNAVI_MAX_DAILY_LESSONS: ${ELUNAVI_MAX_DAILY_LESSONS:-}
+      ELUNAVI_DEFAULT_LESSON_MODE: ${ELUNAVI_DEFAULT_LESSON_MODE:-auto}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]

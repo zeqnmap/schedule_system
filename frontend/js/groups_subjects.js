@@ -33,7 +33,7 @@ createApp({ render: window.elunaviRenders["groups_subjects.html"], setup() {
     const loadTerms = async () => { if (!editingGroupId.value) return; const res = await fetch(`/group-terms/?group_id=${editingGroupId.value}`); if (res.ok) groupTerms.value = await res.json(); };
     const editGroup = async g => { editingGroupId.value = g.id; newGroup.value = { number: g.number, course: g.course || 1, has_saturday: Boolean(g.has_saturday), semester_weeks: g.semester_weeks || 20, curator_teacher_id: g.curator_teacher_id || null, curator_room_name: g.curator_room_name || '' }; await loadTerms(); };
     const resetGroupForm = () => { editingGroupId.value = null; groupTerms.value = []; termForm.value = { start_date: '', end_date: '' }; newTermForm.value = { start_date: '', end_date: '' }; editingTermId.value = null; newGroup.value = { number: null, course: 1, has_saturday: false, semester_weeks: 20, curator_teacher_id: null, curator_room_name: '' }; };
-    const nextTermNumber = computed(() => groupTerms.value.length + 1);
+    const nextTermNumber = computed(() => Math.max(0, ...groupTerms.value.map(term => term.term_number)) + 1);
     const formatDate = value => value ? new Date(`${value}T00:00:00`).toLocaleDateString('ru-RU') : '—';
     const dateAfterWeeks = (startDate, weeks) => {
         if (!startDate) return '';
@@ -41,14 +41,8 @@ createApp({ render: window.elunaviRenders["groups_subjects.html"], setup() {
         date.setDate(date.getDate() + Math.max(1, Number(weeks) || 1) * 7 - 1);
         return date.toISOString().slice(0, 10);
     };
-    // The legacy field is the source of truth for the first semester length.
-    // The preview changes immediately; the server persists it with the group.
-    const termWeeks = term => Number(term.term_number) === 1 && !term.is_locked
-        ? Math.max(1, Number(newGroup.value.semester_weeks) || 1)
-        : Number(term.weeks || 1);
-    const termEnd = term => Number(term.term_number) === 1 && !term.is_locked
-        ? dateAfterWeeks(term.start_date, termWeeks(term))
-        : term.end_date;
+    const termWeeks = term => Number(term.weeks || 1);
+    const termEnd = term => term.end_date;
     const calculatedTermEnd = computed(() => { const term = groupTerms.value.find(item => item.id === editingTermId.value); return term ? formatDate(dateAfterWeeks(termForm.value.start_date, termWeeks(term))) : ''; });
     const addTerm = async () => { if (!newTermForm.value.start_date || !newTermForm.value.end_date) return showError('Укажите даты начала и окончания семестра'); const res = await fetch('/group-terms/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ group_id: editingGroupId.value, term_number: nextTermNumber.value, name: `${nextTermNumber.value} семестр`, ...newTermForm.value }) }); if (!res.ok) return showError((await res.json()).detail || 'Не удалось добавить семестр'); newTermForm.value = { start_date: '', end_date: '' }; await loadTerms(); };
     const editTerm = term => { editingTermId.value = term.id; editingTermName.value = term.name; termForm.value = { start_date: term.start_date, end_date: term.end_date }; };

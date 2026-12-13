@@ -42,12 +42,7 @@
                         </div>
                         <div>
                             <label class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">Курс</label>
-                            <select v-model.number="newGroup.course" required class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-lg cursor-pointer">
-                                <option value="1">1 курс</option>
-                                <option value="2">2 курс</option>
-                                <option value="3">3 курс</option>
-                                <option value="4">4 курс</option>
-                            </select>
+                            <input v-model.number="newGroup.course" type="number" min="1" step="1" required class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-lg">
                         </div>
                     </div>
 

@@ -15,6 +15,10 @@ test('generation dialog uses the preflight result for the currently selected sem
   const writes = [];
   window.confirm = () => true;
   window.fetch = async (url, options) => {
+    if (url === '/academic-years/') return { ok: true, json: async () => [{ id: 8, is_active: true }] };
+    if (url === '/group-terms/?academic_year_id=8') {
+      return { ok: true, json: async () => [{ term_number: 1 }, { term_number: 3 }] };
+    }
     if (url.startsWith('/generate_schedule/preflight')) {
       return new Promise(resolve => checks.set(url, ready => resolve({
         ok: true, json: async () => ({ ready, checks: [] })
@@ -44,21 +48,21 @@ test('generation dialog uses the preflight result for the currently selected sem
   assert.ok(dialog.querySelector('.generation-dialog__content'));
   assert.equal(button('Сгенерировать').disabled, true);
 
-  button('2-й семестрТолько выбранный').click();
-  checks.get('/generate_schedule/preflight?term_number=2')(false);
+  button('Семестр 3Только выбранный').click();
+  checks.get('/generate_schedule/preflight?term_number=3&academic_year_id=8')(false);
   await wait();
-  checks.get('/generate_schedule/preflight')(true);
+  checks.get('/generate_schedule/preflight?academic_year_id=8')(true);
   await wait();
   assert.equal(button('Сгенерировать').disabled, true);
 
-  button('1-й семестрТолько выбранный').click();
-  checks.get('/generate_schedule/preflight?term_number=1')(true);
+  button('Семестр 1Только выбранный').click();
+  checks.get('/generate_schedule/preflight?term_number=1&academic_year_id=8')(true);
   await wait();
   const generate = button('Сгенерировать');
   assert.equal(generate.disabled, false);
   generate.click();
   await wait();
-  assert.deepEqual(writes, ['/groups/schedule-settings/', '/generate_schedule/stream?term_number=1']);
+  assert.deepEqual(writes, ['/groups/schedule-settings/', '/generate_schedule/stream?term_number=1&academic_year_id=8']);
   assert.match(window.document.body.textContent, /Тестовый ответ генератора/);
   button('Отмена').click();
   await wait();

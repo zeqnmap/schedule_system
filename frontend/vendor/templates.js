@@ -49,7 +49,7 @@ return function render(_ctx, _cache) {
       _createElementVNode("section", { class: "bento-card p-8 mb-8" }, [
         _createElementVNode("h2", { class: "text-2xl font-extrabold" }, "Семестры групп"),
         _createElementVNode("p", { class: "text-sm font-semibold text-slate-400 mt-1 mb-6" }, "Укажите реальные даты начала и окончания. Количество недель вычисляется автоматически."),
-        _createElementVNode("div", { class: "grid gap-4 md:grid-cols-[1fr_1fr_1fr_auto]" }, [
+        _createElementVNode("div", { class: "grid gap-4 md:grid-cols-[1fr_1fr_1fr_1fr_auto]" }, [
           _withDirectives(_createElementVNode("select", {
             "onUpdate:modelValue": $event => ((selectedGroupId) = $event),
             class: "input-modern px-4 py-3 font-bold"
@@ -84,13 +84,29 @@ return function render(_ctx, _cache) {
           }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
             [_vModelText, termForm.end_date]
           ]),
+          _withDirectives(_createElementVNode("input", {
+            "onUpdate:modelValue": $event => ((termForm.weekly_hours_limit) = $event),
+            type: "number",
+            min: "1",
+            max: "72",
+            placeholder: "Лимит часов в неделю",
+            "aria-label": "Лимит часов в неделю",
+            class: "input-modern px-4 py-3 font-bold"
+          }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+            [
+              _vModelText,
+              termForm.weekly_hours_limit,
+              void 0,
+              { number: true }
+            ]
+          ]),
           (!editingTermId)
             ? (_openBlock(), _createElementBlock("button", {
                 key: 0,
                 onClick: addTerm,
-                disabled: groupTerms.length >= 2,
+                disabled: !selectedGroupId,
                 class: "btn-emerald rounded-2xl px-5 font-extrabold disabled:opacity-50"
-              }, "Добавить " + _toDisplayString(groupTerms.length + 1) + " семестр", 9 /* TEXT, PROPS */, ["onClick", "disabled"]))
+              }, "Добавить семестр", 8 /* PROPS */, ["onClick", "disabled"]))
             : (_openBlock(), _createElementBlock("button", {
                 key: 1,
                 onClick: saveTerm,
@@ -1013,8 +1029,12 @@ return function render(_ctx, _cache) {
               class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
             }, [
               _createElementVNode("option", { value: null }, "Все семестры", 8 /* PROPS */, ["value"]),
-              _createElementVNode("option", { value: 1 }, "1 семестр", 8 /* PROPS */, ["value"]),
-              _createElementVNode("option", { value: 2 }, "2 семестр", 8 /* PROPS */, ["value"])
+              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(termNumbers, (termNumber) => {
+                return (_openBlock(), _createElementBlock("option", {
+                  key: termNumber,
+                  value: termNumber
+                }, "Семестр " + _toDisplayString(termNumber), 9 /* TEXT, PROPS */, ["value"]))
+              }), 128 /* KEYED_FRAGMENT */))
             ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
               [_vModelSelect, form.term_number]
             ])
@@ -1043,7 +1063,7 @@ return function render(_ctx, _cache) {
               "onUpdate:modelValue": $event => ((form.lesson_mode) = $event),
               class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
             }, [
-              _createElementVNode("option", { value: "auto" }, "Авто: пары и уроки"),
+              _createElementVNode("option", { value: "auto" }, "Авто (пары)"),
               _createElementVNode("option", { value: "lessons" }, "Только уроки"),
               _createElementVNode("option", { value: "pairs" }, "Только пары"),
               _createElementVNode("option", { value: "pair_and_lesson" }, "1 пара + 1 урок (3 часа)")
@@ -1109,7 +1129,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, vModelText: _vModelText, withDirectives: _withDirectives, vModelSelect: _vModelSelect, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, withModifiers: _withModifiers, normalizeClass: _normalizeClass, createTextVNode: _createTextVNode, Transition: _Transition, withCtx: _withCtx, createVNode: _createVNode } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, vModelText: _vModelText, withDirectives: _withDirectives, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect, withModifiers: _withModifiers, normalizeClass: _normalizeClass, createTextVNode: _createTextVNode, Transition: _Transition, withCtx: _withCtx, createVNode: _createVNode } = _Vue
 
     return (_openBlock(), _createElementBlock(_Fragment, null, [
       _createElementVNode("header", { class: "page-hero" }, [
@@ -1147,18 +1167,16 @@ return function render(_ctx, _cache) {
               ]),
               _createElementVNode("div", null, [
                 _createElementVNode("label", { class: "block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "Курс"),
-                _withDirectives(_createElementVNode("select", {
+                _withDirectives(_createElementVNode("input", {
                   "onUpdate:modelValue": $event => ((newGroup.course) = $event),
+                  type: "number",
+                  min: "1",
+                  step: "1",
                   required: "",
-                  class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-lg cursor-pointer"
-                }, [
-                  _createElementVNode("option", { value: "1" }, "1 курс"),
-                  _createElementVNode("option", { value: "2" }, "2 курс"),
-                  _createElementVNode("option", { value: "3" }, "3 курс"),
-                  _createElementVNode("option", { value: "4" }, "4 курс")
-                ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                  class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-lg"
+                }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
                   [
-                    _vModelSelect,
+                    _vModelText,
                     newGroup.course,
                     void 0,
                     { number: true }
@@ -1571,7 +1589,7 @@ return function render(_ctx, _cache) {
                   "aria-valuenow": generationProgress,
                   "aria-valuemin": "0",
                   "aria-valuemax": "100",
-                  "aria-label": generationTotal ? `Обработано недель: ${generationCompleted} из ${generationTotal}` : 'Подготовка генерации'
+                  "aria-label": generationTotal ? `Выполнено ${generationCompleted} из ${generationTotal} шагов` : 'Подготовка генерации'
                 }, [
                   _createElementVNode("div", {
                     class: "generation-progress__fill",
@@ -1581,7 +1599,7 @@ return function render(_ctx, _cache) {
                 _createElementVNode("p", {
                   class: "text-slate-300 font-medium text-sm mt-3",
                   "aria-live": "polite"
-                }, _toDisplayString(generationTotal ? `Обработано недель: ${generationCompleted} из ${generationTotal}` : 'Подготовка генерации...'), 1 /* TEXT */)
+                }, _toDisplayString(generationTotal ? `Выполнено ${generationCompleted} из ${generationTotal} шагов` : 'Подготовка генерации...'), 1 /* TEXT */)
               ]))
             : _createCommentVNode("v-if", true)
         ]),
@@ -1711,14 +1729,14 @@ return function render(_ctx, _cache) {
                       "aria-label": "Настройки генерации"
                     }, [
                       _createElementVNode("div", { class: "p-4 sm:p-6 grid gap-3 sm:grid-cols-3 bg-slate-50/50" }, [
-                        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList([1, 2, 'all'], (scope) => {
+                        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList([...generationTerms, 'all'], (scope) => {
                           return (_openBlock(), _createElementBlock("button", {
                             key: scope,
                             onClick: $event => (selectGenerationScope(scope)),
                             class: _normalizeClass([generationScope === scope ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300', "rounded-2xl border p-4 text-left transition"])
                           }, [
                             _createElementVNode("strong", { class: "block text-base" }, _toDisplayString(generationLabel(scope)), 1 /* TEXT */),
-                            _createElementVNode("span", { class: "mt-1 block text-xs font-semibold opacity-70" }, _toDisplayString(scope === 'all' ? '1-й и 2-й' : 'Только выбранный'), 1 /* TEXT */)
+                            _createElementVNode("span", { class: "mt-1 block text-xs font-semibold opacity-70" }, _toDisplayString(scope === 'all' ? 'В выбранном учебном году' : 'Только выбранный'), 1 /* TEXT */)
                           ], 10 /* CLASS, PROPS */, ["onClick"]))
                         }), 128 /* KEYED_FRAGMENT */))
                       ]),
@@ -1755,7 +1773,14 @@ return function render(_ctx, _cache) {
                       _createElementVNode("div", { class: "px-4 sm:px-6 pb-4" }, [
                         _createElementVNode("div", { class: "flex flex-wrap items-baseline justify-between gap-2 mb-3" }, [
                           _createElementVNode("h4", { class: "font-extrabold text-slate-900" }, "Нагрузка групп"),
-                          _createElementVNode("span", { class: "text-xs text-slate-500" }, "Не более 9 уроков в день; суббота только у отмеченных групп")
+                          _createElementVNode("span", { class: "text-xs text-slate-500" }, [
+                            (generationPreflight?.max_daily_lessons)
+                              ? (_openBlock(), _createElementBlock(_Fragment, { key: 0 }, [
+                                  _createTextVNode("Максимум " + _toDisplayString(generationPreflight.max_daily_lessons) + " уроков в день. ", 1 /* TEXT */)
+                                ], 64 /* STABLE_FRAGMENT */))
+                              : _createCommentVNode("v-if", true),
+                            _createTextVNode("Суббота только у отмеченных групп")
+                          ])
                         ]),
                         _createElementVNode("div", { class: "grid gap-2 sm:grid-cols-2" }, [
                           (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(generationSettings, (group) => {
@@ -1772,7 +1797,7 @@ return function render(_ctx, _cache) {
                                   "onUpdate:modelValue": $event => ((group.weekly_hours) = $event),
                                   type: "number",
                                   min: "1",
-                                  max: "54",
+                                  max: "72",
                                   step: "1",
                                   class: "w-14 rounded border border-slate-300 px-1 py-1 text-center text-sm font-bold text-slate-900",
                                   "aria-label": `Уроков в неделю для группы ${group.number}`

@@ -61,6 +61,8 @@ def _check_mfa(db: Session, user_id: int, code: str | None) -> bool:
     record = db.get(models.UserMFA, user_id)
     if not record or not record.secret_encrypted:
         return True
+    if not code:
+        return False
     try:
         secret = mfa_cipher().decrypt(record.secret_encrypted.encode()).decode()
         counter = mfa_counter(secret, code, record.last_counter)
@@ -94,6 +96,13 @@ def login(data: schemas.LoginRequest, request: Request, response: Response, db: 
         _record_failure(db, login_name, address_hash)
         raise HTTPException(status_code=401, detail="Неверные данные для входа")
     if not _check_mfa(db, user.id, data.code):
+        if not data.code:
+            db.rollback()
+            raise HTTPException(
+                status_code=401,
+                detail="Неверные данные для входа",
+                headers={"X-Login-Step": "verification", "Cache-Control": "no-store"},
+            )
         _record_failure(db, login_name, address_hash)
         raise HTTPException(status_code=401, detail="Неверные данные для входа")
     token = make_session(user.id, db)

@@ -5,28 +5,53 @@ hour from a course plan; a pair is two consecutive rows. Curator hours,
 teacher collisions, group collisions and room collisions are hard rules.
 """
 
+from collections import Counter
 from functools import lru_cache
+from os import getenv
 from typing import Callable, List
 from datetime import date, timedelta
 
 from ortools.sat.python import cp_model
-from sqlalchemy import func, or_
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from . import models
 
 
+def daily_policy_value(name, default, minimum, maximum):
+    value = int(getenv(name, "") or default)
+    if not minimum <= value <= maximum:
+        raise ValueError(f"{name} must be between {minimum} and {maximum}")
+    return value
+
+
 DAY_COUNT = 6
-SLOTS_PER_DAY = 10
-MAX_LESSONS_PER_DAY = 9
-MAX_PAIRS_PER_DAY = 4
-GENERATED_SLOTS_PER_DAY = 8
-MIN_LESSONS_ON_STARTED_DAY = 4
+SLOTS_PER_DAY = 12
+MAX_LESSONS_PER_DAY = daily_policy_value("ELUNAVI_MAX_DAILY_LESSONS", 9, 1, SLOTS_PER_DAY)
+MIN_LESSONS_ON_STARTED_DAY = daily_policy_value(
+    "ELUNAVI_MIN_DAILY_LESSONS", min(4, MAX_LESSONS_PER_DAY), 1, MAX_LESSONS_PER_DAY,
+)
+PREFERRED_DAILY_MAX = daily_policy_value(
+    "ELUNAVI_PREFERRED_DAILY_LESSONS", min(max(6, MIN_LESSONS_ON_STARTED_DAY), MAX_LESSONS_PER_DAY),
+    MIN_LESSONS_ON_STARTED_DAY, MAX_LESSONS_PER_DAY,
+)
+MAX_PAIRS_PER_DAY = MAX_LESSONS_PER_DAY // 2
+GENERATED_SLOTS_PER_DAY = max(1, MAX_LESSONS_PER_DAY - MAX_LESSONS_PER_DAY % 2)
+TEACHING_DAY_WEIGHT = 1_000_000_000
+WEEKLY_HOUR_WEIGHT = 100_000_000
+PAIR_OVERTIME_LIMIT = 2
+OVERTIME_HOUR_COST = 60_000_000
+SECOND_OVERTIME_HOUR_COST = 100_000_000
+DAILY_DEVIATION_WEIGHT = 5_000_000
 # This is deliberately below the value of one scheduled lesson, but far above
 # the secondary subject preferences.  It makes the first available lesson the
 # deterministic choice whenever moving it earlier does not create a conflict.
 EARLY_SLOT_WEIGHT = 10_000
 LESSON_MODES = {"auto", "lessons", "pairs", "pair_and_lesson"}
+DEFAULT_LESSON_MODE = getenv("ELUNAVI_DEFAULT_LESSON_MODE", "") or "auto"
+if DEFAULT_LESSON_MODE not in LESSON_MODES:
+    raise ValueError("Invalid ELUNAVI_DEFAULT_LESSON_MODE")
+
 
 
 def get_teacher_working_days(teacher) -> set[int]:
@@ -60,12 +85,17 @@ def calendar_date_for_slot(year, week: int, day: int) -> date:
     return monday + timedelta(days=(week - 1) * 7 + day)
 
 
+def term_calendar_weeks(year, term):
+    monday = calendar_date_for_slot(year, 1, 0)
+    return range((term.start_date - monday).days // 7 + 1, (term.end_date - monday).days // 7 + 2)
+
+
 class SubjectDemand:
-    def __init__(self, plan, weekly_limit: int, mode: str, remaining: int):
+    def __init__(self, plan, weekly_limit: int | None, mode: str, remaining: int):
         self.plan = plan
         self.id = plan.id
         self.group_id = plan.group_id
-        self.weekly_limit = max(1, int(weekly_limit))
+        self.weekly_limit = weekly_limit
         self.mode = mode if mode in LESSON_MODES else "auto"
         self.remaining = max(0, int(remaining))
 
@@ -92,7 +122,7 @@ def find_rule_for_plan(plan, group, rules, term_number=None):
         and ((rule.group_id is not None and rule.group_id == group.id)
              or (rule.group_id is None and rule.course == group.course))
     ]
-    return next((rule for rule in matches if rule.group_id == group.id), matches[0] if matches else None)
+    return max(matches, key=lambda rule: (rule.group_id is not None, rule.term_number is not None), default=None)
 
 
 def consumed_hours(db: Session, plan, before_week=None) -> int:
@@ -147,30 +177,20 @@ def build_subject_demands(db, groups, course_plans, rules, week, terms_by_group,
         if not group or not term or plan.term_id != term.id:
             continue
         rule = find_rule_for_plan(plan, group, rules, term.term_number)
-        limit = rule.weekly_hours if rule else (plan.max_weekly_hours or 4)
+        limit = rule.weekly_hours if rule else None
         used = consumed.get((plan.group_id, plan.subject_name, plan.term_id), 0)
         remaining = max(0, planned_lessons(plan) - used)
         if remaining:
-            demands.append(SubjectDemand(plan, limit, rule.lesson_mode if rule else "auto", remaining))
+            demands.append(SubjectDemand(plan, limit, rule.lesson_mode if rule else DEFAULT_LESSON_MODE, remaining))
     return demands
 
 
 def mode_limits(demand, remaining):
-    # The plan's weekly value is a preferred pace, not a reason to leave
-    # semester hours unused. If a plan has 22 hours over a 17-week semester,
-    # some weeks must contain two hours even when its nominal limit is 1.
-    # The group weekly norm is solved separately and remains the main load
-    # target. Only the selected lesson format stays hard.
-    weekly = remaining
     if demand.mode == "lessons":
-        return 0, weekly
-    if demand.mode == "pairs":
-        return weekly // 2, 1 if remaining % 2 else 0
+        return 0, remaining
     if demand.mode == "pair_and_lesson":
-        return min(1, weekly // 2), min(1, weekly)
-    # Auto mode may use a single hour even when the semester remainder is
-    # even, e.g. the only free slot after a curator hour is lesson six.
-    return weekly // 2, weekly
+        return min(1, remaining // 2), min(1, remaining)
+    return remaining // 2, 0
 
 
 def validate_rules(groups, terms, course_plans, rules):
@@ -203,7 +223,7 @@ def validate_rules(groups, terms, course_plans, rules):
     return errors
 
 
-def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by_group):
+def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by_group, supplement=False):
     group_demands = {group.id: [item for item in demands if item.group_id == group.id] for group in groups}
     days_by_group = {}
     for group in groups:
@@ -214,15 +234,28 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
         teacher.id: next((room.name for room in rooms if room.id == teacher.room_id), None)
         for teacher in teachers
     }
-    year_by_group = {group.id: db.query(models.AcademicYear).filter_by(id=terms_by_group[group.id].academic_year_id).first() for group in groups}
-    curator_hours = db.query(models.CuratorHour).filter(
-        models.CuratorHour.is_active.is_(True),
-        or_(models.CuratorHour.group_id == 0, models.CuratorHour.group_id.is_(None)),
-    ).all()
+    year_ids = {terms_by_group[group.id].academic_year_id for group in groups}
+    years = {
+        year.id: year for year in db.query(models.AcademicYear).filter(models.AcademicYear.id.in_(year_ids))
+    }
+    year_by_group = {group.id: years[terms_by_group[group.id].academic_year_id] for group in groups}
+    curator_hours = db.query(models.CuratorHour).filter_by(is_active=True).all()
+    # Reserve recurring hours even for groups excluded from this solve because
+    # their week is archived or there are no remaining hours in their plans.
+    curator_terms = (
+        db.query(models.Group, models.GroupTerm)
+        .join(models.GroupTerm, models.GroupTerm.group_id == models.Group.id)
+        .filter(
+            models.GroupTerm.academic_year_id.in_(year_ids),
+            models.GroupTerm.is_active.is_(True),
+
+        ).all()
+        if curator_hours else []
+    )
     overrides = {
         (item.group_id, item.curator_hour_id, item.schedule_date): item
         for item in db.query(models.GroupCuratorHourOverride).filter(
-            models.GroupCuratorHourOverride.group_id.in_([group.id for group in groups])
+            models.GroupCuratorHourOverride.group_id.in_({group.id for group, _ in curator_terms})
         ).all()
     }
     days_off = {(item.academic_year_id, item.day_date) for item in db.query(models.AcademicDayOff).all()}
@@ -231,17 +264,19 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
     curator_room_slot_counts = {}
     # Common settings stay unchanged; a manual group override only changes this
     # group's card and the resources reserved by that particular card.
-    for group in groups:
+    for group, term in curator_terms:
+        year = years[term.academic_year_id]
         for item in curator_hours:
-            occurrence_date = calendar_date_for_slot(year_by_group[group.id], week, item.day_of_week - 1)
-            term = terms_by_group[group.id]
+            occurrence_date = calendar_date_for_slot(year, week, item.day_of_week - 1)
             if (
-                not term.start_date
+                (item.group_id and item.group_id != group.id)
+                or (item.day_of_week == 6 and not group.has_saturday)
+                or not term.start_date
                 or not term.end_date
                 or occurrence_date < term.start_date
                 or occurrence_date > term.end_date
-                or (year_by_group[group.id].id, occurrence_date) in days_off
-                or (group.id, year_by_group[group.id].id, occurrence_date) in group_breaks
+                or (year.id, occurrence_date) in days_off
+                or (group.id, year.id, occurrence_date) in group_breaks
             ):
                 continue
             override = overrides.get((group.id, item.id, occurrence_date))
@@ -261,10 +296,11 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
     model = cp_model.CpModel()
     lesson, pair, single, pair_starts = {}, {}, {}, {}
     objective = []
+    required_hours = []
     vacations = db.query(models.TeacherVacation).all()
     fixed_entries = db.query(models.ScheduleEntry).filter(
         models.ScheduleEntry.week_number == week,
-        models.ScheduleEntry.academic_year_id.in_({year.id for year in year_by_group.values()}),
+        models.ScheduleEntry.academic_year_id.in_(year_ids),
     ).all()
     fixed_group_slots = {
         (entry.group_id, entry.day_of_week - 1, entry.time_slot - 1)
@@ -281,6 +317,18 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
         for room_name in {name.strip() for name in (entry.room_name, entry.room2_name) if name and name.strip() != "Без кабинета"}:
             resource_slot = (room_name, entry.day_of_week - 1, entry.time_slot - 1)
             fixed_room_slot_counts[resource_slot] = fixed_room_slot_counts.get(resource_slot, 0) + 1
+    fixed_teacher_hours = Counter(teacher_id for teacher_id, _, _ in fixed_teacher_slots)
+    fixed_subject_hours = Counter(
+        (entry.group_id, entry.term_id, entry.subject_name) for entry in fixed_entries
+    )
+    generated_by_subject = Counter(
+        (entry.group_id, entry.term_id, entry.subject_name)
+        for entry in fixed_entries if supplement and entry.is_generated
+    )
+    generated_subject_days = {
+        (entry.group_id, entry.term_id, entry.subject_name, entry.day_of_week)
+        for entry in fixed_entries if supplement and entry.is_generated
+    }
     vacation_dates = {
         (vacation.teacher_id, vacation.academic_year_id, day)
         for vacation in vacations
@@ -297,37 +345,138 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
             and (group.id, year.id, target) not in group_breaks
         )
 
-    def teacher_available(teacher_id, group, day_index):
-        target = calendar_date_for_slot(year_by_group[group.id], week, day_index)
-        return (teacher_id, year_by_group[group.id].id, target) not in vacation_dates
+    room_capacities = {
+        room.name.strip(): max(1, int(getattr(room, "max_simultaneous_groups", 1) or 1))
+        for room in rooms if room.name and room.name.strip()
+    }
+    plan_rooms = {
+        demand.id: {
+            name.strip() for name in (
+                demand.plan.room_name or room_by_teacher.get(demand.plan.teacher_id),
+                demand.plan.room2_name or room_by_teacher.get(demand.plan.teacher2_id),
+            ) if name and name.strip() and name.strip() != "Без кабинета"
+        } if bool(getattr(demand.plan, "requires_room", True)) else set()
+        for demand in demands
+    }
+    room_usage = Counter(fixed_room_slot_counts)
+    room_usage.update(curator_room_slot_counts)
+    working_days = {
+        teacher.id: get_teacher_working_days(teacher)
+        if not (teacher.on_vacation or teacher.is_sick or week in get_teacher_vacation_weeks(teacher))
+        else set()
+        for teacher in teachers
+    }
+    reserved = fixed_group_slots | blocked
+    slot_limit = GENERATED_SLOTS_PER_DAY if strict_load else MAX_LESSONS_PER_DAY
+
+    weekly_subject_hours, formats_by_demand = {}, {}
+    for demand in demands:
+        subject_key = (demand.group_id, demand.plan.term_id, demand.plan.subject_name)
+        available = demand.remaining
+        if demand.weekly_limit is not None:
+            available = min(available, max(0, demand.weekly_limit - fixed_subject_hours[subject_key]))
+        max_pairs, max_singles = mode_limits(demand, available)
+        if supplement and demand.mode == "pair_and_lesson":
+            already = generated_by_subject[subject_key]
+            # This format allows at most one pair and one single per week.
+            max_pairs = min(max_pairs, int(already < 2))
+            max_singles = min(max_singles, int(already in (0, 2)))
+        weekly_subject_hours[demand.id] = min(available, 2 * max_pairs + max_singles)
+        formats_by_demand[demand.id] = (max_pairs, max_singles)
+
+    targets, max_targets, weekly_headroom = {}, {}, {}
+    group_open_days, daily_caps, daily_preferences = {}, {}, {}
+    for group in groups:
+        demands_for_group = group_demands[group.id]
+        available = sum(weekly_subject_hours[item.id] for item in demands_for_group)
+        can_place_pairs = any(formats_by_demand[item.id][0] for item in demands_for_group)
+        reserved_slots = {
+            (day, slot)
+            for group_id, day, slot in reserved
+            if group_id == group.id and day < days_by_group[group.id]
+        }
+        open_days = [day for day in range(days_by_group[group.id]) if date_available(group, day)]
+        term = terms_by_group[group.id]
+        term_limit = getattr(term, "weekly_hours_limit", None)
+        fixed_classes = sum((group.id, day, slot) in fixed_group_slots
+                            for day in open_days for slot in range(SLOTS_PER_DAY))
+        headroom = int(group.weekly_hours or 0) - len(reserved_slots) if term_limit is None else term_limit - fixed_classes
+        requested = max(0, headroom)
+        # A group norm may be rounded up for a whole pair. An explicit term
+        # limit remains a hard cap, as it is in manual scheduling.
+        pair_overtime = PAIR_OVERTIME_LIMIT if term_limit is None and can_place_pairs else 0
+        upper = max(0, headroom + pair_overtime)
+        # Keep days at six hours where possible. A six-hour cap would prevent
+        # a five-day group with a 33-hour norm from ever reaching that norm.
+        load = min(requested, available) + fixed_classes
+        day_count = max(1, len(open_days))
+        daily_share = (load + day_count - 1) // day_count
+        pair_friendly_share = daily_share + daily_share % 2 if can_place_pairs else daily_share
+        daily_cap = min(MAX_LESSONS_PER_DAY, max(PREFERRED_DAILY_MAX, pair_friendly_share))
+        free_slots = 0
+        for day in open_days:
+            reserved_count = sum((day, slot) in reserved_slots for slot in range(SLOTS_PER_DAY))
+            fixed_count = sum((group.id, day, slot) in fixed_group_slots for slot in range(SLOTS_PER_DAY))
+            slots_in_window = sum((day, slot) not in reserved_slots for slot in range(MAX_LESSONS_PER_DAY))
+            free_slots += max(0, min(daily_cap - fixed_count, MAX_LESSONS_PER_DAY - reserved_count, slots_in_window))
+        # Fill as many lessons as this week's group norm and free capacity
+        # allow. The previous horizon pacing deliberately left available
+        # hours for later weeks, which made subjects such as PE stay at zero
+        # even when their teachers and sports rooms were free.
+        targets[group.id] = min(available, requested, free_slots)
+        max_targets[group.id] = min(available, upper, free_slots)
+        weekly_headroom[group.id] = headroom
+        group_open_days[group.id] = open_days
+        daily_caps[group.id] = daily_cap
+        # With light weeks, there may not be enough hours to open every day.
+        # Calculate the average over the number of days the load can support.
+        days_with_load = max(1, min(day_count, load // MIN_LESSONS_ON_STARTED_DAY))
+        daily_preferences[group.id] = min(daily_cap, max(MIN_LESSONS_ON_STARTED_DAY, load // days_with_load))
 
     for group in groups:
         days = days_by_group[group.id]
+        year = year_by_group[group.id]
         for demand in group_demands[group.id]:
-            max_pairs, max_singles = mode_limits(demand, demand.remaining)
+            teacher_ids = demand.teacher_ids
+            subject_key = (group.id, demand.plan.term_id, demand.plan.subject_name)
+            max_pairs, max_singles = formats_by_demand[demand.id]
             for day in range(days):
-                for slot in range(SLOTS_PER_DAY):
-                    lesson[group.id, day, slot, demand.id] = model.NewBoolVar(
-                        f"lesson_g{group.id}_d{day}_s{slot}_p{demand.id}"
-                    )
-                    single[group.id, day, slot, demand.id] = model.NewBoolVar(
-                        f"single_g{group.id}_d{day}_s{slot}_p{demand.id}"
-                    )
-                # Automatic lessons use four conventional pairs: 1-2, 3-4,
-                # 5-6 and 7-8. A shifted start remains available immediately
-                # after a curator hour, but no generated lesson is placed
-                # after the eighth lesson.
-                starts = list(range(0, GENERATED_SLOTS_PER_DAY - 1, 2))
-                starts.extend(
-                    slot for slot in range(1, GENERATED_SLOTS_PER_DAY - 1)
-                    if (group.id, day, slot - 1) in blocked and slot not in starts
+                target_date = calendar_date_for_slot(year, week, day)
+                already_taught = demand.mode == "lessons" and (*subject_key, day + 1) in generated_subject_days
+                day_available = weekly_subject_hours[demand.id] and max_targets[group.id] and day in group_open_days[group.id] and not already_taught and all(
+                    day + 1 in working_days.get(teacher_id, ())
+                    and (teacher_id, year.id, target_date) not in vacation_dates
+                    for teacher_id in teacher_ids
                 )
-                pair_starts[group.id, day] = starts
+                available_slots = {
+                    slot for slot in range(slot_limit)
+                    if day_available
+                    and (group.id, day, slot) not in reserved
+                    and all(
+                        (teacher_id, day, slot) not in fixed_teacher_slots
+                        and (teacher_id, day, slot) not in curator_teacher_slots
+                        for teacher_id in teacher_ids
+                    )
+                    and all(room_usage[name, day, slot] < room_capacities.get(name, 1)
+                            for name in plan_rooms[demand.id])
+                }
+                for slot in range(SLOTS_PER_DAY):
+                    key = (group.id, day, slot, demand.id)
+                    lesson[key] = model.NewBoolVar(f"lesson_g{group.id}_d{day}_s{slot}_p{demand.id}") if slot in available_slots else 0
+                    single[key] = model.NewBoolVar(f"single_g{group.id}_d{day}_s{slot}_p{demand.id}") if slot in available_slots and max_singles else 0
+                # Keep the conventional starts in the main pass. When filling
+                # leftovers, any two consecutive available slots can form a pair.
+                starts = [
+                    slot for slot in range(slot_limit - 1)
+                    if max_pairs and slot in available_slots and slot + 1 in available_slots
+                    and (supplement or slot % 2 == 0 or (group.id, day, slot - 1) in reserved)
+                ]
+                pair_starts[group.id, day, demand.id] = starts
                 for start in starts:
                     pair[group.id, day, start, demand.id] = model.NewBoolVar(
                         f"pair_g{group.id}_d{day}_s{start}_p{demand.id}"
                     )
-            pairs = [pair[group.id, day, start, demand.id] for day in range(days) for start in pair_starts[group.id, day]]
+            pairs = [pair[group.id, day, start, demand.id] for day in range(days) for start in pair_starts[group.id, day, demand.id]]
             singles = [single[group.id, day, slot, demand.id] for day in range(days) for slot in range(SLOTS_PER_DAY)]
             model.Add(sum(pairs) <= max_pairs)
             model.Add(sum(singles) <= max_singles)
@@ -337,7 +486,7 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
             aligned_pairs = [
                 pair[group.id, day, start, demand.id]
                 for day in range(days)
-                for start in pair_starts[group.id, day]
+                for start in pair_starts[group.id, day, demand.id]
                 if start % 2 == 0
             ]
             objective.append(50000 * sum(pairs) + 50000 * sum(aligned_pairs))
@@ -350,43 +499,38 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
                     model.Add(sum(single[group.id, day, slot, demand.id] for slot in range(SLOTS_PER_DAY)) <= 1)
 
             total = sum(lesson[group.id, day, slot, demand.id] for day in range(days) for slot in range(SLOTS_PER_DAY))
-            term = terms_by_group[group.id]
-            weeks_left = max(1, int(term.start_week + term.weeks - week))
-            upper = demand.remaining
-            lower = 0
-            model.Add(total >= lower)
+            upper = weekly_subject_hours[demand.id]
             model.Add(total <= upper)
-            desired = min(upper, max(lower, (demand.remaining + weeks_left - 1) // weeks_left))
-            # Keep each subject near its remaining-hours pace. A missed hour
-            # costs more than any slot preference, while extra hours are
-            # allowed when another subject cannot use the available space.
-            shortfall = model.NewIntVar(0, desired, f"shortfall_g{group.id}_p{demand.id}")
-            model.AddMaxEquality(shortfall, [desired - total, 0])
-            planned = max(1, demand.scheduled_total)
-            pace_pressure = max(1, (demand.remaining * term.weeks + planned * weeks_left - 1) // (planned * weeks_left))
-            horizon_pressure = 1 + 24 // weeks_left
-            objective.append(-100000 * pace_pressure * horizon_pressure * shortfall)
+            if demand.weekly_limit is not None:
+                if strict_load:
+                    model.Add(total == upper)
+                elif upper:
+                    required_hours.append(total)
+            else:
+                term = terms_by_group[group.id]
+                weeks_left = max(1, term_calendar_weeks(year, term).stop - week)
+                desired = min(upper, (demand.remaining + weeks_left - 1) // weeks_left)
+                shortfall = model.NewIntVar(0, desired, f"shortfall_g{group.id}_p{demand.id}")
+                model.AddMaxEquality(shortfall, [desired - total, 0])
+                planned = max(1, demand.scheduled_total)
+                pace_pressure = max(1, (demand.remaining * term.weeks + planned * weeks_left - 1) // (planned * weeks_left))
+                horizon_pressure = 1 + 24 // weeks_left
+                objective.append(-100000 * pace_pressure * horizon_pressure * shortfall)
 
-            # Prefer a subject that is behind over one already close to its
-            # semester total when both compete for the same teacher or room.
-            urgency = (1000 * demand.remaining + planned - 1) // planned
-            objective.append(100 * urgency * total)
+                urgency = (1000 * demand.remaining + planned - 1) // planned
+                objective.append(100 * urgency * total)
 
             for day in range(days):
                 for slot in range(SLOTS_PER_DAY):
                     covering_pairs = [
                         pair[group.id, day, start, demand.id]
-                        for start in pair_starts[group.id, day]
+                        for start in pair_starts[group.id, day, demand.id]
                         if start == slot or start + 1 == slot
                     ]
-                    model.Add(lesson[group.id, day, slot, demand.id] == sum(covering_pairs) + single[group.id, day, slot, demand.id])
-                    if slot >= GENERATED_SLOTS_PER_DAY:
-                        model.Add(lesson[group.id, day, slot, demand.id] == 0)
-                        model.Add(single[group.id, day, slot, demand.id] == 0)
-                    if (group.id, day, slot) in blocked:
-                        model.Add(lesson[group.id, day, slot, demand.id] == 0)
-                    if not date_available(group, day):
-                        model.Add(lesson[group.id, day, slot, demand.id] == 0)
+                    key = (group.id, day, slot, demand.id)
+                    if isinstance(lesson[key], int):
+                        continue
+                    model.Add(lesson[key] == sum(covering_pairs) + single[key])
                     # After the required load and resource safety, compress
                     # the day towards lesson 1.  The old 3-point difference
                     # was too small, so equivalent solutions could begin at
@@ -396,18 +540,23 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
                         * lesson[group.id, day, slot, demand.id]
                     )
 
+    days_to_open = {group.id: [] for group in groups}
     for group in groups:
         days = days_by_group[group.id]
         for day in range(days):
             occupied = []
+            fixed_slots = []
             for slot in range(SLOTS_PER_DAY):
                 current = [lesson[group.id, day, slot, demand.id] for demand in group_demands[group.id]]
-                fixed = int((group.id, day, slot) in fixed_group_slots or (group.id, day, slot) in blocked)
+                fixed = int((group.id, day, slot) in reserved)
+                if fixed:
+                    fixed_slots.append(slot)
                 model.Add(sum(current) + fixed <= 1)
                 occupied.append(sum(current) + fixed)
 
-            # Curator hours and fixed entries participate in the same block:
-            # there can be only one transition from an empty to an occupied slot.
+            # Start a new block only if it can reach an existing block, or
+            # when the entire day is empty. Existing manual gaps may remain
+            # when they cannot be filled, but generation cannot create new ones.
             starts = []
             for slot in range(SLOTS_PER_DAY):
                 current = occupied[slot]
@@ -418,27 +567,51 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
                     previous = occupied[slot - 1]
                     model.Add(start >= current - previous)
                 starts.append(start)
-            model.Add(sum(starts) <= 1)
+            if not fixed_slots:
+                model.Add(sum(starts) <= 1)
+            else:
+                model.Add(sum(starts[:fixed_slots[0] + 1]) <= 1)
+                for left, right in zip(fixed_slots, fixed_slots[1:]):
+                    model.Add(sum(starts[left + 1:right + 1]) <= 1)
+                model.Add(sum(starts[fixed_slots[-1] + 1:]) == 0)
 
             day_pairs = [
                 pair[group.id, day, start, demand.id]
                 for demand in group_demands[group.id]
-                for start in pair_starts[group.id, day]
+                for start in pair_starts[group.id, day, demand.id]
             ]
             model.Add(sum(day_pairs) <= MAX_PAIRS_PER_DAY)
 
-            # A generated day is either empty or contains at least two full
-            # pairs. This prevents isolated one-lesson days while still
-            # allowing a day to remain empty when resources are unavailable.
-            if strict_load:
+            fixed_lessons = sum((group.id, day, slot) in fixed_group_slots for slot in fixed_slots)
+            generated_daily = sum(occupied) - len(fixed_slots)
+            cap = daily_caps[group.id]
+            model.Add(generated_daily <= max(0, min(
+                cap - fixed_lessons, MAX_LESSONS_PER_DAY - len(fixed_slots),
+            )))
+            if day not in group_open_days[group.id] or not max_targets[group.id]:
+                continue
+
+            # Prefer an additional teaching day to extra lessons on a day
+            # that already has classes. The same minimum applies in every pass.
+            min_added = MIN_LESSONS_ON_STARTED_DAY - fixed_lessons
+            if min_added > 0:
                 day_active = model.NewBoolVar(f"active_g{group.id}_d{day}")
-                generated_daily = sum(
-                    lesson[group.id, day, slot, demand.id]
-                    for slot in range(GENERATED_SLOTS_PER_DAY)
-                    for demand in group_demands[group.id]
-                )
-                model.Add(generated_daily >= MIN_LESSONS_ON_STARTED_DAY * day_active)
-                model.Add(generated_daily <= GENERATED_SLOTS_PER_DAY * day_active)
+                model.Add(generated_daily >= min_added * day_active)
+                model.Add(generated_daily <= slot_limit * day_active)
+                days_to_open[group.id].append((day_active, min_added))
+                objective.append(TEACHING_DAY_WEIGHT * day_active)
+
+            # Balance total classes, including fixed entries, then apply
+            # the subject and time-slot preferences.
+            preferred = daily_preferences[group.id]
+            deviation = model.NewIntVar(0, SLOTS_PER_DAY, f"day_deviation_g{group.id}_d{day}")
+            if min_added > 0:
+                model.AddAbsEquality(deviation, generated_daily - (preferred - fixed_lessons) * day_active)
+            else:
+                model.AddAbsEquality(deviation, generated_daily + fixed_lessons - preferred)
+            larger_deviation = model.NewIntVar(0, SLOTS_PER_DAY - 1, f"day_excess_deviation_g{group.id}_d{day}")
+            model.AddMaxEquality(larger_deviation, [deviation - 1, 0])
+            objective.append(-DAILY_DEVIATION_WEIGHT * (deviation + larger_deviation))
 
     # Build resource lists once. The old version repeatedly scanned every
     # group and plan for every teacher, room, day and slot.
@@ -450,22 +623,6 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
             if teacher.id in demand.teacher_ids
         ]
         for teacher in teachers
-    }
-    plan_rooms = {
-        demand.id: (
-            {
-                name.strip() for name in (
-                    demand.plan.room_name or room_by_teacher.get(demand.plan.teacher_id),
-                    demand.plan.room2_name or room_by_teacher.get(demand.plan.teacher2_id),
-                ) if name and name.strip()
-            }
-            if bool(getattr(demand.plan, "requires_room", True)) else set()
-        )
-        for demand in demands
-    }
-    room_capacities = {
-        room.name.strip(): max(1, int(getattr(room, "max_simultaneous_groups", 1) or 1))
-        for room in rooms if room.name and room.name.strip()
     }
     for resource_names in plan_rooms.values():
         for room_name in resource_names:
@@ -490,37 +647,17 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
                 ]
                 if variables:
                     model.Add(sum(variables) <= 1)
-                    if (teacher.id, day, slot) in fixed_teacher_slots:
-                        for variable in variables: model.Add(variable == 0)
-                    if teacher.on_vacation or teacher.is_sick or week in get_teacher_vacation_weeks(teacher):
-                        for variable in variables:
-                            model.Add(variable == 0)
-                    for group, demand in teacher_demands[teacher.id]:
-                        if day < days_by_group[group.id] and not teacher_available(teacher.id, group, day):
-                            model.Add(lesson[group.id, day, slot, demand.id] == 0)
-                    if day + 1 not in get_teacher_working_days(teacher):
-                        for variable in variables:
-                            model.Add(variable == 0)
-                    for group, demand in teacher_demands[teacher.id]:
-                        if day < days_by_group[group.id] and (teacher.id, day, slot) in curator_teacher_slots:
-                            model.Add(lesson[group.id, day, slot, demand.id] == 0)
 
             for room_name, capacity in room_capacities.items():
-                variables = []
-                for group, demand in room_demands[room_name]:
-                    if day >= days_by_group[group.id]:
-                        continue
-                    variable = lesson[group.id, day, slot, demand.id]
-                    variables.append(variable)
-                occupied = (
-                    fixed_room_slot_counts.get((room_name, day, slot), 0)
-                    + curator_room_slot_counts.get((room_name, day, slot), 0)
-                )
+                variables = [
+                    lesson[group.id, day, slot, demand.id]
+                    for group, demand in room_demands[room_name]
+                    if day < days_by_group[group.id]
+                ]
                 if variables:
-                    model.Add(sum(variables) + occupied <= capacity)
+                    model.Add(sum(variables) <= max(0, capacity - room_usage[room_name, day, slot]))
 
-    # A teacher's weekly limit is also a hard constraint. Co-teaching still
-    # counts as one conducted lesson for each of the two teachers.
+    # Existing manual classes count towards each teacher's weekly limit.
     for teacher in teachers:
         teacher_load = [
             lesson[group.id, day, slot, demand.id]
@@ -529,68 +666,57 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
             for slot in range(SLOTS_PER_DAY)
         ]
         if teacher_load:
-            model.Add(sum(teacher_load) <= int(teacher.max_hours_per_week or 30))
+            available_hours = int(teacher.max_hours_per_week or 30) - fixed_teacher_hours[teacher.id]
+            model.Add(sum(teacher_load) <= max(0, available_hours))
 
     for group in groups:
-        available = sum(item.remaining for item in group_demands[group.id])
-        reserved_slots = {
-            (day, slot)
-            for group_id, day, slot in fixed_group_slots | blocked
-            if group_id == group.id and day < days_by_group[group.id]
-        }
-        open_days = [day for day in range(days_by_group[group.id]) if date_available(group, day)]
-        term = terms_by_group[group.id]
-        term_limit = getattr(term, "weekly_hours_limit", None)
-        if term_limit is None:
-            requested = max(0, int(group.weekly_hours or 0) - len(reserved_slots))
-            free_slots = max(0, days_by_group[group.id] * GENERATED_SLOTS_PER_DAY - len(reserved_slots))
-        else:
-            fixed_classes = sum((group.id, day, slot) in fixed_group_slots
-                                for day in open_days for slot in range(SLOTS_PER_DAY))
-            requested = max(0, term_limit - fixed_classes)
-            free_slots = sum((day, slot) not in reserved_slots
-                             for day in open_days for slot in range(GENERATED_SLOTS_PER_DAY))
-        # Fill as many lessons as this week's group norm and free capacity
-        # allow. The previous horizon pacing deliberately left available
-        # hours for later weeks, which made subjects such as PE stay at zero
-        # even when their teachers and sports rooms were free.
-        target = min(available, requested, free_slots)
+        target = targets[group.id]
+        upper = max_targets[group.id]
         total = sum(
             lesson[group.id, day, slot, demand.id]
             for day in range(days_by_group[group.id])
             for slot in range(SLOTS_PER_DAY)
             for demand in group_demands[group.id]
         )
-        model.Add(total == target if strict_load else total <= target)
-        daily_loads = []
-        for day in range(days_by_group[group.id]):
-            daily = sum(
-                lesson[group.id, day, slot, demand.id]
-                for slot in range(SLOTS_PER_DAY)
+        model.Add(total <= upper)
+        if strict_load:
+            model.Add(total >= target)
+        headroom = weekly_headroom[group.id]
+        if upper > max(0, headroom):
+            group_pairs = [
+                pair[group.id, day, start, demand.id]
                 for demand in group_demands[group.id]
-            )
-            reserved_hours = sum((day, slot) in reserved_slots for slot in range(SLOTS_PER_DAY))
-            model.Add(daily <= MAX_LESSONS_PER_DAY - reserved_hours)
-            daily_loads.append(daily)
-        # Spread lessons across all available days when the target allows it.
-        # This is a hard minimum only for the strict pass.  If a teacher or a
-        # room makes the requested weekly load impossible, the fallback must
-        # still build the largest safe partial schedule instead of failing the
-        # whole generation because one day cannot be covered.
-        uncovered_days = [day for day in open_days if not any((group.id, day, slot) in fixed_group_slots for slot in range(SLOTS_PER_DAY))]
-        if strict_load and uncovered_days and target >= len(uncovered_days):
-            for day in uncovered_days:
-                model.Add(daily_loads[day] >= 1)
-        # First consume all available subject hours; only then prefer the
-        # requested group norm. This prevents a half-used subject from being
-        # reported as a shortage while free subject hours still exist.
-        objective.append(100000000 * total)
+                for day in range(days_by_group[group.id])
+                for start in pair_starts[group.id, day, demand.id]
+            ]
+            model.Add(total - 2 * sum(group_pairs) <= max(0, headroom))
+            extra = model.NewIntVar(0, PAIR_OVERTIME_LIMIT, f"overtime_g{group.id}")
+            model.AddMaxEquality(extra, [total - headroom, 0])
+            second_extra = model.NewBoolVar(f"second_overtime_g{group.id}")
+            model.Add(extra <= 1 + second_extra)
+            objective.append(-OVERTIME_HOUR_COST * extra - SECOND_OVERTIME_HOUR_COST * second_extra)
+        unopened = days_to_open[group.id]
+        if strict_load and upper >= sum(min_added for _, min_added in unopened):
+            for day_active, _ in unopened:
+                model.Add(day_active == 1)
+        objective.append(WEEKLY_HOUR_WEIGHT * total)
 
-    model.Maximize(sum(objective))
-    return model, lesson, group_demands, room_by_teacher
+    secondary_objective = sum(objective)
+    model.Maximize(secondary_objective)
+    required_total = sum(required_hours)
+    if required_hours:
+        # Even the largest possible secondary improvement must never trade
+        # away a required hour. Bound that improvement by variable domains.
+        proto = model.Proto()
+        priority = 1 + sum(
+            abs(weight) * (proto.variables[index].domain[-1] - proto.variables[index].domain[0])
+            for index, weight in zip(proto.objective.vars, proto.objective.coeffs)
+        )
+        model.Maximize(priority * required_total + secondary_objective)
+    return model, lesson, group_demands, room_by_teacher, required_total, secondary_objective
 
 
-def solve_global_week(db: Session, week: int, groups, teachers, rooms, course_plans, rules=None, strict_load=True, terms_by_group=None, archived=None):
+def solve_global_week(db: Session, week: int, groups, teachers, rooms, course_plans, rules=None, strict_load=True, terms_by_group=None, archived=None, supplement=False):
     rules = rules or []
     terms_by_group = terms_by_group or {}
     demands = build_subject_demands(db, groups, course_plans, rules, week, terms_by_group, archived)
@@ -602,23 +728,49 @@ def solve_global_week(db: Session, week: int, groups, teachers, rooms, course_pl
     if not active_groups:
         return True, f"Неделя {week}: все группы заархивированы или часы закончились."
 
-    model, lesson, group_demands, room_by_teacher = make_model(
+    model, lesson, group_demands, room_by_teacher, required_total, secondary_objective = make_model(
         db, week, active_groups, teachers, rooms,
         [item for item in demands if item.group_id in {group.id for group in active_groups}],
-        strict_load, terms_by_group,
+        strict_load, terms_by_group, supplement=supplement,
     )
     cp_solver = cp_model.CpSolver()
-    # Ten lesson slots and the four-pair objective produce a larger model.
-    # Give CP-SAT enough time to find a feasible weekly layout before using
-    # the relaxed fallback.
-    cp_solver.parameters.max_time_in_seconds = 10.0
+    # Give CP-SAT time to improve the weekly layout before accepting a
+    # feasible solution or trying the relaxed fallback.
+    cp_solver.parameters.max_time_in_seconds = 3.0 if supplement else 10.0
     cp_solver.parameters.num_search_workers = 8
     status = cp_solver.Solve(model)
+    if status == cp_model.UNKNOWN and not strict_load and not supplement:
+        # Presolve can spend the entire search budget on a crowded week.
+        # Retry the same constraints with a direct search before moving on.
+        cp_solver.parameters.cp_model_presolve = False
+        cp_solver.parameters.max_time_in_seconds = 5.0
+        status = cp_solver.Solve(model)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        if not strict_load and status == cp_model.UNKNOWN:
+            return True, f"Неделя {week}: дополнительные часы не найдены за отведённое время."
         if strict_load:
             return solve_global_week(db, week, groups, teachers, rooms, course_plans, rules, strict_load=False, terms_by_group=terms_by_group, archived=archived)
         reason = "решатель не успел найти вариант" if status == cp_model.UNKNOWN else "ограничения несовместимы"
         return False, f"Неделя {week}: {reason}; расписание не изменено. Проверьте нагрузку, доступность преподавателей и субботы групп."
+
+    if status == cp_model.FEASIBLE and not supplement and not isinstance(required_total, int):
+        # Keep the required hours found in the priority search and give
+        # the ordinary timetable its own search budget on crowded weeks.
+        required_found = cp_solver.Value(required_total)
+        model.Add(required_total >= required_found)
+        model.Maximize(secondary_objective)
+        for index in range(len(model.Proto().variables)):
+            variable = model.GetIntVarFromProtoIndex(index)
+            model.AddHint(variable, cp_solver.Value(variable))
+        refined_solver = cp_model.CpSolver()
+        refined_solver.parameters.num_search_workers = cp_solver.parameters.num_search_workers
+        refined_solver.parameters.max_time_in_seconds = 5.0
+        refined_status = refined_solver.Solve(model)
+        if refined_status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            before = (required_found, cp_solver.Value(secondary_objective))
+            after = (refined_solver.Value(required_total), refined_solver.Value(secondary_objective))
+            if after > before:
+                cp_solver = refined_solver
 
     for group in active_groups:
         year = db.query(models.AcademicYear).filter_by(id=terms_by_group[group.id].academic_year_id).first()
@@ -652,36 +804,43 @@ def solve_global_week(db: Session, week: int, groups, teachers, rooms, course_pl
     return True, f"Неделя {week}: создано безопасное расписание."
 
 
+def generation_year(db, academic_year_id=None):
+    if academic_year_id is not None:
+        return db.get(models.AcademicYear, academic_year_id)
+    return db.query(models.AcademicYear).order_by(
+        models.AcademicYear.is_active.desc(), models.AcademicYear.start_date.desc(), models.AcademicYear.id.desc(),
+    ).first()
+
+
+def generation_terms(db, year, term_number=None):
+    if year is None:
+        return []
+    query = db.query(models.GroupTerm).filter_by(
+        academic_year_id=year.id, is_active=True, is_locked=False,
+    )
+    if term_number is not None:
+        query = query.filter_by(term_number=term_number)
+    return query.order_by(models.GroupTerm.start_date, models.GroupTerm.id).all()
+
+
 def trigger_global_generation(
     db: Session,
     approve_adjustments: bool = False,
     term_number: int | None = None,
     progress: Callable[[int, int], None] | None = None,
+    academic_year_id: int | None = None,
 ):
+    year = generation_year(db, academic_year_id)
+    if year is None:
+        return False, "Учебный год не выбран. Создайте учебный год и периоды занятий."
+    unlocked_terms = generation_terms(db, year, term_number)
+    if not unlocked_terms:
+        return False, f"В учебном году «{year.name}» нет подходящих открытых семестров."
+    if any(not term.start_date or not term.end_date or term.end_date < term.start_date for term in unlocked_terms):
+        return False, "Проверьте даты открытых семестров перед генерацией."
     teachers = db.query(models.Teacher).filter_by(is_active=True).all()
     groups = db.query(models.Group).all()
     rooms = db.query(models.Room).all()
-    terms = db.query(models.GroupTerm).filter_by(is_active=True).all()
-    # Backfill the first period for legacy groups created before semester support.
-    active_year = db.query(models.AcademicYear).filter_by(is_active=True).first()
-    if not active_year:
-        active_year = models.AcademicYear(name="2026–2027", start_date=date(2026, 9, 1), end_date=date(2027, 8, 31), is_active=True)
-        db.add(active_year); db.flush()
-    existing_groups = {term.group_id for term in terms}
-    for group in db.query(models.Group).all():
-        if group.id in existing_groups:
-            continue
-        weeks = max(1, int(group.semester_weeks or 20))
-        term = models.GroupTerm(academic_year_id=active_year.id, group_id=group.id, term_number=1, name="1 семестр", start_week=1, weeks=weeks, start_date=active_year.start_date, end_date=active_year.start_date + timedelta(days=weeks * 7 - 1), is_active=True, is_locked=False)
-        db.add(term); db.flush()
-        db.query(models.CoursePlan).filter(models.CoursePlan.group_id == group.id, models.CoursePlan.term_id.is_(None)).update({"term_id": term.id}, synchronize_session=False)
-        db.query(models.ScheduleEntry).filter(models.ScheduleEntry.group_id == group.id, models.ScheduleEntry.term_id.is_(None)).update({"term_id": term.id}, synchronize_session=False)
-        terms.append(term)
-    db.flush()
-    unlocked_terms = [term for term in terms if not term.is_locked and (term_number is None or term.term_number == term_number)]
-    if not unlocked_terms:
-        selected = f"{term_number}-й семестр" if term_number else "выбранные семестры"
-        return False, f"Нет открытых семестров для генерации: {selected}. Завершённые семестры доступны только для ручного редактирования."
     course_plans = db.query(models.CoursePlan).filter(models.CoursePlan.term_id.in_([term.id for term in unlocked_terms])).all()
     rules = db.query(models.AlgorithmRule).filter_by(is_active=True).all()
     if not groups:
@@ -711,32 +870,47 @@ def trigger_global_generation(
             db.delete(entry)
     db.flush()
 
-    max_weeks = max(term.start_week + term.weeks - 1 for term in unlocked_terms)
-    weeks = [
-        week for week in range(1, max_weeks + 1)
-        if any(term.start_week <= week < term.start_week + term.weeks for term in unlocked_terms)
-    ]
+    # Distinct periods for one group can share a calendar week without
+    # sharing dates. Solve those periods in separate batches so neither
+    # disappears and the second sees reservations made by the first.
+    week_buckets = {}
+    for term in unlocked_terms:
+        for week in term_calendar_weeks(year, term):
+            week_buckets.setdefault(week, {}).setdefault(term.group_id, []).append(term)
+    archived_by_week = {}
+    for group_id, week, _ in archived:
+        archived_by_week.setdefault(week, set()).add(group_id)
+    weekly_scope = []
+    for week, buckets in sorted(week_buckets.items()):
+        for layer in range(max(map(len, buckets.values()))):
+            terms_by_group = {group_id: terms[layer] for group_id, terms in buckets.items() if layer < len(terms)}
+            active_groups = [group for group in groups if group.id in terms_by_group]
+            weekly_scope.append((week, active_groups, terms_by_group, archived_by_week.get(week, set())))
+
+    # Revisit weeks after the main pass without moving its scheduled entries.
+    total_steps = len(weekly_scope) * 2
     if progress:
-        progress(0, len(weeks))
-    for completed, week in enumerate(weeks, 1):
-        terms_by_group = {term.group_id: term for term in unlocked_terms if term.start_week <= week < term.start_week + term.weeks}
-        active_groups = [group for group in groups if group.id in terms_by_group]
-        if active_groups:
-            archived_groups = {
-                group_id for group_id, archived_week, academic_year_id in archived
-                if archived_week == week
-                and terms_by_group.get(group_id)
-                and terms_by_group[group_id].academic_year_id == academic_year_id
-            }
-            success, message = solve_global_week(
-                db, week, active_groups, teachers, rooms, course_plans, rules,
-                strict_load=True, terms_by_group=terms_by_group,
-                archived=archived_groups,
-            )
-            if not success:
-                return False, message
+        progress(0, total_steps)
+
+    for completed, (week, active_groups, terms_by_group, archived_groups) in enumerate(weekly_scope, 1):
+        success, message = solve_global_week(
+            db, week, active_groups, teachers, rooms, course_plans, rules,
+            terms_by_group=terms_by_group, archived=archived_groups,
+        )
+        if not success:
+            return False, message
         if progress:
-            progress(completed, len(weeks))
+            progress(completed, total_steps)
+
+    for completed, (week, active_groups, terms_by_group, archived_groups) in enumerate(reversed(weekly_scope), len(weekly_scope) + 1):
+        success, message = solve_global_week(
+            db, week, active_groups, teachers, rooms, course_plans, rules,
+            strict_load=False, terms_by_group=terms_by_group, archived=archived_groups, supplement=True,
+        )
+        if not success:
+            return False, message
+        if progress:
+            progress(completed, total_steps)
 
     shortages = []
     consumed = consumed_hours_by_plan(db)
@@ -749,7 +923,7 @@ def trigger_global_generation(
             shortages.append(f"Гр. {group.number if group else plan.group_id}, {plan.subject_name}: не доставлено {missing} ч.")
 
     selected = f"{term_number}-го семестра" if term_number else "всех открытых семестров"
-    result = f"Расписание создано для {selected} до {max_weeks}-й календарной недели без накладок."
+    result = f"Расписание создано для {selected} учебного года «{year.name}» до {max(week_buckets)}-й календарной недели."
     if shortages:
         result += "\n\nНЕДОСТАВЛЕННЫЕ ЧАСЫ — измените планы вручную:\n" + "\n".join(shortages)
     db.commit()

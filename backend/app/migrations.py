@@ -82,11 +82,22 @@ def _apply_0001(engine: Engine) -> None:
         connection.execute(text(
             "UPDATE users SET is_admin = CASE WHEN role = 'owner' THEN 1 ELSE 0 END"
         ))
-        connection.execute(text(
-            "UPDATE group_terms SET start_date = COALESCE(start_date, '2026-09-01'), "
-            "end_date = COALESCE(end_date, date('2026-09-01', '+' || "
-            "(start_week + weeks - 2) || ' days'))"
-        ))
+        connection.execute(text("""
+            UPDATE group_terms AS term
+            SET start_date = COALESCE(term.start_date, (
+                    SELECT max(year.start_date, date(year.start_date,
+                        printf('%+d days', (term.start_week - 1) * 7 -
+                            (CAST(strftime('%w', year.start_date) AS INTEGER) + 6) % 7)))
+                    FROM academic_years AS year WHERE year.id = term.academic_year_id
+                )),
+                end_date = COALESCE(term.end_date, (
+                    SELECT min(year.end_date, date(year.start_date,
+                        printf('%+d days', (term.start_week + term.weeks - 1) * 7 - 1 -
+                            (CAST(strftime('%w', year.start_date) AS INTEGER) + 6) % 7)))
+                    FROM academic_years AS year WHERE year.id = term.academic_year_id
+                ))
+            WHERE term.start_date IS NULL OR term.end_date IS NULL
+        """))
         connection.execute(text(
             "UPDATE course_plans SET term_id = (SELECT id FROM group_terms "
             "WHERE group_terms.group_id = course_plans.group_id "

@@ -21,7 +21,7 @@ class RoomOut(RoomBase):
 
 class GroupBase(BaseModel):
     number: int
-    course: int = 1
+    course: int = Field(default=1, ge=1)
     has_saturday: bool = False
     weekly_hours: int = 30
     semester_weeks: int = 20
@@ -39,7 +39,7 @@ class GroupOut(GroupBase):
 
 class GroupScheduleSetting(BaseModel):
     group_id: int
-    weekly_hours: int = Field(ge=1, le=54)
+    weekly_hours: int = Field(ge=1, le=72)
     has_saturday: bool
 
 
@@ -170,7 +170,8 @@ class GroupTermBase(BaseModel):
     is_active: bool = True
 
 
-class GroupTermCreate(GroupTermBase): pass
+class GroupTermCreate(GroupTermBase):
+    weekly_hours_limit: Optional[int] = Field(default=None, ge=1, le=72)
 
 
 class GroupTermOut(GroupTermBase):

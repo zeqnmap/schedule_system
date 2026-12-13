@@ -12,7 +12,7 @@ createApp({ render: window.elunaviRenders["vedomost.html"], setup() {
         if (!source.length) return null;
         return { start: source.reduce((min, item) => item.start_date < min ? item.start_date : min, source[0].start_date), end: source.reduce((max, item) => item.end_date > max ? item.end_date : max, source[0].end_date) };
     });
-    const calendarMonthDate = computed(() => new Date(`${calendarMonth.value || currentRange.value?.start || '2026-09-01'}T00:00:00`));
+    const calendarMonthDate = computed(() => new Date(`${calendarMonth.value || currentRange.value?.start || new Date().toISOString().slice(0, 10)}T00:00:00`));
     const monthTitle = computed(() => calendarMonthDate.value.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }));
     const calendarDays = computed(() => {
         if (!currentRange.value) return [];

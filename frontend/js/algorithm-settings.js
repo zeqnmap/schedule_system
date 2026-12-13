@@ -11,9 +11,10 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
     const days = ['', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
     const form = ref({ subject_name: '', course: 1, group_id: null, term_number: null, weekly_hours: 3, lesson_mode: 'auto' });
     const courses = computed(() => [...new Set(groups.value.map(group => group.course))].sort((a, b) => a - b));
+    const termNumbers = computed(() => [...new Set(groupTerms.value.map(term => term.term_number))].sort((a, b) => a - b));
     const activeYear = computed(() => years.value.find(year => year.is_active) || null);
     const localDate = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
-    const selectedMonth = computed(() => new Date(`${calendarMonth.value || activeYear.value?.start_date?.slice(0, 7) || '2026-09'}-01T00:00:00`));
+    const selectedMonth = computed(() => new Date(`${calendarMonth.value || activeYear.value?.start_date?.slice(0, 7) || new Date().toISOString().slice(0, 7)}-01T00:00:00`));
     const calendarTitle = computed(() => selectedMonth.value.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }));
     const selectedGroup = computed(() => groups.value.find(group => String(group.id) === calendarScope.value) || null);
     const selectedGroupTerms = computed(() => activeYear.value && selectedGroup.value ? groupTerms.value.filter(term => Number(term.group_id) === Number(selectedGroup.value.id) && Number(term.academic_year_id) === Number(activeYear.value.id)) : []);
@@ -98,7 +99,7 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
     const removeCuratorHour = async item => { try { await request(`/curator-hours/${item.id}`, { method: 'DELETE' }); await load(); } catch (err) { error.value = err.message; } };
     const scopeLabel = rule => rule.group_id ? `Группа ${groups.value.find(group => group.id === rule.group_id)?.number || rule.group_id}` : `${rule.course} курс`;
     const termLabel = rule => rule.term_number ? `${rule.term_number} семестр` : 'Все семестры';
-    const modeLabel = mode => ({ auto: 'Авто: пары и уроки', lessons: 'Только уроки', pairs: 'Только пары', pair_and_lesson: '1 пара + 1 урок' })[mode] || mode;
+    const modeLabel = mode => ({ auto: 'Авто (пары)', lessons: 'Только уроки', pairs: 'Только пары', pair_and_lesson: '1 пара + 1 урок' })[mode] || mode;
     const availableCuratorRooms = (groupId, index = 0) => {
         const currentTime = curatorForms.value[index] || curatorForms.value[0];
         const overlaps = (first, second) => first && second
@@ -113,5 +114,5 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
         const current = curatorAssignments.value[groupId]?.[index]?.room_name;
         return rooms.value.filter(room => room.name === current || !selectedElsewhere.has(room.name));
     };
-    onMounted(load); return { subjects, groups, teachers, rooms, rules, curatorHours, curatorAssignments, days, daysOff, curatorCount, curatorForms, curatorForm: curatorForms.value[0], error, notice, curatorNotice, curatorError, scope, form, courses, calendarScope, calendarMonth, calendarTitle, calendarDays, groupBreaks, breakRangeStart, selectCalendarScope, toggleCalendarDay, formatBreakDate, load, createRule, removeRule, createCuratorHours, createCuratorHour, removeCuratorHour, previousMonth, nextMonth, scopeLabel, termLabel, modeLabel, availableCuratorRooms, generatedDeleteMode, generatedDeletePassword, generatedDeleteError, generatedDeleteNotice, generatedDeleteBusy, deleteYearId, years, deleteGeneratedSchedule };
+    onMounted(load); return { subjects, groups, teachers, rooms, rules, curatorHours, curatorAssignments, days, daysOff, curatorCount, curatorForms, curatorForm: curatorForms.value[0], error, notice, curatorNotice, curatorError, scope, form, courses, termNumbers, calendarScope, calendarMonth, calendarTitle, calendarDays, groupBreaks, breakRangeStart, selectCalendarScope, toggleCalendarDay, formatBreakDate, load, createRule, removeRule, createCuratorHours, createCuratorHour, removeCuratorHour, previousMonth, nextMonth, scopeLabel, termLabel, modeLabel, availableCuratorRooms, generatedDeleteMode, generatedDeletePassword, generatedDeleteError, generatedDeleteNotice, generatedDeleteBusy, deleteYearId, years, deleteGeneratedSchedule };
 } }).mount('#app');

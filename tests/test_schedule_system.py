@@ -4,7 +4,7 @@ import io
 import os
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -119,7 +119,14 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(self.client.get("/auth/me").status_code, 401)
         self.client.cookies.clear()
         login = {"login": "test-admin", "password": "admin-password"}
-        self.assertEqual(self.client.post("/auth/login", json=login).status_code, 401)
+        with CsrfTestClient(main.app, client=("other-login-peer", 1234)) as other:
+            wrong_password = other.post("/auth/login", json={**login, "password": "wrong"})
+        self.assertEqual(wrong_password.status_code, 401)
+        self.assertNotIn("X-Login-Step", wrong_password.headers)
+        challenge = self.client.post("/auth/login", json=login)
+        self.assertEqual(challenge.status_code, 401)
+        self.assertEqual(challenge.headers["X-Login-Step"], "verification")
+        self.assertNotIn("schedule_session", challenge.cookies)
         login["code"] = pyotp.TOTP(secret).at(now + 30)
         with patch("backend.app.security.time.time", return_value=now + 30):
             self.assertEqual(self.client.post("/auth/login", json=login).status_code, 200)
@@ -624,7 +631,7 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(year["peak_week_start"], "2026-08-31")
         self.assertEqual(workload(other_teacher.id, term_number=1)["total_semester_hours"], 8)
         self.assertEqual(workload(other_teacher.id, term_number=2)["subject_loads"], [])
-        self.assertEqual(self.client.get("/teachers-workload/?term_number=3").status_code, 422)
+        self.assertEqual(self.client.get("/teachers-workload/?term_number=0").status_code, 422)
 
     def test_academic_year_create_update_and_activate(self):
         self.fixture(with_plan=False)
@@ -896,7 +903,8 @@ class ScheduleSystemTests(unittest.TestCase):
         plan = SimpleNamespace(auto_schedule=False, requires_room=False)
         self.assertFalse(plan.auto_schedule)
         self.assertFalse(plan.requires_room)
-        self.assertEqual(solver.mode_limits(SimpleNamespace(mode="pairs"), 5), (2, 1))
+        self.assertEqual(solver.mode_limits(SimpleNamespace(mode="pairs"), 5), (2, 0))
+        self.assertEqual(solver.mode_limits(SimpleNamespace(mode="auto"), 5), (2, 0))
         self.assertEqual(solver.mode_limits(SimpleNamespace(mode="lessons"), 3), (0, 3))
 
     def test_validate_rules_reports_missing_scope_and_duplicate_plan(self):
@@ -920,18 +928,232 @@ class ScheduleSystemTests(unittest.TestCase):
 
     def test_cp_sat_places_hours_without_group_teacher_or_room_collisions(self):
         item = self.fixture()
+        item.plan.total_hours = 4
+        self.db.commit()
         success, message = solver.solve_global_week(
             self.db, 1, [item.group], [item.teacher], [item.room],
             [item.plan], rules=[], terms_by_group={item.group.id: item.term},
         )
         self.assertTrue(success, message)
         entries = self.db.query(models.ScheduleEntry).all()
-        self.assertEqual(len(entries), 2)
+        self.assertEqual(len(entries), 4)
         self.assertTrue(all(entry.is_generated for entry in entries))
         self.assertTrue(all(entry.schedule_date is not None for entry in entries))
         self.assertEqual(len({(e.group_id, e.day_of_week, e.time_slot) for e in entries}), len(entries))
         self.assertEqual(len({(e.teacher_id, e.day_of_week, e.time_slot) for e in entries}), len(entries))
         self.assertEqual(len({(e.room_name, e.day_of_week, e.time_slot) for e in entries}), len(entries))
+
+    def test_cp_sat_never_opens_a_day_with_one_pair_in_any_pass(self):
+        item = self.fixture()
+        item.group.weekly_hours = 4
+        item.term.end_date = item.term.start_date
+        self.db.add(models.CuratorHour(day_of_week=2, time_slot=1, duration=2))
+        self.db.commit()
+
+        for hours in (1, 2, 3):
+            item.plan.total_hours = hours
+            for strict_load, supplement in ((True, False), (False, False), (False, True)):
+                with self.subTest(hours=hours, strict_load=strict_load, supplement=supplement):
+                    success, message = solver.solve_global_week(
+                        self.db, 1, [item.group], [item.teacher], [item.room], [item.plan],
+                        strict_load=strict_load, terms_by_group={item.group.id: item.term},
+                        supplement=supplement,
+                    )
+                    self.assertTrue(success, message)
+                    self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
+
+    def test_cp_sat_spreads_hours_evenly_across_as_many_days_as_possible(self):
+        item = self.fixture()
+        item.year.start_date = item.term.start_date = date(2026, 8, 31)
+        item.term.end_date = date(2026, 9, 4)
+        item.teacher.max_hours_per_week = 40
+        self.db.commit()
+
+        cases = (
+            (14, 14, None, [4, 4, 6]),
+            (18, 30, None, [4] * 5),
+            (25, 25, None, [4, 4, 4, 6, 6]),
+            (30, 50, None, [6] * 5),
+            (33, 50, None, [6, 6, 6, 8, 8]),
+            (33, 50, 33, [6, 6, 6, 6, 8]),
+        )
+        for norm, plan_hours, term_limit, expected in cases:
+            for strict_load in (True, False):
+                with self.subTest(norm=norm, term_limit=term_limit, strict_load=strict_load):
+                    self.db.query(models.ScheduleEntry).delete()
+                    item.group.weekly_hours = norm
+                    item.plan.total_hours = plan_hours
+                    item.term.weekly_hours_limit = term_limit
+                    self.db.flush()
+                    success, message = solver.solve_global_week(
+                        self.db, 1, [item.group], [item.teacher], [item.room], [item.plan],
+                        strict_load=strict_load, terms_by_group={item.group.id: item.term},
+                    )
+                    self.assertTrue(success, message)
+                    slots_by_day = {}
+                    for entry in self.db.query(models.ScheduleEntry):
+                        slots_by_day.setdefault(entry.day_of_week, []).append(entry.time_slot)
+                    self.assertEqual(sorted(map(len, slots_by_day.values())), expected)
+                    for slots in slots_by_day.values():
+                        self.assertEqual(max(slots) - min(slots) + 1, len(slots))
+
+    def test_cp_sat_can_fill_a_ninth_slot_if_a_rule_allows_one_lesson(self):
+        item = self.fixture()
+        item.group.weekly_hours = 9
+        item.plan.total_hours = 9
+        item.term.end_date = item.term.start_date
+        single = models.CoursePlan(
+            subject_name="Отдельный урок", total_hours=1, group_id=item.group.id,
+            term_id=item.term.id, academic_year_id=item.year.id,
+            teacher_id=item.teacher.id, room_name=item.room.name,
+        )
+        rule = models.AlgorithmRule(
+            group_id=item.group.id, subject_name=single.subject_name,
+            weekly_hours=1, lesson_mode="lessons",
+        )
+        self.db.add_all([single, rule])
+        self.db.commit()
+
+        success, message = solver.solve_global_week(
+            self.db, 1, [item.group], [item.teacher], [item.room], [item.plan, single],
+            rules=[rule], terms_by_group={item.group.id: item.term},
+        )
+
+        self.assertTrue(success, message)
+        rows = self.db.query(models.ScheduleEntry).order_by(models.ScheduleEntry.time_slot).all()
+        self.assertEqual([row.time_slot for row in rows], list(range(1, 10)))
+        self.assertEqual([row.subject_name for row in rows], [item.plan.subject_name] * 8 + [single.subject_name])
+
+    def test_cp_sat_keeps_manual_gaps_from_blocking_other_days(self):
+        item = self.fixture()
+        item.group.weekly_hours = 6
+        item.plan.total_hours = 4
+        item.term.end_date = date(2026, 9, 2)
+        item.teacher.working_days = "3"
+        self.db.add_all([
+            models.ScheduleEntry(
+                week_number=1, day_of_week=2, time_slot=slot,
+                group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+                subject_name="Ручное занятие", room_name=item.room.name, is_generated=False,
+            )
+            for slot in (1, 12)
+        ])
+        self.db.commit()
+
+        success, message = solver.solve_global_week(
+            self.db, 1, [item.group], [item.teacher], [item.room], [item.plan],
+            terms_by_group={item.group.id: item.term},
+        )
+
+        self.assertTrue(success, message)
+        entries = self.db.query(models.ScheduleEntry).order_by(
+            models.ScheduleEntry.day_of_week, models.ScheduleEntry.time_slot,
+        ).all()
+        self.assertEqual(
+            [(entry.day_of_week, entry.time_slot, entry.is_generated) for entry in entries],
+            [(2, 1, False), (2, 12, False)] + [(3, slot, True) for slot in range(1, 5)],
+        )
+
+    def test_cp_sat_supplement_fills_leftover_hour_next_to_an_existing_pair(self):
+        item = self.fixture()
+        item.group.weekly_hours = 4
+        item.plan.total_hours = 3
+        item.term.end_date = item.term.start_date
+        self.db.add(models.ScheduleEntry(
+            week_number=1, day_of_week=2, time_slot=4,
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            subject_name="Ручное занятие", room_name=item.room.name, is_generated=False,
+        ))
+        rule = models.AlgorithmRule(
+            group_id=item.group.id, subject_name=item.plan.subject_name,
+            weekly_hours=3, lesson_mode="pair_and_lesson",
+        )
+        self.db.add(rule)
+        self.db.add_all([
+            models.ScheduleEntry(
+                week_number=1, day_of_week=2, time_slot=slot,
+                group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+                subject_name=item.plan.subject_name, teacher_id=item.teacher.id,
+                room_name=item.room.name, is_generated=True,
+            )
+            for slot in (2, 3)
+        ])
+        self.db.commit()
+        original_ids = {row.id for row in self.db.query(models.ScheduleEntry)}
+
+        success, message = solver.solve_global_week(
+            self.db, 1, [item.group], [item.teacher], [item.room], [item.plan],
+            rules=[rule], strict_load=False, terms_by_group={item.group.id: item.term},
+            supplement=True,
+        )
+
+        self.assertTrue(success, message)
+        entries = self.db.query(models.ScheduleEntry).order_by(models.ScheduleEntry.time_slot).all()
+        self.assertEqual([entry.time_slot for entry in entries], [1, 2, 3, 4])
+        self.assertEqual({entry.id for entry in entries[1:]}, original_ids)
+
+    def test_cp_sat_gives_required_hours_capacity_before_other_subjects(self):
+        item = self.fixture()
+        item.term.end_date = item.term.start_date
+        item.term.weekly_hours_limit = 4
+        item.plan.total_hours = 12
+        required = models.CoursePlan(
+            subject_name="Обязательный предмет", total_hours=12, group_id=item.group.id,
+            term_id=item.term.id, academic_year_id=item.year.id,
+            teacher_id=item.teacher.id, room_name=item.room.name,
+        )
+        rule = models.AlgorithmRule(
+            group_id=item.group.id, subject_name=required.subject_name,
+            weekly_hours=2, lesson_mode="pairs",
+        )
+        self.db.add_all([required, rule])
+        self.db.commit()
+
+        for strict_load in (True, False):
+            with self.subTest(strict_load=strict_load):
+                self.db.query(models.ScheduleEntry).delete()
+                success, message = solver.solve_global_week(
+                    self.db, 1, [item.group], [item.teacher], [item.room], [item.plan, required],
+                    rules=[rule], strict_load=strict_load,
+                    terms_by_group={item.group.id: item.term},
+                )
+                self.assertTrue(success, message)
+                rows = self.db.query(models.ScheduleEntry).order_by(models.ScheduleEntry.time_slot).all()
+                self.assertEqual(len(rows), 4)
+                self.assertEqual(sum(row.subject_name == required.subject_name for row in rows), 2)
+                self.assertEqual([row.time_slot for row in rows], [1, 2, 3, 4])
+
+    def test_cp_sat_counts_manual_and_generated_hours_toward_the_weekly_rule(self):
+        item = self.fixture()
+        item.group.weekly_hours = 8
+        item.term.end_date = item.term.start_date
+        item.plan.total_hours = 12
+        rule = models.AlgorithmRule(
+            group_id=item.group.id, subject_name=item.plan.subject_name,
+            weekly_hours=4, lesson_mode="pairs",
+        )
+        self.db.add(rule)
+        self.db.add_all([
+            models.ScheduleEntry(
+                week_number=1, day_of_week=2, time_slot=slot,
+                group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+                subject_name=item.plan.subject_name, teacher_id=item.teacher.id,
+                room_name=item.room.name, is_generated=slot > 2,
+            )
+            for slot in (1, 2, 3, 4)
+        ])
+        self.db.commit()
+
+        success, message = solver.solve_global_week(
+            self.db, 1, [item.group], [item.teacher], [item.room], [item.plan],
+            rules=[rule], strict_load=False, terms_by_group={item.group.id: item.term},
+            supplement=True,
+        )
+
+        self.assertTrue(success, message)
+        rows = self.db.query(models.ScheduleEntry).all()
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(sum(row.is_generated for row in rows), 2)
 
     def test_cp_sat_uses_configured_room_capacity_for_any_subject_names(self):
         item = self.fixture(with_plan=False)
@@ -1077,6 +1299,7 @@ class ScheduleSystemTests(unittest.TestCase):
 
     def test_cp_sat_respects_teacher_working_days(self):
         item = self.fixture()
+        item.plan.total_hours = 4
         item.teacher.working_days = "3"
         self.db.commit()
         success, message = solver.solve_global_week(self.db, 1, [item.group], [item.teacher], [item.room], [item.plan], terms_by_group={item.group.id: item.term})
@@ -1085,16 +1308,20 @@ class ScheduleSystemTests(unittest.TestCase):
 
     def test_cp_sat_respects_weekend_and_academic_day_off(self):
         item = self.fixture()
+        item.plan.total_hours = 4
         item.year.start_date = date(2026, 9, 1)
         self.db.add(models.AcademicDayOff(academic_year_id=item.year.id, day_date=date(2026, 9, 2), title="Holiday"))
         self.db.commit()
         success, message = solver.solve_global_week(self.db, 1, [item.group], [item.teacher], [item.room], [item.plan], terms_by_group={item.group.id: item.term})
         self.assertTrue(success, message)
-        self.assertNotIn(date(2026, 9, 2), {entry.schedule_date for entry in self.db.query(models.ScheduleEntry)})
-        self.assertNotIn(6, {entry.day_of_week for entry in self.db.query(models.ScheduleEntry)})
+        entries = self.db.query(models.ScheduleEntry).all()
+        self.assertEqual(len(entries), 4)
+        self.assertNotIn(date(2026, 9, 2), {entry.schedule_date for entry in entries})
+        self.assertNotIn(6, {entry.day_of_week for entry in entries})
 
     def test_cp_sat_respects_teacher_week_vacation_and_room_assignment(self):
         item = self.fixture()
+        item.plan.total_hours = 4
         item.teacher.vacation_weeks = "1"
         self.db.commit()
         success, message = solver.solve_global_week(self.db, 1, [item.group], [item.teacher], [item.room], [item.plan], terms_by_group={item.group.id: item.term})
@@ -1111,11 +1338,82 @@ class ScheduleSystemTests(unittest.TestCase):
 
     def test_generate_endpoint_rejects_invalid_term_and_generates_schedule(self):
         item = self.fixture()
-        invalid = self.client.post("/generate_schedule/?term_number=3")
+        item.plan.total_hours = 4
+        self.db.commit()
+        invalid = self.client.post("/generate_schedule/?term_number=0")
         self.assertEqual(invalid.status_code, 400)
         response = self.client.post("/generate_schedule/?term_number=1")
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(self.db.query(models.ScheduleEntry).filter_by(term_id=item.term.id).count(), 2)
+        self.assertEqual(self.db.query(models.ScheduleEntry).filter_by(term_id=item.term.id).count(), 4)
+
+    def test_generation_requires_a_real_academic_year(self):
+        response = self.client.post("/generate_schedule/")
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertIn("Учебный год", response.json()["detail"])
+        self.assertEqual(self.db.query(models.AcademicYear).count(), 0)
+
+    def test_portable_generation_keeps_other_years_and_both_periods_in_one_week(self):
+        existing = self.fixture()
+        existing.group.number = 9005
+        existing.group.course = 5
+        self.db.add(models.ScheduleEntry(
+            week_number=1, day_of_week=2, time_slot=1, group_id=existing.group.id,
+            term_id=existing.term.id, academic_year_id=existing.year.id,
+            subject_name="Сохранённое расписание", is_generated=True,
+        ))
+        self.db.commit()
+        start = date.fromisocalendar(2032, 15, 1)
+        finish = start + timedelta(days=100)
+        def create(path, payload):
+            result = self.client.post(path, json=payload)
+            self.assertEqual(result.status_code, 200, result.text)
+            return result.json()["id"]
+
+        year = create("/academic-years/", {
+            "name": "Весенний цикл 2032", "start_date": start.isoformat(),
+            "end_date": finish.isoformat(), "is_active": False,
+        })
+        teacher = create("/teachers/", {"name": "Учебный преподаватель Б.", "working_days": "1,2,4,5"})
+        create("/rooms/", {"name": "Лаборатория композитов"})
+        create("/academic-days-off/", {"academic_year_id": year, "day_date": start.isoformat(), "title": "Выходной"})
+        for number, dates, subject in (
+            (1, (0, 1), "Испытания композитов"),
+            (3, (3, 4), "Морская навигация"),
+        ):
+            term = create("/group-terms/", {
+                "group_id": existing.group.id, "academic_year_id": year,
+                "term_number": number, "name": f"Блок {number}",
+                "start_date": (start + timedelta(days=dates[0])).isoformat(),
+                "end_date": (start + timedelta(days=dates[1])).isoformat(),
+                "weekly_hours_limit": 4,
+            })
+            create("/subjects/", {"name": subject})
+            create("/course_plans/", {
+                "group_id": existing.group.id, "term_id": term, "total_hours": 4,
+                "subject_name": subject, "teacher_id": teacher,
+                "room_name": "Лаборатория композитов",
+            })
+            create("/algorithm-rules/", {
+                "group_id": existing.group.id, "term_number": number,
+                "subject_name": subject, "weekly_hours": 4, "lesson_mode": "pairs",
+            })
+
+        preflight = self.client.get(f"/generate_schedule/preflight?academic_year_id={year}&term_number=3")
+        self.assertTrue(preflight.json()["ready"], preflight.text)
+        response = self.client.post(f"/generate_schedule/?academic_year_id={year}")
+        self.assertEqual(response.status_code, 200, response.text)
+        actual = self.db.query(models.ScheduleEntry).filter_by(academic_year_id=year).all()
+        self.assertEqual(len(actual), 8)
+        self.assertTrue(all(row.teacher_id == teacher and row.room_name == "Лаборатория композитов" for row in actual))
+        self.assertTrue(all(row.schedule_date > start and row.week_number == 1 for row in actual))
+        self.assertEqual({row.subject_name for row in actual}, {"Испытания композитов", "Морская навигация"})
+        old = self.db.query(models.ScheduleEntry).filter_by(academic_year_id=existing.year.id).one()
+        self.assertEqual(old.subject_name, "Сохранённое расписание")
+        statement = self.client.get(f"/teachers-workload/?academic_year_id={year}&term_number=3")
+        self.assertEqual(statement.status_code, 200, statement.text)
+        entry = next(row for row in statement.json() if row["id"] == teacher)
+        self.assertEqual(entry["total_semester_hours"], 4)
+        self.assertEqual(entry["subject_loads"][0]["subject_name"], "Морская навигация")
 
     def test_generated_schedule_delete_requires_password_and_only_removes_generated_rows(self):
         item = self.fixture(with_plan=False)
