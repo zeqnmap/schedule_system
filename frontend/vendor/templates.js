@@ -1650,14 +1650,14 @@ return function render(_ctx, _cache) {
                 }, _toDisplayString(generationNotice.shortages.length ? '!' : '✓'), 1 /* TEXT */),
                 _createElementVNode("div", { class: "min-w-0 flex-1" }, [
                   _createElementVNode("p", { class: "generation-result__eyebrow" }, "Результат генерации"),
-                  _createElementVNode("h2", { class: "generation-result__title" }, _toDisplayString(generationNotice.shortages.length ? 'Расписание создано частично' : 'Расписание создано полностью'), 1 /* TEXT */),
+                  _createElementVNode("h2", { class: "generation-result__title" }, _toDisplayString(generationNotice.byDate ? 'Генерация по датам завершена' : generationNotice.shortages.length ? 'Расписание создано частично' : 'Расписание создано полностью'), 1 /* TEXT */),
                   _createElementVNode("p", { class: "generation-result__summary" }, _toDisplayString(generationNotice.summary), 1 /* TEXT */),
                   (generationNotice.shortages.length)
                     ? (_openBlock(), _createElementBlock("div", {
                         key: 0,
                         class: "generation-result__details"
                       }, [
-                        _createElementVNode("p", { class: "generation-result__details-title" }, "Не удалось разместить"),
+                        _createElementVNode("p", { class: "generation-result__details-title" }, _toDisplayString(generationNotice.byDate ? 'Часы по планам, оставшиеся без расписания' : 'Не удалось разместить'), 1 /* TEXT */),
                         (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(generationNotice.shortages, (item) => {
                           return (_openBlock(), _createElementBlock("div", {
                             key: `${item.group}-${item.subject}`,
@@ -1713,7 +1713,7 @@ return function render(_ctx, _cache) {
                           tabindex: "-1",
                           class: "text-2xl font-black text-slate-900"
                         }, "Что сгенерировать?"),
-                        _createElementVNode("p", { class: "mt-2 text-sm font-semibold leading-relaxed text-slate-500" }, "Будут заменены только занятия, ранее созданные алгоритмом, в выбранных открытых семестрах. Ручные и архивные занятия сохранятся.")
+                        _createElementVNode("p", { class: "mt-2 text-sm font-semibold leading-relaxed text-slate-500" }, "Выберите диапазон дат или открытые семестры. Генерация заменяет ранее созданные алгоритмом занятия в выбранном периоде.")
                       ]),
                       _createElementVNode("button", {
                         type: "button",
@@ -1729,16 +1729,114 @@ return function render(_ctx, _cache) {
                       "aria-label": "Настройки генерации"
                     }, [
                       _createElementVNode("div", { class: "p-4 sm:p-6 grid gap-3 sm:grid-cols-3 bg-slate-50/50" }, [
-                        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList([...generationTerms, 'all'], (scope) => {
+                        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(['range', ...generationTerms, 'all'], (scope) => {
                           return (_openBlock(), _createElementBlock("button", {
                             key: scope,
                             onClick: $event => (selectGenerationScope(scope)),
                             class: _normalizeClass([generationScope === scope ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300', "rounded-2xl border p-4 text-left transition"])
                           }, [
                             _createElementVNode("strong", { class: "block text-base" }, _toDisplayString(generationLabel(scope)), 1 /* TEXT */),
-                            _createElementVNode("span", { class: "mt-1 block text-xs font-semibold opacity-70" }, _toDisplayString(scope === 'all' ? 'В выбранном учебном году' : 'Только выбранный'), 1 /* TEXT */)
+                            _createElementVNode("span", { class: "mt-1 block text-xs font-semibold opacity-70" }, _toDisplayString(scope === 'range' ? 'С и по выбранную дату' : scope === 'all' ? 'В выбранном учебном году' : 'Только выбранный'), 1 /* TEXT */)
                           ], 10 /* CLASS, PROPS */, ["onClick"]))
                         }), 128 /* KEYED_FRAGMENT */))
+                      ]),
+                      (generationScope === 'range')
+                        ? (_openBlock(), _createElementBlock("div", {
+                            key: 0,
+                            class: "mx-4 sm:mx-6 mb-4 rounded-2xl border border-slate-200 bg-white p-5"
+                          }, [
+                            _createElementVNode("div", { class: "grid gap-3 sm:grid-cols-2" }, [
+                              _createElementVNode("label", { class: "block text-sm font-semibold text-slate-700" }, [
+                                _createTextVNode("С "),
+                                _createElementVNode("input", {
+                                  type: "date",
+                                  name: "generation-start",
+                                  value: generationDates.start,
+                                  min: currentAcademicYear?.start_date,
+                                  max: generationDates.end || currentAcademicYear?.end_date,
+                                  onInput: $event => (setGenerationDate('start', $event.target.value)),
+                                  class: "mt-1 block w-full rounded-lg border border-slate-300 p-2"
+                                }, null, 40 /* PROPS, NEED_HYDRATION */, ["value", "min", "max", "onInput"])
+                              ]),
+                              _createElementVNode("label", { class: "block text-sm font-semibold text-slate-700" }, [
+                                _createTextVNode("По включительно "),
+                                _createElementVNode("input", {
+                                  type: "date",
+                                  name: "generation-end",
+                                  value: generationDates.end,
+                                  min: generationDates.start || currentAcademicYear?.start_date,
+                                  max: currentAcademicYear?.end_date,
+                                  onInput: $event => (setGenerationDate('end', $event.target.value)),
+                                  class: "mt-1 block w-full rounded-lg border border-slate-300 p-2"
+                                }, null, 40 /* PROPS, NEED_HYDRATION */, ["value", "min", "max", "onInput"])
+                              ])
+                            ]),
+                            _createElementVNode("p", { class: "mt-3 text-xs text-slate-600" }, "Ручные занятия в выбранных открытых днях нужно сначала удалить или перенести. Архивные недели пропускаются.")
+                          ]))
+                        : _createCommentVNode("v-if", true),
+                      _createElementVNode("fieldset", { class: "mx-4 sm:mx-6 mb-4 rounded-2xl border border-slate-200 bg-white px-5 pb-5 pt-3" }, [
+                        _createElementVNode("legend", { class: "px-2 font-extrabold text-slate-900" }, "Группы для генерации"),
+                        _createElementVNode("div", { class: "flex flex-wrap items-center gap-2" }, [
+                          _createElementVNode("button", {
+                            type: "button",
+                            "aria-pressed": generationGroupMode === 'all',
+                            onClick: $event => (setGenerationGroupMode('all')),
+                            class: _normalizeClass([generationGroupMode === 'all' ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-700', "rounded-full border px-3 py-1.5 text-sm font-semibold"])
+                          }, "Все группы", 10 /* CLASS, PROPS */, ["aria-pressed", "onClick"]),
+                          _createElementVNode("button", {
+                            type: "button",
+                            "aria-pressed": generationGroupMode === 'selected',
+                            onClick: $event => (setGenerationGroupMode('selected')),
+                            class: _normalizeClass([generationGroupMode === 'selected' ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-700', "rounded-full border px-3 py-1.5 text-sm font-semibold"])
+                          }, "Выбрать группы", 10 /* CLASS, PROPS */, ["aria-pressed", "onClick"]),
+                          (generationGroupMode === 'selected')
+                            ? (_openBlock(), _createElementBlock("span", {
+                                key: 0,
+                                "aria-live": "polite",
+                                class: "text-sm text-slate-600"
+                              }, _toDisplayString(generationGroupLabel), 1 /* TEXT */))
+                            : _createCommentVNode("v-if", true)
+                        ]),
+                        (generationGroupMode === 'selected')
+                          ? (_openBlock(), _createElementBlock("div", {
+                              key: 0,
+                              class: "mt-3"
+                            }, [
+                              _withDirectives(_createElementVNode("input", {
+                                type: "search",
+                                "onUpdate:modelValue": $event => ((generationGroupSearch) = $event),
+                                placeholder: "Номер группы",
+                                "aria-label": "Поиск по номеру группы",
+                                class: "mb-2 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                              }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                                [_vModelText, generationGroupSearch]
+                              ]),
+                              (matchingGenerationGroups.length)
+                                ? (_openBlock(), _createElementBlock("div", {
+                                    key: 0,
+                                    class: "grid max-h-40 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-4"
+                                  }, [
+                                    (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(matchingGenerationGroups, (group) => {
+                                      return (_openBlock(), _createElementBlock("label", {
+                                        key: group.group_id,
+                                        class: "flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700"
+                                      }, [
+                                        _createElementVNode("input", {
+                                          type: "checkbox",
+                                          checked: generationGroupIds.includes(group.group_id),
+                                          onChange: $event => (toggleGenerationGroup(group.group_id, $event.target.checked)),
+                                          class: "accent-emerald-600"
+                                        }, null, 40 /* PROPS, NEED_HYDRATION */, ["checked", "onChange"]),
+                                        _createTextVNode(" " + _toDisplayString(group.number), 1 /* TEXT */)
+                                      ]))
+                                    }), 128 /* KEYED_FRAGMENT */))
+                                  ]))
+                                : (_openBlock(), _createElementBlock("p", {
+                                    key: 1,
+                                    class: "text-sm text-slate-600"
+                                  }, "Группы не найдены."))
+                            ]))
+                          : _createCommentVNode("v-if", true)
                       ]),
                       _createElementVNode("div", { class: "mx-4 sm:mx-6 mb-4 rounded-2xl border border-slate-200 bg-white p-5" }, [
                         _createElementVNode("div", { class: "flex items-center justify-between gap-3" }, [
@@ -1770,62 +1868,67 @@ return function render(_ctx, _cache) {
                             ]))
                           : _createCommentVNode("v-if", true)
                       ]),
-                      _createElementVNode("div", { class: "px-4 sm:px-6 pb-4" }, [
-                        _createElementVNode("div", { class: "flex flex-wrap items-baseline justify-between gap-2 mb-3" }, [
-                          _createElementVNode("h4", { class: "font-extrabold text-slate-900" }, "Нагрузка групп"),
-                          _createElementVNode("span", { class: "text-xs text-slate-500" }, [
-                            (generationPreflight?.max_daily_lessons)
-                              ? (_openBlock(), _createElementBlock(_Fragment, { key: 0 }, [
-                                  _createTextVNode("Максимум " + _toDisplayString(generationPreflight.max_daily_lessons) + " уроков в день. ", 1 /* TEXT */)
-                                ], 64 /* STABLE_FRAGMENT */))
-                              : _createCommentVNode("v-if", true),
-                            _createTextVNode("Суббота только у отмеченных групп")
-                          ])
-                        ]),
-                        _createElementVNode("div", { class: "grid gap-2 sm:grid-cols-2" }, [
-                          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(generationSettings, (group) => {
-                            return (_openBlock(), _createElementBlock("div", {
-                              key: group.group_id,
-                              class: "grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_7rem_6rem] items-center gap-2 rounded-lg border border-slate-200 px-3 py-2"
-                            }, [
-                              _createElementVNode("span", {
-                                class: "col-span-2 sm:col-span-1 font-bold text-slate-800 truncate",
-                                title: `Группа ${group.number}`
-                              }, "Гр. " + _toDisplayString(group.number), 9 /* TEXT, PROPS */, ["title"]),
-                              _createElementVNode("label", { class: "flex items-center gap-1 text-xs text-slate-500" }, [
-                                _withDirectives(_createElementVNode("input", {
-                                  "onUpdate:modelValue": $event => ((group.weekly_hours) = $event),
-                                  type: "number",
-                                  min: "1",
-                                  max: "72",
-                                  step: "1",
-                                  class: "w-14 rounded border border-slate-300 px-1 py-1 text-center text-sm font-bold text-slate-900",
-                                  "aria-label": `Уроков в неделю для группы ${group.number}`
-                                }, null, 8 /* PROPS */, ["onUpdate:modelValue", "aria-label"]), [
-                                  [
-                                    _vModelText,
-                                    group.weekly_hours,
-                                    void 0,
-                                    { number: true }
-                                  ]
-                                ]),
-                                _createTextVNode("ч/нед.")
-                              ]),
-                              _createElementVNode("label", { class: "flex items-center justify-end gap-1.5 text-xs font-semibold text-slate-700" }, [
-                                _withDirectives(_createElementVNode("input", {
-                                  "onUpdate:modelValue": $event => ((group.has_saturday) = $event),
-                                  type: "checkbox",
-                                  class: "accent-emerald-600",
-                                  "aria-label": `Суббота для группы ${group.number}`
-                                }, null, 8 /* PROPS */, ["onUpdate:modelValue", "aria-label"]), [
-                                  [_vModelCheckbox, group.has_saturday]
-                                ]),
-                                _createTextVNode("Суббота")
+                      (generationScope !== 'range')
+                        ? (_openBlock(), _createElementBlock("div", {
+                            key: 1,
+                            class: "px-4 sm:px-6 pb-4"
+                          }, [
+                            _createElementVNode("div", { class: "flex flex-wrap items-baseline justify-between gap-2 mb-3" }, [
+                              _createElementVNode("h4", { class: "font-extrabold text-slate-900" }, "Нагрузка групп"),
+                              _createElementVNode("span", { class: "text-xs text-slate-500" }, [
+                                (generationPreflight?.max_daily_lessons)
+                                  ? (_openBlock(), _createElementBlock(_Fragment, { key: 0 }, [
+                                      _createTextVNode("Максимум " + _toDisplayString(generationPreflight.max_daily_lessons) + " уроков в день. ", 1 /* TEXT */)
+                                    ], 64 /* STABLE_FRAGMENT */))
+                                  : _createCommentVNode("v-if", true),
+                                _createTextVNode("Суббота только у отмеченных групп")
                               ])
-                            ]))
-                          }), 128 /* KEYED_FRAGMENT */))
-                        ])
-                      ])
+                            ]),
+                            _createElementVNode("div", { class: "grid gap-2 sm:grid-cols-2" }, [
+                              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(scopedGenerationSettings, (group) => {
+                                return (_openBlock(), _createElementBlock("div", {
+                                  key: group.group_id,
+                                  class: "grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_7rem_6rem] items-center gap-2 rounded-lg border border-slate-200 px-3 py-2"
+                                }, [
+                                  _createElementVNode("span", {
+                                    class: "col-span-2 sm:col-span-1 font-bold text-slate-800 truncate",
+                                    title: `Группа ${group.number}`
+                                  }, "Гр. " + _toDisplayString(group.number), 9 /* TEXT, PROPS */, ["title"]),
+                                  _createElementVNode("label", { class: "flex items-center gap-1 text-xs text-slate-500" }, [
+                                    _withDirectives(_createElementVNode("input", {
+                                      "onUpdate:modelValue": $event => ((group.weekly_hours) = $event),
+                                      type: "number",
+                                      min: "1",
+                                      max: "72",
+                                      step: "1",
+                                      class: "w-14 rounded border border-slate-300 px-1 py-1 text-center text-sm font-bold text-slate-900",
+                                      "aria-label": `Уроков в неделю для группы ${group.number}`
+                                    }, null, 8 /* PROPS */, ["onUpdate:modelValue", "aria-label"]), [
+                                      [
+                                        _vModelText,
+                                        group.weekly_hours,
+                                        void 0,
+                                        { number: true }
+                                      ]
+                                    ]),
+                                    _createTextVNode("ч/нед.")
+                                  ]),
+                                  _createElementVNode("label", { class: "flex items-center justify-end gap-1.5 text-xs font-semibold text-slate-700" }, [
+                                    _withDirectives(_createElementVNode("input", {
+                                      "onUpdate:modelValue": $event => ((group.has_saturday) = $event),
+                                      type: "checkbox",
+                                      class: "accent-emerald-600",
+                                      "aria-label": `Суббота для группы ${group.number}`
+                                    }, null, 8 /* PROPS */, ["onUpdate:modelValue", "aria-label"]), [
+                                      [_vModelCheckbox, group.has_saturday]
+                                    ]),
+                                    _createTextVNode("Суббота")
+                                  ])
+                                ]))
+                              }), 128 /* KEYED_FRAGMENT */))
+                            ])
+                          ]))
+                        : _createCommentVNode("v-if", true)
                     ]),
                     errorMessage
                       ? (_openBlock(), _createElementBlock("p", {

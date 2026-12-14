@@ -1353,6 +1353,157 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(self.db.query(models.ScheduleEntry).filter_by(term_id=item.term.id).count(), 4)
 
+    def test_date_range_replaces_only_generated_lessons_and_counts_fixed_weekly_hours(self):
+        item = self.fixture()
+        item.term.end_date = date(2026, 9, 11)
+        item.term.weekly_hours_limit = 6
+        item.plan.total_hours = 12
+        self.db.add_all([
+            models.AcademicDayOff(academic_year_id=item.year.id, day_date=date(2026, 9, 4)),
+            models.ArchivedWeek(academic_year_id=item.year.id, group_id=item.group.id, week_number=2, is_archived=True),
+        ])
+        def entry(week, day, slot, subject, when, generated=True):
+            return models.ScheduleEntry(
+                academic_year_id=item.year.id, group_id=item.group.id, term_id=item.term.id,
+                week_number=week, day_of_week=day, time_slot=slot, subject_name=subject,
+                teacher_id=item.teacher.id, room_name=item.room.name, schedule_date=when, is_generated=generated,
+            )
+        outside = [
+            entry(1, 2, slot, item.plan.subject_name, date(2026, 9, 1), generated=False)
+            for slot in (1, 2)
+        ]
+        old = entry(1, 3, 1, "Старая генерация", None)
+        archived = entry(2, 1, 1, "Архив", date(2026, 9, 7), generated=False)
+        self.db.add_all([*outside, old, archived])
+        self.db.commit()
+        preserved_ids = [row.id for row in [*outside, archived]]
+        query = "?start_date=2026-09-02&end_date=2026-09-09"
+        preflight = self.client.get("/generate_schedule/preflight" + query)
+        self.assertTrue(preflight.json()["ready"], preflight.text)
+        response = self.client.post("/generate_schedule/" + query)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("размещено занятий: 4", response.json()["message"])
+        self.db.expire_all()
+        rows = self.db.query(models.ScheduleEntry).all()
+        generated = [row for row in rows if row.is_generated]
+        self.assertEqual(len(generated), 4)
+        self.assertTrue(all(row.schedule_date in {date(2026, 9, 2), date(2026, 9, 3)}
+                            and row.subject_name == item.plan.subject_name for row in generated))
+        self.assertEqual(sorted(row.id for row in rows if not row.is_generated), sorted(preserved_ids))
+
+    def test_date_range_rechecks_manual_lessons_before_replacing_any_rows(self):
+        item = self.fixture()
+        query = "?start_date=2026-09-01&end_date=2026-09-03"
+        self.assertTrue(self.client.get("/generate_schedule/preflight" + query).json()["ready"])
+        rows = [
+            models.ScheduleEntry(academic_year_id=item.year.id, group_id=item.group.id,
+                                 term_id=item.term.id, week_number=1, day_of_week=day,
+                                 time_slot=1, subject_name=subject, is_generated=generated)
+            for day, subject, generated in ((2, "Ручная запись", False), (3, "Старая генерация", True))
+        ]
+        self.db.add_all(rows)
+        self.db.commit()
+        preflight = self.client.get("/generate_schedule/preflight" + query).json()
+        self.assertFalse(preflight["ready"])
+        conflict = next(check for check in preflight["checks"] if check["key"] == "manual_entries")
+        self.assertIn("01.09.2026 (гр. 345)", conflict["detail"])
+        response = self.client.post("/generate_schedule/" + query)
+        self.assertEqual(response.status_code, 400, response.text)
+        response = self.client.post("/generate_schedule/stream" + query)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn('"ok": false', response.text)
+        self.assertIn("Удалите или перенесите", response.text)
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 2)
+
+    def test_date_range_keeps_previous_generation_if_no_new_lessons_fit(self):
+        item = self.fixture()
+        item.teacher.working_days = "2"
+        self.db.add(models.ScheduleEntry(
+            academic_year_id=item.year.id, group_id=item.group.id, term_id=item.term.id,
+            week_number=1, day_of_week=3, time_slot=1, schedule_date=date(2026, 9, 2),
+            subject_name="Старая генерация", is_generated=True,
+        ))
+        self.db.commit()
+        response = self.client.post("/generate_schedule/?start_date=2026-09-02&end_date=2026-09-02")
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertIn("Расписание не изменено", response.json()["detail"])
+        self.assertEqual(self.db.query(models.ScheduleEntry).one().subject_name, "Старая генерация")
+
+    def test_generation_scopes_one_or_multiple_groups_and_preserves_shared_resources(self):
+        item = self.fixture()
+        item.group.weekly_hours = 4
+        item.plan.total_hours = 4
+        other_groups = []
+        for number in (346, 347):
+            group = models.Group(number=number, course=1, weekly_hours=4)
+            self.db.add(group)
+            self.db.flush()
+            term = models.GroupTerm(
+                group_id=group.id, academic_year_id=item.year.id, term_number=1, name="1 семестр",
+                start_week=1, weeks=1, start_date=item.term.start_date, end_date=item.term.end_date,
+                is_active=True, is_locked=False,
+            )
+            self.db.add(term)
+            self.db.flush()
+            self.db.add_all([
+                models.CoursePlan(group_id=group.id, term_id=term.id, academic_year_id=item.year.id,
+                                  subject_name=item.plan.subject_name, total_hours=4, teacher_id=item.teacher.id,
+                                  room_name=item.room.name),
+                models.ScheduleEntry(
+                    group_id=group.id, term_id=term.id, academic_year_id=item.year.id,
+                    schedule_date=date(2026, 9, 1), week_number=1, day_of_week=2,
+                    time_slot=1 if number == 347 else 2, subject_name=f"Прежняя запись {number}",
+                    teacher_id=item.teacher.id, room_name=item.room.name, is_generated=(number == 346),
+                ),
+            ])
+            other_groups.append(group)
+        self.db.commit()
+        selected = f"&group_ids={item.group.id}"
+        dates = "?start_date=2026-09-01&end_date=2026-09-03"
+        one = dates + selected
+        self.assertTrue(self.client.get("/generate_schedule/preflight" + one).json()["ready"])
+        response = self.client.post("/generate_schedule/" + one)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.db.query(models.ScheduleEntry).filter_by(group_id=item.group.id).count(), 4)
+        for group in other_groups:
+            row = self.db.query(models.ScheduleEntry).filter_by(group_id=group.id).one()
+            self.assertEqual(row.subject_name, f"Прежняя запись {group.number}")
+
+        two = one + f"&group_ids={other_groups[0].id}"
+        response = self.client.post("/generate_schedule/stream" + two)
+        self.assertIn('"ok": true', response.text)
+        rows = self.db.query(models.ScheduleEntry).all()
+        self.assertEqual(sorted(row.group_id for row in rows),
+                         sorted([item.group.id] * 4 + [other_groups[0].id] * 4 + [other_groups[1].id]))
+        self.assertEqual(len({(row.schedule_date, row.time_slot) for row in rows}), len(rows))
+        conflict = two + f"&group_ids={other_groups[1].id}"
+        self.assertFalse(self.client.get("/generate_schedule/preflight" + conflict).json()["ready"])
+        self.assertEqual(self.client.post("/generate_schedule/" + conflict).status_code, 400)
+        self.assertEqual(self.client.post("/generate_schedule/?term_number=1" + selected + "&group_ids=99999").status_code, 400)
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), len(rows))
+
+        others = sorted((row.id, row.group_id, row.schedule_date, row.time_slot)
+                        for row in rows if row.group_id != item.group.id)
+        response = self.client.post("/generate_schedule/?term_number=1" + selected)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(sorted((row.id, row.group_id, row.schedule_date, row.time_slot)
+                                for row in self.db.query(models.ScheduleEntry).all()
+                                if row.group_id != item.group.id), others)
+
+    def test_date_range_rejects_invalid_bounds_and_days_without_classes(self):
+        self.fixture()
+        for query in ("start_date=2026-09-01", "start_date=2026-09-02&end_date=2026-09-01",
+                      "start_date=2026-08-31&end_date=2026-09-01"):
+            response = self.client.get("/generate_schedule/preflight?" + query)
+            self.assertEqual(response.status_code, 400, response.text)
+            response = self.client.post("/generate_schedule/?" + query)
+            self.assertEqual(response.status_code, 400, response.text)
+        sunday = "?start_date=2026-09-06&end_date=2026-09-06"
+        self.assertFalse(self.client.get("/generate_schedule/preflight" + sunday).json()["ready"])
+        response = self.client.post("/generate_schedule/" + sunday)
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
+
     def test_generation_requires_a_real_academic_year(self):
         response = self.client.post("/generate_schedule/")
         self.assertEqual(response.status_code, 400, response.text)

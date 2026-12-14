@@ -16,8 +16,11 @@ test('generation dialog uses the preflight result for the currently selected sem
   window.confirm = () => true;
   window.fetch = async (url, options) => {
     if (url === '/academic-years/') return { ok: true, json: async () => [{ id: 8, is_active: true }] };
+    if (url === '/groups/') {
+      return { ok: true, json: async () => [{ id: 11, number: 345 }, { id: 12, number: 346 }] };
+    }
     if (url === '/group-terms/?academic_year_id=8') {
-      return { ok: true, json: async () => [{ term_number: 1 }, { term_number: 3 }] };
+      return { ok: true, json: async () => [{ term_number: 1, group_id: 11 }, { term_number: 3, group_id: 12 }] };
     }
     if (url.startsWith('/generate_schedule/preflight')) {
       return new Promise(resolve => checks.set(url, ready => resolve({
@@ -64,6 +67,45 @@ test('generation dialog uses the preflight result for the currently selected sem
   await wait();
   assert.deepEqual(writes, ['/groups/schedule-settings/', '/generate_schedule/stream?term_number=1&academic_year_id=8']);
   assert.match(window.document.body.textContent, /Тестовый ответ генератора/);
+  button('По датамС и по выбранную дату').click();
+  await wait();
+  const setDate = (field, value) => {
+    const input = window.document.querySelector(`input[name="generation-${field}"]`);
+    input.value = value;
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  };
+  assert.equal(button('Сгенерировать').disabled, true);
+  setDate('start', '2026-09-04');
+  setDate('end', '2026-09-08');
+  const oldRange = '?academic_year_id=8&start_date=2026-09-04&end_date=2026-09-08';
+  setDate('end', '2026-09-09');
+  const currentRange = '?academic_year_id=8&start_date=2026-09-04&end_date=2026-09-09';
+  checks.get('/generate_schedule/preflight' + oldRange)(true);
+  await wait();
+  assert.equal(button('Сгенерировать').disabled, true);
+  checks.get('/generate_schedule/preflight' + currentRange)(true);
+  await wait();
+  button('Сгенерировать').click();
+  await wait();
+  assert.deepEqual(writes.slice(2), ['/generate_schedule/stream' + currentRange]);
+  assert.equal(button('Все группы').getAttribute('aria-pressed'), 'true');
+  button('Выбрать группы').click();
+  await wait();
+  assert.equal(button('Сгенерировать').disabled, true);
+  const groupCheckbox = number => [...window.document.querySelectorAll('label')]
+    .find(label => label.textContent.trim() === number).querySelector('input');
+  groupCheckbox('345').click();
+  const oneGroup = currentRange + '&group_ids=11';
+  groupCheckbox('346').click();
+  const twoGroups = oneGroup + '&group_ids=12';
+  checks.get('/generate_schedule/preflight' + oneGroup)(true);
+  await wait();
+  assert.equal(button('Сгенерировать').disabled, true);
+  checks.get('/generate_schedule/preflight' + twoGroups)(true);
+  await wait();
+  button('Сгенерировать').click();
+  await wait();
+  assert.deepEqual(writes.slice(3), ['/generate_schedule/stream' + twoGroups]);
   button('Отмена').click();
   await wait();
   assert.equal(window.document.documentElement.classList.contains('generation-scroll-locked'), false);

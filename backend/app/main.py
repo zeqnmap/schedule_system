@@ -8,7 +8,7 @@ import secrets
 import threading
 from datetime import date, timedelta, datetime, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import Annotated, List, Optional
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 from fastapi import FastAPI, Depends, HTTPException, Query, Request, Response
@@ -1322,24 +1322,44 @@ def create_generation_job(db: Session, term_number: Optional[int], user_id: Opti
 
 
 @app.get("/generate_schedule/preflight")
-def generation_preflight(term_number: Optional[int] = None, academic_year_id: Optional[int] = None, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+def generation_preflight(term_number: Optional[int] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, group_ids: Annotated[list[int] | None, Query()] = None, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     if term_number is not None and term_number < 1:
         raise HTTPException(status_code=400, detail="Укажите положительный номер семестра")
     groups = db.query(models.Group).all()
     year = solver.generation_year(db, academic_year_id)
-    terms = solver.generation_terms(db, year, term_number)
+    try:
+        date_range = solver.generation_date_range(year, start_date, end_date)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    terms = solver.generation_terms(db, year, term_number, date_range, group_ids)
     plans = db.query(models.CoursePlan).filter(models.CoursePlan.term_id.in_([term.id for term in terms])).all() if terms else []
     rules = db.query(models.AlgorithmRule).filter_by(is_active=True).all()
     errors = solver.validate_rules(groups, terms, plans, rules) if terms else []
+    group_error = solver.generation_group_error(group_ids, groups, terms, plans)
     checks = [
         {"key": "year", "ok": year is not None, "label": "Учебный год",
          "detail": year.name if year else "Выберите или создайте учебный год."},
-        {"key": "groups", "ok": bool(groups), "label": "Учебные группы", "detail": f"Найдено групп: {len(groups)}" if groups else "Нет учебных групп."},
+        {"key": "groups", "ok": bool(groups) and group_error is None, "label": "Учебные группы",
+         "detail": group_error or (f"Выбрано групп: {len(set(group_ids))}" if group_ids is not None
+                                   else f"Найдено групп: {len(groups)}" if groups else "Нет учебных групп.")},
         {"key": "terms", "ok": bool(terms) and all(term.start_date and term.end_date and term.start_date <= term.end_date for term in terms),
          "label": "Открытые семестры", "detail": f"Найдено семестров: {len(terms)}. У каждого должны быть корректные даты." if terms else "Нет подходящих открытых семестров."},
         {"key": "plans", "ok": bool(plans), "label": "Учебные планы", "detail": f"Назначений: {len(plans)}" if plans else "В выбранных семестрах нет учебных планов."},
         {"key": "rules", "ok": not errors, "label": "Правила алгоритма", "detail": "Ошибок не найдено." if not errors else "\n".join(errors[:8])},
     ]
+    if date_range and terms:
+        archived = solver.archived_generation_weeks(db, year)
+        planned_terms = solver.terms_with_auto_plans(terms, plans)
+        open_days = solver.range_has_open_days(db, year, planned_terms, groups, date_range, archived)
+        entries = solver.generation_range_entries(db, year, planned_terms, date_range, archived)
+        conflict = solver.manual_generation_conflict(entries, groups)
+        checks.extend([
+            {"key": "open_days", "ok": open_days, "label": "Учебные дни",
+             "detail": "Есть открытые учебные дни с планами для автогенерации." if open_days
+             else "В диапазоне нет открытых учебных дней с планами для автогенерации."},
+            {"key": "manual_entries", "ok": conflict is None, "label": "Ручные занятия",
+             "detail": conflict or "Выбранные открытые даты свободны от ручных занятий."},
+        ])
     return {"ready": all(item["ok"] for item in checks), "checks": checks,
             "max_daily_lessons": solver.MAX_LESSONS_PER_DAY}
 
@@ -1361,7 +1381,7 @@ def read_audit_logs(limit: int = 100, _: models.User = Depends(require_admin), d
 
 
 @app.post("/generate_schedule/", response_model=schemas.GenerateResponse)
-def trigger_generation(approve_adjustments: bool = False, term_number: Optional[int] = None, academic_year_id: Optional[int] = None, current: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+def trigger_generation(approve_adjustments: bool = False, term_number: Optional[int] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, group_ids: Annotated[list[int] | None, Query()] = None, current: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     if term_number is not None and term_number < 1:
         raise HTTPException(status_code=400, detail="Укажите положительный номер семестра")
     if not generation_lock.acquire(blocking=False):
@@ -1371,7 +1391,7 @@ def trigger_generation(approve_adjustments: bool = False, term_number: Optional[
     try:
         job = create_generation_job(db, term_number, current.id)
         job.status = "running"; job.started_at = utc_now(); db.commit()
-        success, msg = solver.trigger_global_generation(db, approve_adjustments=approve_adjustments, term_number=term_number, academic_year_id=academic_year_id)
+        success, msg = solver.trigger_global_generation(db, approve_adjustments=approve_adjustments, term_number=term_number, academic_year_id=academic_year_id, start_date=start_date, end_date=end_date, group_ids=group_ids)
         if not success:
             db.rollback()
         job = db.query(models.GenerationJob).filter_by(id=job.id).first()
@@ -1397,7 +1417,7 @@ def trigger_generation(approve_adjustments: bool = False, term_number: Optional[
 
 
 @app.post("/generate_schedule/stream")
-def stream_generation(term_number: Optional[int] = None, academic_year_id: Optional[int] = None, current: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+def stream_generation(term_number: Optional[int] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, group_ids: Annotated[list[int] | None, Query()] = None, current: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     if term_number is not None and term_number < 1:
         raise HTTPException(status_code=400, detail="Укажите положительный номер семестра")
     if not generation_lock.acquire(blocking=False):
@@ -1423,7 +1443,7 @@ def stream_generation(term_number: Optional[int] = None, academic_year_id: Optio
                 progress_state[:] = [completed, total]
                 updates.put({"type": "progress", "completed": completed, "total": total})
 
-            success, message = solver.trigger_global_generation(db, term_number=term_number, progress=report, academic_year_id=academic_year_id)
+            success, message = solver.trigger_global_generation(db, term_number=term_number, progress=report, academic_year_id=academic_year_id, start_date=start_date, end_date=end_date, group_ids=group_ids)
             if not success:
                 db.rollback()
             row = db.query(models.GenerationJob).filter_by(id=job.id).first()
