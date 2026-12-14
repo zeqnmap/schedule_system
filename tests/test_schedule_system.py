@@ -1604,6 +1604,67 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(manual_response.json()["deleted"], 1)
         self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
 
+    def test_schedule_deletion_previews_selected_groups_and_dates_and_accepts_specific_entries(self):
+        item = self.fixture(with_plan=False)
+        other = models.Group(number=346, course=1)
+        self.db.add(other)
+        self.db.flush()
+        specs = [
+            ("Manual", item.group.id, item.term.id, 1, 2, None, False),
+            ("Auto", item.group.id, item.term.id, 1, 3, date(2026, 9, 2), True),
+            ("Outside", item.group.id, item.term.id, 1, 4, date(2026, 9, 3), True),
+            ("Other group", other.id, None, 1, 2, date(2026, 9, 1), True),
+        ]
+        entries = [
+            models.ScheduleEntry(academic_year_id=item.year.id, group_id=group_id, term_id=term_id,
+                week_number=week, day_of_week=day, time_slot=1, subject_name=subject,
+                schedule_date=when, is_generated=generated)
+            for subject, group_id, term_id, week, day, when, generated in specs
+        ]
+        self.db.add_all(entries)
+        self.db.get(models.User, 1).password_hash = main.hash_password("delete-pass")
+        self.db.commit()
+        scope = {"mode": "all", "academic_year_id": item.year.id, "group_ids": [item.group.id],
+                 "start_date": "2026-09-01", "end_date": "2026-09-02"}
+        response = self.client.post("/schedule/generated-delete/preview", json={**scope, "entry_offset": 0})
+        self.assertEqual(response.status_code, 200, response.text)
+        preview = response.json()
+        self.assertEqual(preview["deletable"], 2)
+        self.assertEqual([row["id"] for row in preview["entries"]], [entries[0].id, entries[1].id])
+        self.assertEqual(preview["entries"][0]["date"], "2026-09-01")
+        payload = {**scope, "password": "delete-pass", "preview_token": preview["preview_token"]}
+        invalid = self.client.post("/schedule/generated-delete", json={**payload, "entry_ids": [entries[0].id, entries[3].id]})
+        self.assertEqual(invalid.status_code, 409)
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 4)
+        result = self.client.post("/schedule/generated-delete", json={**payload, "entry_ids": [entries[0].id]})
+        self.assertEqual(result.json()["deleted"], 1)
+        self.assertEqual(self.client.post("/schedule/generated-delete", json=payload).status_code, 409)
+        fresh = self.client.post("/schedule/generated-delete/preview", json=scope).json()
+        result = self.client.post("/schedule/generated-delete", json={**payload, "preview_token": fresh["preview_token"]})
+        self.assertEqual(result.json()["deleted"], 1)
+        self.assertEqual({row.subject_name for row in self.db.query(models.ScheduleEntry)}, {"Outside", "Other group"})
+
+    def test_schedule_deletion_preserves_archived_weeks_and_locked_periods(self):
+        item = self.fixture(with_plan=False)
+        item.term.is_locked = True
+        self.db.add(models.ArchivedWeek(group_id=item.group.id, academic_year_id=item.year.id, week_number=1, is_archived=True))
+        self.db.add_all([
+            models.ScheduleEntry(group_id=item.group.id, academic_year_id=item.year.id, term_id=item.term.id,
+                week_number=week, day_of_week=2, time_slot=1, subject_name="Math", is_generated=True)
+            for week in (1, 2)
+        ])
+        self.db.get(models.User, 1).password_hash = main.hash_password("delete-pass")
+        self.db.commit()
+        scope = {"academic_year_id": item.year.id, "term_number": 1, "group_ids": [item.group.id]}
+        response = self.client.post("/schedule/generated-delete/preview", json={**scope, "entry_offset": 0})
+        preview = response.json()
+        self.assertEqual(preview["protected"], 2)
+        self.assertTrue(all(row["protected"] for row in preview["entries"]))
+        payload = {**scope, "password": "delete-pass", "preview_token": preview["preview_token"]}
+        self.assertEqual(self.client.post("/schedule/generated-delete", json={**payload, "entry_ids": [preview["entries"][0]["id"]]}).status_code, 409)
+        result = self.client.post("/schedule/generated-delete", json=payload)
+        self.assertEqual(result.json(), {"ok": True, "deleted": 0, "skipped_archived": 1, "skipped_locked": 1})
+
     def test_academic_day_off_is_idempotent_and_removes_only_date_entries(self):
         item = self.fixture()
         on_date = models.ScheduleEntry(week_number=1, day_of_week=2, time_slot=1, room_name="101", group_id=item.group.id, subject_name="Math", academic_year_id=item.year.id, term_id=item.term.id, schedule_date=date(2026, 9, 2))

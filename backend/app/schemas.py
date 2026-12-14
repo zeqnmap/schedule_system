@@ -130,14 +130,23 @@ class ScheduleEntryUpdate(BaseModel):
     schedule_date: Optional[date] = None
 
 
-class GeneratedScheduleDeleteRequest(BaseModel):
-    """Password confirmation for deleting generated timetable rows only."""
-
-    password: str = Field(min_length=1)
-    mode: Literal["generated", "manual"] = "generated"
+class ScheduleDeleteScope(BaseModel):
+    mode: Literal["generated", "manual", "all"] = "generated"
     academic_year_id: int
+    group_ids: list[int] | None = Field(default=None, min_length=1)
+    term_number: int | None = Field(default=None, ge=1)
+    start_date: date | None = None
+    end_date: date | None = None
 
-    model_config = ConfigDict(from_attributes=True)
+
+class ScheduleDeletePreviewRequest(ScheduleDeleteScope):
+    entry_offset: int | None = Field(default=None, ge=0)
+
+
+class GeneratedScheduleDeleteRequest(ScheduleDeleteScope):
+    password: str = Field(min_length=1)
+    entry_ids: list[int] | None = Field(default=None, min_length=1)
+    preview_token: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class ArchivedWeekToggle(BaseModel):

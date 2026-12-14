@@ -4,6 +4,7 @@ import json
 import logging
 import queue
 import hmac
+from hashlib import sha256
 import secrets
 import threading
 from datetime import date, timedelta, datetime, timezone
@@ -1502,33 +1503,124 @@ def get_schedule(group_id: Optional[int] = None, week_number: int = 1, term_id: 
     return query.order_by(models.ScheduleEntry.day_of_week, models.ScheduleEntry.time_slot).all()
 
 
+def schedule_delete_candidates(db: Session, scope: schemas.ScheduleDeleteScope):
+    year = db.get(models.AcademicYear, scope.academic_year_id)
+    if not year:
+        raise HTTPException(status_code=404, detail="Учебный год не найден")
+    try:
+        date_range = solver.generation_date_range(year, scope.start_date, scope.end_date)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+    entry = models.ScheduleEntry
+    # A legacy row can be attached to the year via its period.
+    year_terms = db.query(models.GroupTerm).filter_by(academic_year_id=year.id).all()
+    query = db.query(entry).filter(or_(
+        entry.academic_year_id == year.id,
+        entry.academic_year_id.is_(None) & entry.term_id.in_([term.id for term in year_terms]),
+    ))
+    if scope.group_ids is not None:
+        query = query.filter(entry.group_id.in_(scope.group_ids))
+    if scope.term_number is not None:
+        query = query.filter(entry.term_id.in_([term.id for term in year_terms if term.term_number == scope.term_number]))
+    if scope.mode != "all":
+        query = query.filter(entry.is_generated.is_(scope.mode == "generated"))
+    if date_range:
+        start, end = date_range
+        query = query.filter(or_(entry.schedule_date.between(start, end), entry.schedule_date.is_(None)))
+
+    archived = solver.archived_generation_weeks(db, year)
+    locked_terms = {term.id for term in year_terms if term.is_locked}
+    candidates = []
+    for row in query.order_by(entry.id):
+        day = row.schedule_date
+        if day is None and row.week_number and row.day_of_week:
+            day = solver.calendar_date_for_slot(year, row.week_number, row.day_of_week - 1)
+        if date_range and (day is None or not date_range[0] <= day <= date_range[1]):
+            continue
+        protection = None
+        if (row.group_id, row.week_number) in archived:
+            protection = "archive"
+        elif row.term_id in locked_terms:
+            protection = "period"
+        candidates.append((row, day, protection))
+    return candidates
+
+
+def schedule_delete_preview_token(candidates):
+    columns = models.ScheduleEntry.__table__.columns.keys()
+    snapshot = [([getattr(row, name) for name in columns], day, protection)
+                for row, day, protection in candidates]
+    return sha256(json.dumps(snapshot, default=str).encode()).hexdigest()
+
+
+@app.post("/schedule/generated-delete/preview")
+def preview_schedule_deletion(
+    data: schemas.ScheduleDeletePreviewRequest,
+    _: models.User = Depends(require_admin),
+    db: Session = Depends(database.get_db),
+):
+    candidates = schedule_delete_candidates(db, data)
+    protected = sum(protection is not None for _, _, protection in candidates)
+    result = {
+        "deletable": len(candidates) - protected,
+        "protected": protected,
+        "total": len(candidates),
+        "preview_token": schedule_delete_preview_token(candidates),
+    }
+    if data.entry_offset is not None:
+        group_numbers = dict(db.query(models.Group.id, models.Group.number).all())
+        ordered = sorted(candidates, key=lambda item: (
+            item[1] or date.max, group_numbers.get(item[0].group_id) or 0, item[0].time_slot or 0,
+        ))
+        result["entries"] = [
+            {"id": row.id, "date": day, "group_number": group_numbers.get(row.group_id),
+             "subject_name": row.subject_name, "time_slot": row.time_slot,
+             "is_generated": row.is_generated, "protected": protection is not None}
+            for row, day, protection in ordered[data.entry_offset:data.entry_offset + 60]
+        ]
+    return result
+
+
 @app.post("/schedule/generated-delete")
 def delete_generated_schedule(
     data: schemas.GeneratedScheduleDeleteRequest,
     current: models.User = Depends(require_admin),
     db: Session = Depends(database.get_db),
 ):
-    """Delete only rows created by the automatic schedule generator."""
     if not verify_password(data.password, current.password_hash):
         raise HTTPException(status_code=401, detail="Неверный пароль текущего аккаунта")
-    query = db.query(models.ScheduleEntry).filter(
-        models.ScheduleEntry.is_generated.is_(data.mode == "generated"),
-        models.ScheduleEntry.academic_year_id == data.academic_year_id,
-    )
-    if not db.query(models.AcademicYear).filter_by(id=data.academic_year_id).first():
-        raise HTTPException(status_code=404, detail="Учебный год не найден")
-    archived = db.query(models.ArchivedWeek.group_id, models.ArchivedWeek.week_number).filter_by(
-        academic_year_id=data.academic_year_id, is_archived=True
-    ).all()
-    locked = set(archived)
-    entries = query.all()
-    skipped = sum((entry.group_id, entry.week_number) in locked for entry in entries)
-    deleted = len(entries) - skipped
-    for entry in entries:
-        if (entry.group_id, entry.week_number) not in locked:
-            db.delete(entry)
-    db.commit()
-    return {"ok": True, "deleted": deleted, "skipped_archived": skipped}
+    if not generation_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Дождитесь завершения генерации расписания.")
+    try:
+        if db.get_bind().dialect.name == "sqlite":
+            db.connection().execute(text("BEGIN IMMEDIATE"))
+        candidates = schedule_delete_candidates(db, data)
+        if data.preview_token is not None and not hmac.compare_digest(
+            data.preview_token, schedule_delete_preview_token(candidates)
+        ):
+            raise HTTPException(status_code=409, detail="Расписание изменилось. Повторите удаление, чтобы проверить актуальный список.")
+        if data.entry_ids is not None:
+            selected = set(data.entry_ids)
+            candidates = [(row, day, protection) for row, day, protection in candidates if row.id in selected]
+            if len(candidates) != len(selected) or any(protection for _, _, protection in candidates):
+                raise HTTPException(status_code=409, detail="Некоторые выбранные занятия недоступны для удаления. Обновите список.")
+        deleted = skipped_archived = skipped_locked = 0
+        for row, _, protection in candidates:
+            if protection == "archive":
+                skipped_archived += 1
+            elif protection == "period":
+                skipped_locked += 1
+            else:
+                db.delete(row)
+                deleted += 1
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        generation_lock.release()
+    return {"ok": True, "deleted": deleted, "skipped_archived": skipped_archived, "skipped_locked": skipped_locked}
 
 
 @app.get("/schedule/available-options")

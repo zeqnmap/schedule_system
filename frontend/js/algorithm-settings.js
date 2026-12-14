@@ -1,8 +1,35 @@
-const { createApp, ref, computed, onMounted } = Vue;
+const { createApp, ref, computed, onMounted, watch } = Vue;
 createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
     const subjects = ref([]), groups = ref([]), teachers = ref([]), rooms = ref([]), rules = ref([]), curatorHours = ref([]), years = ref([]), daysOff = ref([]), groupBreaks = ref([]), error = ref(''), notice = ref(''), curatorNotice = ref(''), curatorError = ref(''), scope = ref('course');
     const generatedDeleteMode = ref('generated'), generatedDeletePassword = ref(''), generatedDeleteError = ref(''), generatedDeleteNotice = ref(''), generatedDeleteBusy = ref(false);
     const deleteYearId = ref(null);
+    const deletePeriod = ref('range'), deleteStart = ref(''), deleteEnd = ref(''), deleteTermNumber = ref(null);
+    const deleteGroupMode = ref('all'), deleteGroupIds = ref([]), deleteGroupSearch = ref('');
+    const deleteYear = computed(() => years.value.find(year => year.id === deleteYearId.value));
+    const deleteTerms = computed(() => [...new Set(groupTerms.value
+        .filter(term => term.academic_year_id === deleteYearId.value)
+        .map(term => term.term_number))].sort((a, b) => a - b));
+    watch(deleteYearId, () => { deleteTermNumber.value = null; }, { flush: 'sync' });
+    const deleteGroups = computed(() => groups.value.filter(group =>
+        String(group.number).includes(deleteGroupSearch.value.trim())
+    ).sort((a, b) => a.number - b.number));
+    const deleteScope = computed(() => ({
+        academic_year_id: deleteYearId.value,
+        mode: generatedDeleteMode.value,
+        ...(deletePeriod.value === 'range' ? { start_date: deleteStart.value, end_date: deleteEnd.value } : {}),
+        ...(deletePeriod.value === 'term' ? { term_number: deleteTermNumber.value } : {}),
+        ...(deleteGroupMode.value === 'selected' ? { group_ids: [...deleteGroupIds.value] } : {}),
+    }));
+    const canDeleteSchedule = computed(() => Boolean(deleteYear.value
+        && (deletePeriod.value !== 'term' || deleteTerms.value.includes(deleteTermNumber.value))
+        && (deletePeriod.value !== 'range' || (deleteYear.value.start_date <= deleteStart.value
+            && deleteStart.value <= deleteEnd.value && deleteEnd.value <= deleteYear.value.end_date))
+        && (deleteGroupMode.value === 'all' || deleteGroupIds.value.length)));
+    watch(deleteScope, () => {
+        generatedDeletePassword.value = '';
+        generatedDeleteError.value = '';
+        generatedDeleteNotice.value = '';
+    }, { flush: 'sync' });
     const calendarMonth = ref('');
     const calendarScope = ref('all'), groupTerms = ref([]), breakRangeStart = ref('');
     const curatorCount = ref(1);
@@ -81,16 +108,36 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
     };
     const toggleCalendarDay = day => calendarScope.value === 'all' ? toggleDayOff(day) : toggleGroupBreak(day);
     const deleteGeneratedSchedule = async () => {
-        if (!generatedDeletePassword.value) { generatedDeleteError.value = 'Введите пароль текущего аккаунта.'; return; }
+        if (!canDeleteSchedule.value || !generatedDeletePassword.value || generatedDeleteBusy.value) return;
+        const scope = deleteScope.value;
+        const password = generatedDeletePassword.value;
+        const headers = { 'Content-Type': 'application/json' };
         generatedDeleteBusy.value = true;
         generatedDeleteError.value = '';
         generatedDeleteNotice.value = '';
         try {
-            const result = await request('/schedule/generated-delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: generatedDeletePassword.value, mode: generatedDeleteMode.value, academic_year_id: deleteYearId.value }) });
-            generatedDeleteNotice.value = `Удалено занятий: ${result.deleted}. Сохранено в архиве: ${result.skipped_archived}.`;
-            generatedDeletePassword.value = '';
+            const preview = await request('/schedule/generated-delete/preview', {
+                method: 'POST', headers, body: JSON.stringify(scope),
+            });
+            if (scope !== deleteScope.value) return;
+            if (!preview.deletable) {
+                generatedDeleteNotice.value = preview.protected
+                    ? `Все найденные записи защищены. Количество: ${preview.protected}.`
+                    : 'По выбранным условиям занятий нет.';
+                return;
+            }
+            const protectedMessage = preview.protected ? `\nЗащищённых записей: ${preview.protected}.` : '';
+            if (!confirm(`Удалить занятия по выбранным условиям? Количество: ${preview.deletable}.${protectedMessage}`)) return;
+            const result = await request('/schedule/generated-delete', {
+                method: 'POST', headers,
+                body: JSON.stringify({ ...scope, password, preview_token: preview.preview_token }),
+            });
+            generatedDeleteNotice.value = `Удалено занятий: ${result.deleted}. Защищённых записей пропущено: ${result.skipped_archived + result.skipped_locked}.`;
         } catch (err) { generatedDeleteError.value = err.message; }
-        finally { generatedDeleteBusy.value = false; }
+        finally {
+            generatedDeletePassword.value = '';
+            generatedDeleteBusy.value = false;
+        }
     };
     const createRule = async () => { error.value = ''; const payload = { ...form.value, group_id: scope.value === 'group' ? form.value.group_id : null, course: scope.value === 'course' ? form.value.course : null }; try { await request('/algorithm-rules/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); await load(); } catch (err) { error.value = err.message; } };
     const removeRule = async rule => { if (!confirm(`Удалить правило для «${rule.subject_name}»?`)) return; try { await request(`/algorithm-rules/${rule.id}`, { method: 'DELETE' }); await load(); } catch (err) { error.value = err.message; } };
@@ -114,5 +161,6 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
         const current = curatorAssignments.value[groupId]?.[index]?.room_name;
         return rooms.value.filter(room => room.name === current || !selectedElsewhere.has(room.name));
     };
-    onMounted(load); return { subjects, groups, teachers, rooms, rules, curatorHours, curatorAssignments, days, daysOff, curatorCount, curatorForms, curatorForm: curatorForms.value[0], error, notice, curatorNotice, curatorError, scope, form, courses, termNumbers, calendarScope, calendarMonth, calendarTitle, calendarDays, groupBreaks, breakRangeStart, selectCalendarScope, toggleCalendarDay, formatBreakDate, load, createRule, removeRule, createCuratorHours, createCuratorHour, removeCuratorHour, previousMonth, nextMonth, scopeLabel, termLabel, modeLabel, availableCuratorRooms, generatedDeleteMode, generatedDeletePassword, generatedDeleteError, generatedDeleteNotice, generatedDeleteBusy, deleteYearId, years, deleteGeneratedSchedule };
+    onMounted(load); return { subjects, groups, teachers, rooms, rules, curatorHours, curatorAssignments, days, daysOff, curatorCount, curatorForms, curatorForm: curatorForms.value[0], error, notice, curatorNotice, curatorError, scope, form, courses, termNumbers, calendarScope, calendarMonth, calendarTitle, calendarDays, groupBreaks, breakRangeStart, selectCalendarScope, toggleCalendarDay, formatBreakDate, load, createRule, removeRule, createCuratorHours, createCuratorHour, removeCuratorHour, previousMonth, nextMonth, scopeLabel, termLabel, modeLabel, availableCuratorRooms, generatedDeleteMode, generatedDeletePassword, generatedDeleteError, generatedDeleteNotice, generatedDeleteBusy, deleteYearId, deleteYear, years, deletePeriod, deleteStart, deleteEnd, deleteTermNumber, deleteTerms,
+        deleteGroupMode, deleteGroupIds, deleteGroupSearch, deleteGroups, canDeleteSchedule, deleteGeneratedSchedule };
 } }).mount('#app');

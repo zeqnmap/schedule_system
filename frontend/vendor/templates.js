@@ -610,7 +610,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, renderList: _renderList, Fragment: _Fragment, openBlock: _openBlock, createElementBlock: _createElementBlock, vModelSelect: _vModelSelect, withDirectives: _withDirectives, createTextVNode: _createTextVNode, createCommentVNode: _createCommentVNode, vModelText: _vModelText, normalizeClass: _normalizeClass, withModifiers: _withModifiers } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, renderList: _renderList, Fragment: _Fragment, openBlock: _openBlock, createElementBlock: _createElementBlock, vModelSelect: _vModelSelect, withDirectives: _withDirectives, createTextVNode: _createTextVNode, createCommentVNode: _createCommentVNode, vModelText: _vModelText, normalizeClass: _normalizeClass, withModifiers: _withModifiers, vModelRadio: _vModelRadio, vModelCheckbox: _vModelCheckbox } = _Vue
 
     return (_openBlock(), _createElementBlock(_Fragment, null, [
       _createElementVNode("header", { class: "page-hero" }, [
@@ -851,87 +851,272 @@ return function render(_ctx, _cache) {
       ]),
       _createElementVNode("section", { class: "rule-card generated-delete-card mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
         _createElementVNode("div", { class: "mb-6" }, [
-          _createElementVNode("p", { class: "mb-2 text-xs font-black uppercase tracking-[.18em] text-rose-600" }, "Опасная операция"),
           _createElementVNode("h2", { class: "text-xl font-black" }, "Удаление расписания"),
-          _createElementVNode("p", { class: "mt-1 max-w-3xl text-sm text-slate-500" }, "Выберите тип записей. Группы, учебные планы, преподаватели и кабинеты не изменяются.")
+          _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "Выберите период, группы и тип занятий. Перед удалением сайт покажет количество записей. Архивные недели и заблокированные периоды защищены.")
         ]),
         _createElementVNode("form", {
+          method: "post",
+          action: "/schedule/generated-delete",
           onSubmit: _withModifiers(deleteGeneratedSchedule, ["prevent"]),
-          class: "max-w-xl space-y-4"
+          class: "max-w-3xl"
         }, [
-          _createElementVNode("label", { class: "block text-sm font-bold text-slate-600" }, [
-            _createTextVNode("Учебный год"),
-            _withDirectives(_createElementVNode("select", {
-              "onUpdate:modelValue": $event => ((deleteYearId) = $event),
-              required: "",
-              class: "mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3"
-            }, [
-              _createElementVNode("option", {
-                value: null,
-                disabled: ""
-              }, "Выберите учебный год", 8 /* PROPS */, ["value"]),
-              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(years, (year) => {
-                return (_openBlock(), _createElementBlock("option", {
-                  key: year.id,
-                  value: year.id
-                }, _toDisplayString(year.name), 9 /* TEXT, PROPS */, ["value"]))
-              }), 128 /* KEYED_FRAGMENT */))
-            ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-              [
-                _vModelSelect,
-                deleteYearId,
-                void 0,
-                { number: true }
-              ]
-            ])
-          ]),
-          _createElementVNode("div", {
-            class: "inline-flex rounded-xl bg-slate-100 p-1",
-            role: "group",
-            "aria-label": "Тип расписания для удаления"
-          }, [
-            _createElementVNode("button", {
-              type: "button",
-              onClick: $event => (generatedDeleteMode = 'generated'),
-              class: _normalizeClass([generatedDeleteMode === 'generated' ? 'bg-white text-rose-700 shadow-sm' : 'text-slate-500', "rounded-lg px-4 py-2 text-sm font-black transition"])
-            }, "Автогенерация", 10 /* CLASS, PROPS */, ["onClick"]),
-            _createElementVNode("button", {
-              type: "button",
-              onClick: $event => (generatedDeleteMode = 'manual'),
-              class: _normalizeClass([generatedDeleteMode === 'manual' ? 'bg-white text-rose-700 shadow-sm' : 'text-slate-500', "rounded-lg px-4 py-2 text-sm font-black transition"])
-            }, "Ручное расписание", 10 /* CLASS, PROPS */, ["onClick"])
-          ]),
-          _createElementVNode("p", { class: "rounded-xl border border-rose-100 bg-rose-50 p-3 text-sm font-semibold text-slate-600" }, "Будут удалены " + _toDisplayString(generatedDeleteMode === 'generated' ? 'занятия, созданные автогенератором' : 'занятия, созданные или изменённые вручную') + " за выбранный год. Заблокированные недели сохранятся.", 1 /* TEXT */),
-          _createElementVNode("label", { class: "block text-sm font-bold text-slate-600" }, [
-            _createTextVNode("Пароль текущего аккаунта"),
-            _withDirectives(_createElementVNode("input", {
-              "onUpdate:modelValue": $event => ((generatedDeletePassword) = $event),
-              type: "password",
-              autocomplete: "current-password",
-              required: "",
-              class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3",
-              placeholder: "Введите пароль"
-            }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-              [_vModelText, generatedDeletePassword]
-            ])
-          ]),
-          _createElementVNode("button", {
-            type: "submit",
+          _createElementVNode("fieldset", {
             disabled: generatedDeleteBusy,
-            class: "w-full rounded-xl bg-rose-600 px-5 py-3 font-black text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
-          }, _toDisplayString(generatedDeleteBusy ? 'Удаление...' : generatedDeleteMode === 'generated' ? 'Удалить автогенерацию' : 'Удалить ручное расписание'), 9 /* TEXT, PROPS */, ["disabled"]),
-          generatedDeleteError
-            ? (_openBlock(), _createElementBlock("p", {
-                key: 0,
-                class: "rounded-xl bg-rose-50 p-4 text-sm font-bold text-rose-700"
-              }, _toDisplayString(generatedDeleteError), 1 /* TEXT */))
-            : _createCommentVNode("v-if", true),
-          generatedDeleteNotice
-            ? (_openBlock(), _createElementBlock("p", {
-                key: 1,
-                class: "rounded-xl bg-emerald-50 p-4 text-sm font-bold text-emerald-700"
-              }, _toDisplayString(generatedDeleteNotice), 1 /* TEXT */))
-            : _createCommentVNode("v-if", true)
+            class: "space-y-4"
+          }, [
+            _createElementVNode("div", { class: "grid gap-3 sm:grid-cols-2" }, [
+              _createElementVNode("label", { class: "block text-sm font-bold text-slate-600" }, [
+                _createTextVNode("Учебный год "),
+                _withDirectives(_createElementVNode("select", {
+                  "onUpdate:modelValue": $event => ((deleteYearId) = $event),
+                  required: "",
+                  class: "mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                }, [
+                  _createElementVNode("option", {
+                    value: null,
+                    disabled: ""
+                  }, "Выберите учебный год", 8 /* PROPS */, ["value"]),
+                  (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(years, (year) => {
+                    return (_openBlock(), _createElementBlock("option", {
+                      key: year.id,
+                      value: year.id
+                    }, _toDisplayString(year.name), 9 /* TEXT, PROPS */, ["value"]))
+                  }), 128 /* KEYED_FRAGMENT */))
+                ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                  [
+                    _vModelSelect,
+                    deleteYearId,
+                    void 0,
+                    { number: true }
+                  ]
+                ])
+              ]),
+              _createElementVNode("label", { class: "block text-sm font-bold text-slate-600" }, [
+                _createTextVNode("Тип занятий "),
+                _withDirectives(_createElementVNode("select", {
+                  "onUpdate:modelValue": $event => ((generatedDeleteMode) = $event),
+                  class: "mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                }, [
+                  _createElementVNode("option", { value: "generated" }, "Автогенерация"),
+                  _createElementVNode("option", { value: "manual" }, "Ручное расписание"),
+                  _createElementVNode("option", { value: "all" }, "Все занятия")
+                ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                  [_vModelSelect, generatedDeleteMode]
+                ])
+              ])
+            ]),
+            _createElementVNode("fieldset", { class: "rounded-xl border border-slate-200 px-3 pb-3" }, [
+              _createElementVNode("legend", { class: "px-1 text-sm font-bold text-slate-600" }, "Период"),
+              _createElementVNode("div", { class: "flex flex-wrap gap-4 py-2 text-sm" }, [
+                _createElementVNode("label", null, [
+                  _withDirectives(_createElementVNode("input", {
+                    type: "radio",
+                    "onUpdate:modelValue": $event => ((deletePeriod) = $event),
+                    value: "range",
+                    class: "accent-rose-600"
+                  }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                    [_vModelRadio, deletePeriod]
+                  ]),
+                  _createTextVNode(" По датам")
+                ]),
+                _createElementVNode("label", null, [
+                  _withDirectives(_createElementVNode("input", {
+                    type: "radio",
+                    "onUpdate:modelValue": $event => ((deletePeriod) = $event),
+                    value: "term",
+                    class: "accent-rose-600"
+                  }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                    [_vModelRadio, deletePeriod]
+                  ]),
+                  _createTextVNode(" За семестр")
+                ]),
+                _createElementVNode("label", null, [
+                  _withDirectives(_createElementVNode("input", {
+                    type: "radio",
+                    "onUpdate:modelValue": $event => ((deletePeriod) = $event),
+                    value: "year",
+                    class: "accent-rose-600"
+                  }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                    [_vModelRadio, deletePeriod]
+                  ]),
+                  _createTextVNode(" Весь учебный год")
+                ])
+              ]),
+              (deletePeriod === 'term')
+                ? (_openBlock(), _createElementBlock("label", {
+                    key: 0,
+                    class: "block text-sm font-bold text-slate-600"
+                  }, [
+                    _createTextVNode("Семестр "),
+                    _withDirectives(_createElementVNode("select", {
+                      "onUpdate:modelValue": $event => ((deleteTermNumber) = $event),
+                      required: "",
+                      class: "mt-1 w-full rounded-lg border border-slate-300 p-2"
+                    }, [
+                      _createElementVNode("option", {
+                        value: null,
+                        disabled: ""
+                      }, "Выберите семестр", 8 /* PROPS */, ["value"]),
+                      (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(deleteTerms, (number) => {
+                        return (_openBlock(), _createElementBlock("option", {
+                          key: number,
+                          value: number
+                        }, _toDisplayString(number), 9 /* TEXT, PROPS */, ["value"]))
+                      }), 128 /* KEYED_FRAGMENT */))
+                    ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                      [
+                        _vModelSelect,
+                        deleteTermNumber,
+                        void 0,
+                        { number: true }
+                      ]
+                    ])
+                  ]))
+                : _createCommentVNode("v-if", true),
+              (deletePeriod === 'range')
+                ? (_openBlock(), _createElementBlock("div", {
+                    key: 1,
+                    class: "grid gap-3 sm:grid-cols-2"
+                  }, [
+                    _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
+                      _createTextVNode("С "),
+                      _withDirectives(_createElementVNode("input", {
+                        "onUpdate:modelValue": $event => ((deleteStart) = $event),
+                        type: "date",
+                        min: deleteYear?.start_date,
+                        max: deleteEnd || deleteYear?.end_date,
+                        class: "mt-1 block w-full rounded-lg border border-slate-300 p-2"
+                      }, null, 8 /* PROPS */, ["onUpdate:modelValue", "min", "max"]), [
+                        [_vModelText, deleteStart]
+                      ])
+                    ]),
+                    _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
+                      _createTextVNode("По включительно "),
+                      _withDirectives(_createElementVNode("input", {
+                        "onUpdate:modelValue": $event => ((deleteEnd) = $event),
+                        type: "date",
+                        min: deleteStart || deleteYear?.start_date,
+                        max: deleteYear?.end_date,
+                        class: "mt-1 block w-full rounded-lg border border-slate-300 p-2"
+                      }, null, 8 /* PROPS */, ["onUpdate:modelValue", "min", "max"]), [
+                        [_vModelText, deleteEnd]
+                      ])
+                    ])
+                  ]))
+                : _createCommentVNode("v-if", true)
+            ]),
+            _createElementVNode("fieldset", { class: "rounded-xl border border-slate-200 px-3 pb-3" }, [
+              _createElementVNode("legend", { class: "px-1 text-sm font-bold text-slate-600" }, "Группы"),
+              _createElementVNode("div", { class: "flex flex-wrap gap-4 py-2 text-sm" }, [
+                _createElementVNode("label", null, [
+                  _withDirectives(_createElementVNode("input", {
+                    type: "radio",
+                    "onUpdate:modelValue": $event => ((deleteGroupMode) = $event),
+                    value: "all",
+                    class: "accent-rose-600"
+                  }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                    [_vModelRadio, deleteGroupMode]
+                  ]),
+                  _createTextVNode(" Все группы")
+                ]),
+                _createElementVNode("label", null, [
+                  _withDirectives(_createElementVNode("input", {
+                    type: "radio",
+                    "onUpdate:modelValue": $event => ((deleteGroupMode) = $event),
+                    value: "selected",
+                    class: "accent-rose-600"
+                  }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                    [_vModelRadio, deleteGroupMode]
+                  ]),
+                  _createTextVNode(" Выбрать группы")
+                ]),
+                (deleteGroupMode === 'selected')
+                  ? (_openBlock(), _createElementBlock("span", {
+                      key: 0,
+                      "aria-live": "polite",
+                      class: "text-slate-600"
+                    }, "Выбрано: " + _toDisplayString(deleteGroupIds.length), 1 /* TEXT */))
+                  : _createCommentVNode("v-if", true)
+              ]),
+              (deleteGroupMode === 'selected')
+                ? (_openBlock(), _createElementBlock("div", { key: 0 }, [
+                    _withDirectives(_createElementVNode("input", {
+                      type: "search",
+                      "onUpdate:modelValue": $event => ((deleteGroupSearch) = $event),
+                      placeholder: "Номер группы",
+                      "aria-label": "Поиск по номеру группы",
+                      class: "mb-2 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                    }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                      [_vModelText, deleteGroupSearch]
+                    ]),
+                    (deleteGroups.length)
+                      ? (_openBlock(), _createElementBlock("div", {
+                          key: 0,
+                          class: "grid max-h-40 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-4"
+                        }, [
+                          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(deleteGroups, (group) => {
+                            return (_openBlock(), _createElementBlock("label", {
+                              key: group.id,
+                              class: "flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                            }, [
+                              _withDirectives(_createElementVNode("input", {
+                                type: "checkbox",
+                                "onUpdate:modelValue": $event => ((deleteGroupIds) = $event),
+                                value: group.id,
+                                class: "accent-rose-600"
+                              }, null, 8 /* PROPS */, ["onUpdate:modelValue", "value"]), [
+                                [_vModelCheckbox, deleteGroupIds]
+                              ]),
+                              _createTextVNode(_toDisplayString(group.number), 1 /* TEXT */)
+                            ]))
+                          }), 128 /* KEYED_FRAGMENT */))
+                        ]))
+                      : (_openBlock(), _createElementBlock("p", {
+                          key: 1,
+                          class: "text-sm text-slate-600"
+                        }, "Группы не найдены."))
+                  ]))
+                : _createCommentVNode("v-if", true)
+            ]),
+            _createElementVNode("label", { class: "block text-sm font-bold text-slate-600" }, [
+              _createTextVNode("Пароль текущего аккаунта "),
+              _withDirectives(_createElementVNode("input", {
+                "onUpdate:modelValue": $event => ((generatedDeletePassword) = $event),
+                type: "password",
+                autocomplete: "current-password",
+                required: "",
+                class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3",
+                placeholder: "Введите пароль"
+              }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                [_vModelText, generatedDeletePassword]
+              ])
+            ]),
+            _createElementVNode("button", {
+              type: "submit",
+              disabled: !canDeleteSchedule,
+              class: "w-full rounded-xl bg-rose-600 px-5 py-3 font-black text-white hover:bg-rose-700 disabled:opacity-50"
+            }, _toDisplayString(generatedDeleteBusy ? 'Проверка и удаление...' : 'Удалить занятия'), 9 /* TEXT, PROPS */, ["disabled"]),
+            (!canDeleteSchedule)
+              ? (_openBlock(), _createElementBlock("p", {
+                  key: 0,
+                  class: "text-sm text-slate-600"
+                }, "Укажите учебный год, период и группы."))
+              : _createCommentVNode("v-if", true),
+            generatedDeleteError
+              ? (_openBlock(), _createElementBlock("p", {
+                  key: 1,
+                  role: "alert",
+                  class: "rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-700"
+                }, _toDisplayString(generatedDeleteError), 1 /* TEXT */))
+              : _createCommentVNode("v-if", true),
+            generatedDeleteNotice
+              ? (_openBlock(), _createElementBlock("p", {
+                  key: 2,
+                  role: "status",
+                  class: "rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-700"
+                }, _toDisplayString(generatedDeleteNotice), 1 /* TEXT */))
+              : _createCommentVNode("v-if", true)
+          ], 8 /* PROPS */, ["disabled"])
         ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"])
       ]),
       _createElementVNode("section", { class: "rule-card mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
