@@ -9,6 +9,8 @@ test('login shows the code field only after the server asks for verification', a
   t.after(() => dom.window.close());
   const { window } = dom;
   const form = window.document.getElementById('login-form');
+  assert.equal(form.method, 'post');
+  assert.equal(new URL(form.action).pathname, '/auth/login');
   const { code, login, password } = form.elements;
   const requests = [];
   let needsVerification = false;

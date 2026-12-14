@@ -2,6 +2,7 @@
 
 from typing import List
 from datetime import datetime, timezone
+import os
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -135,7 +136,12 @@ def mfa_status(response: Response, user: models.User = Depends(require_user), db
     return {"enabled": bool(record and record.secret_encrypted)}
 
 
-@router.post("/auth/mfa/setup")
+def require_mfa_enrollment_enabled() -> None:
+    if os.getenv("MFA_ENROLLMENT_ENABLED", "0") != "1":
+        raise HTTPException(status_code=403, detail="Подключение двухфакторной защиты временно отключено")
+
+
+@router.post("/auth/mfa/setup", dependencies=[Depends(require_mfa_enrollment_enabled)])
 def mfa_setup(data: schemas.MFASetupRequest, request: Request, response: Response,
               user: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
     address_hash = _limit(request, user.login, db)
@@ -163,7 +169,7 @@ def mfa_setup(data: schemas.MFASetupRequest, request: Request, response: Respons
     return {"secret": secret, "expires_in": 600}
 
 
-@router.post("/auth/mfa/confirm")
+@router.post("/auth/mfa/confirm", dependencies=[Depends(require_mfa_enrollment_enabled)])
 def mfa_confirm(data: schemas.MFACodeRequest, request: Request,
                 user: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
     address_hash = _limit(request, user.login, db)

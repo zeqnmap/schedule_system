@@ -96,6 +96,12 @@ class ScheduleSystemTests(unittest.TestCase):
             outcomes = list(executor.map(attempt, range(16)))
         self.assertEqual(sum(outcomes), LOGIN_PAIR_LIMIT)
 
+    @patch.dict(os.environ, {"MFA_ENROLLMENT_ENABLED": "0"})
+    def test_mfa_enrollment_is_unavailable_when_disabled(self):
+        self.assertEqual(self.client.post("/auth/mfa/setup", json={"password": "test-password"}).status_code, 403)
+        self.assertEqual(self.client.post("/auth/mfa/confirm", json={"code": "123456"}).status_code, 403)
+
+    @patch.dict(os.environ, {"MFA_ENROLLMENT_ENABLED": "1"})
     def test_totp_enrollment_login_replay_and_disable(self):
         import time
         import pyotp
@@ -123,7 +129,8 @@ class ScheduleSystemTests(unittest.TestCase):
             wrong_password = other.post("/auth/login", json={**login, "password": "wrong"})
         self.assertEqual(wrong_password.status_code, 401)
         self.assertNotIn("X-Login-Step", wrong_password.headers)
-        challenge = self.client.post("/auth/login", json=login)
+        with patch.dict(os.environ, {"MFA_ENROLLMENT_ENABLED": "0"}):
+            challenge = self.client.post("/auth/login", json=login)
         self.assertEqual(challenge.status_code, 401)
         self.assertEqual(challenge.headers["X-Login-Step"], "verification")
         self.assertNotIn("schedule_session", challenge.cookies)

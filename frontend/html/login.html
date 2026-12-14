@@ -15,7 +15,7 @@
         <p class="mb-2 text-xs font-black uppercase tracking-[0.22em] text-emerald-600">Закрытая рабочая система</p>
         <h1 class="mb-2 text-3xl font-black tracking-tight">Вход в кабинет</h1>
         <p class="mb-8 font-medium text-slate-500">Доступ только для приглашённых пользователей.</p>
-        <form id="login-form" class="space-y-4">
+        <form id="login-form" method="post" action="/auth/login" class="space-y-4">
             <input name="login" required autocomplete="username" placeholder="Логин" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 outline-none focus:border-emerald-500">
             <input name="password" required type="password" autocomplete="current-password" placeholder="Пароль" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 outline-none focus:border-emerald-500">
             <input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" hidden disabled aria-label="Код подтверждения" placeholder="Код подтверждения" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 outline-none focus:border-emerald-500">
