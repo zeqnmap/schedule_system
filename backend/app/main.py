@@ -1623,6 +1623,15 @@ def delete_generated_schedule(
     return {"ok": True, "deleted": deleted, "skipped_archived": skipped_archived, "skipped_locked": skipped_locked}
 
 
+def slot_teacher_subjects(entries):
+    subjects_by_teacher = {}
+    for entry in entries:
+        for teacher_id in (entry.teacher_id, entry.teacher2_id):
+            if teacher_id:
+                subjects_by_teacher.setdefault(teacher_id, set()).add(entry.subject_name)
+    return subjects_by_teacher
+
+
 @app.get("/schedule/available-options")
 def get_schedule_available_options(group_id: int, term_id: int, week_number: int, day_of_week: int, time_slot: int, exclude_entry_id: Optional[int] = None, db: Session = Depends(database.get_db)):
     term = db.query(models.GroupTerm).filter_by(id=term_id, group_id=group_id).first()
@@ -1648,7 +1657,8 @@ def get_schedule_available_options(group_id: int, term_id: int, week_number: int
     entries = [entry for entry in entries if entry.id != exclude_entry_id]
     if any(entry.group_id == group_id for entry in entries):
         return {"plans": [], "teachers": [], "rooms": []}
-    reserved_teachers = {teacher_id for entry in entries for teacher_id in (entry.teacher_id, entry.teacher2_id) if teacher_id}
+    teacher_subjects = slot_teacher_subjects(entries)
+    curator_teachers = set()
     room_occupancy = {}
     for entry in entries:
         for room_name in entry_room_names(entry):
@@ -1678,16 +1688,18 @@ def get_schedule_available_options(group_id: int, term_id: int, week_number: int
             teacher_id = override.teacher_id if override and override.teacher_id is not None else (hour.teacher_id or group.curator_teacher_id)
             room = override.room_name if override and override.room_name is not None else (hour.room_name or group.curator_room_name)
             if teacher_id:
-                reserved_teachers.add(teacher_id)
+                curator_teachers.add(teacher_id)
             if room:
                 room_name = room.strip()
                 if room_name != "Без кабинета":
                     room_occupancy[room_name] = room_occupancy.get(room_name, 0) + 1
-    available_teachers = [teacher for teacher in db.query(models.Teacher).filter_by(is_active=True).all()
-                          if teacher.id not in reserved_teachers and teacher_works_on_day(teacher, day_of_week)
-                          and not teacher_is_on_vacation(teacher, week_number)
-                          and not is_teacher_on_date_vacation(teacher.id, term.academic_year_id, target_date, db)]
-    teacher_ids = {teacher.id for teacher in available_teachers}
+    working_teacher_ids = {
+        teacher.id for teacher in db.query(models.Teacher).filter_by(is_active=True).all()
+        if teacher.id not in curator_teachers and teacher_works_on_day(teacher, day_of_week)
+        and not teacher_is_on_vacation(teacher, week_number)
+        and not is_teacher_on_date_vacation(teacher.id, term.academic_year_id, target_date, db)
+    }
+    teacher_ids = working_teacher_ids - teacher_subjects.keys()
     room_capacities = {
         room.name.strip(): max(1, int(room.max_simultaneous_groups or 1))
         for room in db.query(models.Room).all()
@@ -1704,13 +1716,21 @@ def get_schedule_available_options(group_id: int, term_id: int, week_number: int
             )
         )
     ]
+    overlap_plans = {}
+    for plan in plans:
+        assigned_teachers = {teacher_id for teacher_id in (plan.teacher_id, plan.teacher2_id) if teacher_id}
+        if not assigned_teachers <= working_teacher_ids:
+            continue
+        busy_teachers = assigned_teachers & teacher_subjects.keys()
+        if busy_teachers and all(teacher_subjects[teacher_id] == {plan.subject_name} for teacher_id in busy_teachers):
+            overlap_plans[plan.id] = sorted(busy_teachers)
     available_rooms = [
         room.name for room in db.query(models.Room).all()
         if room_occupancy.get(room.name.strip(), 0) < max(1, int(room.max_simultaneous_groups or 1))
     ]
     if "Без кабинета" not in available_rooms:
         available_rooms.append("Без кабинета")
-    return {"plans": available_plans, "teachers": sorted(teacher_ids), "rooms": available_rooms}
+    return {"plans": available_plans, "teachers": sorted(teacher_ids), "rooms": available_rooms, "overlap_plans": overlap_plans}
 
 
 fit_pdf_cell = PdfService.fit_cell
@@ -2308,7 +2328,7 @@ def is_teacher_on_date_vacation(teacher_id: int, academic_year_id: Optional[int]
     ).first() is not None
 
 
-def validate_schedule_conflicts(data: schemas.ScheduleEntryBase, db: Session, exclude_entry_id: Optional[int] = None):
+def validate_schedule_conflicts(data: schemas.ScheduleEntryCreate, db: Session, exclude_entry_id: Optional[int] = None):
     target_date = entry_calendar_date(data, db)
     if data.term_id and target_date:
         term = db.query(models.GroupTerm).filter_by(id=data.term_id, group_id=data.group_id).first()
@@ -2397,12 +2417,16 @@ def validate_schedule_conflicts(data: schemas.ScheduleEntryBase, db: Session, ex
     if exclude_entry_id:
         query = query.filter(models.ScheduleEntry.id != exclude_entry_id)
     entries = query.all()
-    for entry in entries:
-        if entry.group_id == data.group_id:
-            raise HTTPException(status_code=409, detail="У группы уже есть занятие в этот день и этот урок")
-        existing_teachers = {teacher_id for teacher_id in (entry.teacher_id, entry.teacher2_id) if teacher_id}
-        new_teachers = {teacher_id for teacher_id in (data.teacher_id, data.teacher2_id) if teacher_id}
-        if existing_teachers & new_teachers:
+    if any(entry.group_id == data.group_id for entry in entries):
+        raise HTTPException(status_code=409, detail="У группы уже есть занятие в этот день и этот урок")
+    teacher_subjects = slot_teacher_subjects(entries)
+    busy_teachers = teacher_ids & teacher_subjects.keys()
+    if busy_teachers:
+        plan = db.query(models.CoursePlan).filter_by(
+            id=data.overlap_plan_id, group_id=data.group_id, term_id=data.term_id, subject_name=data.subject_name,
+        ).first() if data.overlap_plan_id else None
+        if (not plan or not busy_teachers <= {plan.teacher_id, plan.teacher2_id}
+                or any(teacher_subjects[teacher_id] != {data.subject_name} for teacher_id in busy_teachers)):
             raise HTTPException(status_code=409, detail="Преподаватель уже занят в этот день и этот урок")
     for room_name in requested_rooms:
         occupied = [entry for entry in entries if room_name in entry_room_names(entry)]
@@ -2416,6 +2440,8 @@ def validate_schedule_conflicts(data: schemas.ScheduleEntryBase, db: Session, ex
 
 @app.post("/schedule/", response_model=schemas.ScheduleEntryOut)
 def create_schedule_entry(entry_data: schemas.ScheduleEntryCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().execute(text("BEGIN IMMEDIATE"))
     if entry_data.term_id:
         term = db.query(models.GroupTerm).filter_by(id=entry_data.term_id, group_id=entry_data.group_id).first()
         if term: entry_data.academic_year_id = term.academic_year_id
@@ -2430,6 +2456,8 @@ def create_schedule_entry(entry_data: schemas.ScheduleEntryCreate, _: models.Use
 
 @app.put("/schedule/{entry_id}", response_model=schemas.ScheduleEntryOut)
 def update_schedule_entry(entry_id: int, update_data: schemas.ScheduleEntryUpdate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().execute(text("BEGIN IMMEDIATE"))
     entry = db.query(models.ScheduleEntry).filter_by(id=entry_id).first()
     if not entry:
         raise HTTPException(status_code=404, detail="Занятие не найдено")

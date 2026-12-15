@@ -7,16 +7,21 @@ const SearchableSelect = {
         optionLabel: { type: String, default: 'name' },
         placeholder: { type: String, default: 'Выберите значение...' },
         searchPlaceholder: { type: String, default: 'Поиск...' },
-        formatOption: { type: Function, default: null }
-        ,inline: { type: Boolean, default: false }
+        formatOption: { type: Function, default: null },
+        inline: { type: Boolean, default: false },
+        searchOnly: { type: Function, default: null }
     },
     emits: ['update:modelValue', 'change'],
     setup(props, { emit }) {
         const search = Vue.ref('');
         const filteredOptions = Vue.computed(() => {
             const query = search.value.trim().toLocaleLowerCase();
-            if (!query) return props.options;
             return props.options.filter(option => {
+                if (props.searchOnly?.(option)) {
+                    return optionKey(option) === props.modelValue
+                        || Boolean(query && String(option[props.optionLabel] ?? '').toLocaleLowerCase().includes(query));
+                }
+                if (!query) return true;
                 const label = props.formatOption ? props.formatOption(option) : option[props.optionLabel];
                 return String(label ?? '').toLocaleLowerCase().includes(query);
             });

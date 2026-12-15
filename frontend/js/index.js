@@ -15,6 +15,7 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
         if (!scope) document.getElementById('open-generation-dialog')?.focus();
     });
     const slotOptions = ref({ plans: [], teachers: [], rooms: [] }), slotOptionsLoading = ref(false);
+    const lessonError = ref('');
     let slotOptionsRequestId = 0;
     let scheduleRequestId = 0;
     let archiveRequestId = 0;
@@ -64,7 +65,13 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
     const currentWeekActualHours = computed(() => schedule.value.length);
     const currentGroupHasSaturday = computed(() => Boolean(currentGroup.value?.has_saturday));
     const showSaturday = computed(() => currentGroupHasSaturday.value || schedule.value.some(e => e.day_of_week === 6));
-    const groupPlans = computed(() => plans.value.filter(p => Number(p.group_id) === Number(form.value.group_id) && Number(p.term_id) === Number(form.value.term_id) && slotOptions.value.plans.includes(p.id)));
+    const isOverlapPlan = plan => Boolean(slotOptions.value.overlap_plans?.[plan.id]?.length);
+    const groupPlans = computed(() => plans.value.filter(plan =>
+        Number(plan.group_id) === Number(form.value.group_id) && Number(plan.term_id) === Number(form.value.term_id)
+        && (slotOptions.value.plans.includes(plan.id) || isOverlapPlan(plan))
+    ));
+    const selectedPlan = computed(() => groupPlans.value.find(plan => plan.id === selectedPlanId.value) || null);
+    const overlapTeacherIds = computed(() => slotOptions.value.overlap_plans?.[selectedPlanId.value] || []);
     const loadCuratorOverrides = async () => { if (!selectedGroupId.value) { curatorOverrides.value = []; return; } const response = await fetch(`/group-curator-hour-overrides/?group_id=${selectedGroupId.value}`); curatorOverrides.value = response.ok ? await response.json() : []; };
     const loadCalendarBlocks = async () => {
         if (!selectedAcademicYearId.value || !selectedGroupId.value) { daysOff.value = []; groupBreakDays.value = []; return; }
@@ -199,7 +206,6 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
         await loadCuratorOverrides();
     };
     const updateRoomFromTeacher = () => { const teacher = teachers.value.find(t => Number(t.id) === Number(form.value.teacher_id)); if (teacher && availableRooms.value.some(room => room.name === teacher.room_name)) form.value.room_name = teacher.room_name; else if (!availableRooms.value.some(room => room.name === form.value.room_name)) form.value.room_name = availableRooms.value[0]?.name || ''; if (form.value.room2_name === form.value.room_name) form.value.room2_name = null; };
-    const teacherWorksOnDay = teacher => String(teacher?.working_days || '1,2,3,4,5').split(',').map(Number).includes(Number(form.value.day_of_week)) && teacher.is_active !== false && !teacher.on_vacation && !teacher.is_sick && !String(teacher?.vacation_weeks || '').split(',').map(Number).includes(Number(selectedWeek.value));
     const sameSlotEntries = computed(() => allSchedule.value.filter(entry => entry.day_of_week === Number(form.value.day_of_week) && entry.time_slot === Number(form.value.time_slot) && entry.id !== form.value.id));
     const availableTimeSlots = computed(() => {
         const day = Number(form.value.day_of_week);
@@ -209,20 +215,22 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
             return !hasActiveEntry(day, slot) && !curatorHourAt(day, slot);
         });
     });
-    const teacherBusy = teacherId => sameSlotEntries.value.some(entry => [entry.teacher_id, entry.teacher2_id].includes(teacherId));
     const roomBusy = roomName => {
         const room = rooms.value.find(item => item.name === roomName);
         const capacity = Math.max(1, Number(room?.max_simultaneous_groups) || 1);
         return sameSlotEntries.value.filter(entry => [entry.room_name, entry.room2_name].includes(roomName)).length >= capacity;
     };
-    const availableTeachers = computed(() => teachers.value.filter(teacher => slotOptions.value.teachers.includes(teacher.id) && teacherWorksOnDay(teacher) && !teacherBusy(teacher.id)));
+    const availableTeachers = computed(() => teachers.value.filter(teacher =>
+        slotOptions.value.teachers.includes(teacher.id) || overlapTeacherIds.value.includes(teacher.id)
+    ));
     const availableTeachers2 = computed(() => availableTeachers.value.filter(teacher => teacher.id !== Number(form.value.teacher_id)));
     const availableRooms = computed(() => [...rooms.value, { name: 'Без кабинета' }].filter(room => slotOptions.value.rooms.includes(room.name) && (room.name === 'Без кабинета' || !roomBusy(room.name))).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
     const availableRooms2 = computed(() => availableRooms.value.filter(room => room.name !== form.value.room_name && room.name !== 'Без кабинета'));
-    const loadSlotOptions = async () => {
+    const loadSlotOptions = async (keepOverlapSelection = false) => {
         const requestId = ++slotOptionsRequestId;
         slotOptions.value = { plans: [], teachers: [], rooms: [] };
         slotOptionsLoading.value = false;
+        lessonError.value = '';
         if (!modalMode.value || !form.value.group_id || !form.value.term_id || !form.value.day_of_week || !form.value.time_slot) return;
         slotOptionsLoading.value = true;
         const params = new URLSearchParams({ group_id: form.value.group_id, term_id: form.value.term_id, week_number: form.value.week_number, day_of_week: form.value.day_of_week, time_slot: form.value.time_slot });
@@ -233,33 +241,76 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
             const options = await response.json();
             if (requestId !== slotOptionsRequestId) return;
             slotOptions.value = options;
-            if (!groupPlans.value.some(plan => Number(plan.id) === Number(selectedPlanId.value))) { selectedPlanId.value = null; form.value.subject_name = ''; }
+            if (!selectedPlan.value || (!keepOverlapSelection && isOverlapPlan(selectedPlan.value))) {
+                selectedPlanId.value = null;
+                form.value.subject_name = '';
+            }
             if (!availableTeachers.value.some(teacher => Number(teacher.id) === Number(form.value.teacher_id))) form.value.teacher_id = null;
             if (!availableTeachers2.value.some(teacher => Number(teacher.id) === Number(form.value.teacher2_id))) form.value.teacher2_id = null;
             if (!availableRooms.value.some(room => room.name === form.value.room_name)) form.value.room_name = '';
             if (!availableRooms2.value.some(room => room.name === form.value.room2_name)) form.value.room2_name = null;
         } catch (error) {
-            if (requestId === slotOptionsRequestId) errorMessage.value = error.message;
+            if (requestId === slotOptionsRequestId) lessonError.value = error.message;
         } finally {
             if (requestId === slotOptionsRequestId) slotOptionsLoading.value = false;
         }
     };
-    const syncAvailableResources = () => {
-        if (!modalMode.value || modalMode.value === 'edit') return;
-        if (!availableTimeSlots.value.includes(Number(form.value.time_slot))) form.value.time_slot = availableTimeSlots.value[0] || null;
-        if (!availableTeachers.value.some(teacher => Number(teacher.id) === Number(form.value.teacher_id))) form.value.teacher_id = null;
-        if (!availableTeachers2.value.some(teacher => Number(teacher.id) === Number(form.value.teacher2_id))) form.value.teacher2_id = null;
-        if (!availableRooms.value.some(room => room.name === form.value.room_name)) form.value.room_name = '';
-        if (!availableRooms2.value.some(room => room.name === form.value.room2_name)) form.value.room2_name = null;
-    };
-    watch(() => [form.value.day_of_week, form.value.time_slot], () => { syncAvailableResources(); loadSlotOptions(); });
+    watch(() => [modalMode.value, form.value.id, form.value.day_of_week, form.value.time_slot], ([mode, id], [previousMode, previousId]) => {
+        if (mode === 'create' && form.value.time_slot !== null && !availableTimeSlots.value.includes(Number(form.value.time_slot))) {
+            form.value.time_slot = availableTimeSlots.value[0] || null;
+        }
+        loadSlotOptions(mode === 'edit' && (previousMode !== mode || previousId !== id));
+    });
     watch(() => form.value.room_name, () => { if (form.value.room2_name === form.value.room_name) form.value.room2_name = null; });
-    const selectedPlan = computed(() => groupPlans.value.find(plan => Number(plan.id) === Number(selectedPlanId.value)) || null);
-    const onPlanChange = () => { const plan = selectedPlan.value; if (plan) { form.value.subject_name = plan.subject_name; form.value.teacher_id = availableTeachers.value.some(t => t.id === plan.teacher_id) ? plan.teacher_id : null; form.value.teacher2_id = availableTeachers2.value.some(t => t.id === plan.teacher2_id) ? plan.teacher2_id : null; if (plan.requires_room === false) { form.value.room_name = 'Без кабинета'; form.value.room2_name = null; } else { form.value.room_name = availableRooms.value.some(room => room.name === plan.room_name) ? plan.room_name : ''; form.value.room2_name = availableRooms2.value.some(room => room.name === plan.room2_name) ? plan.room2_name : null; if (!form.value.room_name) updateRoomFromTeacher(); } } };
-    const openEditModal = entry => { if (isArchived.value) return; modalMode.value = 'edit'; form.value = { ...entry }; const matchedPlan = plans.value.find(p => p.group_id === entry.group_id && p.term_id === entry.term_id && p.subject_name === entry.subject_name); selectedPlanId.value = matchedPlan?.id || null; loadSlotOptions(); };
+    const onPlanChange = () => {
+        const plan = selectedPlan.value;
+        if (!plan) return;
+        form.value.subject_name = plan.subject_name;
+        form.value.teacher_id = availableTeachers.value.some(teacher => teacher.id === plan.teacher_id) ? plan.teacher_id : null;
+        form.value.teacher2_id = availableTeachers2.value.some(teacher => teacher.id === plan.teacher2_id) ? plan.teacher2_id : null;
+        if (plan.requires_room === false) {
+            form.value.room_name = 'Без кабинета';
+            form.value.room2_name = null;
+            return;
+        }
+        form.value.room_name = availableRooms.value.some(room => room.name === plan.room_name) ? plan.room_name : '';
+        form.value.room2_name = availableRooms2.value.some(room => room.name === plan.room2_name) ? plan.room2_name : null;
+        if (!form.value.room_name && !isOverlapPlan(plan)) updateRoomFromTeacher();
+    };
+    const openEditModal = entry => {
+        if (isArchived.value) return;
+        modalMode.value = 'edit';
+        form.value = { ...entry };
+        const matchingPlans = plans.value.filter(plan => plan.group_id === entry.group_id && plan.term_id === entry.term_id && plan.subject_name === entry.subject_name);
+        const matchedPlan = matchingPlans.find(plan => plan.teacher_id === entry.teacher_id && plan.teacher2_id === entry.teacher2_id) || matchingPlans[0];
+        selectedPlanId.value = matchedPlan?.id || null;
+    };
     const toggleCardActions = entryId => { if (!isArchived.value) activeCardId.value = activeCardId.value === entryId ? null : entryId; };
-    const openCreateModal = (day, slot) => { if (isArchived.value || curatorHourAt(day, slot) || hasActiveEntry(day, slot)) return; modalMode.value = 'create'; selectedPlanId.value = null; form.value = { week_number: selectedWeek.value, term_id: selectedTermId.value, day_of_week: day, time_slot: slot, teacher_id: null, teacher2_id: null, group_id: Number(selectedGroupId.value), subject_name: '', room_name: '', room2_name: null }; loadSlotOptions(); };
-    const saveEntry = async () => { if (slotOptionsLoading.value || !groupPlans.value.some(plan => Number(plan.id) === Number(selectedPlanId.value)) || !availableTeachers.value.some(teacher => Number(teacher.id) === Number(form.value.teacher_id)) || !availableRooms.value.some(room => room.name === form.value.room_name)) { errorMessage.value = 'Выберите доступные предмет, преподавателя и кабинет'; return; } const url = modalMode.value === 'edit' ? `/schedule/${form.value.id}` : '/schedule/'; const response = await fetch(url, { method: modalMode.value === 'edit' ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form.value) }); if (!response.ok) { const data = await response.json().catch(() => ({})); errorMessage.value = data.detail || 'Не удалось сохранить занятие'; return; } await fetchSchedule(); modalMode.value = null; };
+    const openCreateModal = (day, slot) => { if (isArchived.value || curatorHourAt(day, slot) || hasActiveEntry(day, slot)) return; modalMode.value = 'create'; selectedPlanId.value = null; form.value = { week_number: selectedWeek.value, term_id: selectedTermId.value, day_of_week: day, time_slot: slot, teacher_id: null, teacher2_id: null, group_id: Number(selectedGroupId.value), subject_name: '', room_name: '', room2_name: null }; };
+    const saveEntry = async () => {
+        if (slotOptionsLoading.value || !selectedPlan.value
+            || !availableTeachers.value.some(teacher => teacher.id === form.value.teacher_id)
+            || !availableRooms.value.some(room => room.name === form.value.room_name)) {
+            lessonError.value = 'Выберите доступные предмет, преподавателя и кабинет';
+            return;
+        }
+        const editing = modalMode.value === 'edit';
+        const url = editing ? `/schedule/${form.value.id}` : '/schedule/';
+        const payload = { ...form.value, schedule_date: null };
+        if ([payload.teacher_id, payload.teacher2_id].some(id => overlapTeacherIds.value.includes(id))) {
+            payload.overlap_plan_id = selectedPlanId.value;
+        }
+        const response = await fetch(url, {
+            method: editing ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+        });
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            lessonError.value = data.detail || 'Не удалось сохранить занятие';
+            return;
+        }
+        await fetchSchedule();
+        modalMode.value = null;
+    };
     const deleteEntry = async () => { if (!confirm('ВНИМАНИЕ! Это полностью сотрет урок из базы. Продолжить?')) return; await fetch(`/schedule/${form.value.id}`, { method: 'DELETE' }); await fetchSchedule(); modalMode.value = null; };
     const deleteCardEntry = async entry => { if (!confirm('Удалить занятие без возможности восстановления?')) return; const response = await fetch(`/schedule/${entry.id}`, { method: 'DELETE' }); if (response.ok) { activeCardId.value = null; await fetchSchedule(); } };
     const generationTerms = computed(() => [...new Set(terms.value.filter(term => !term.is_locked).map(term => term.term_number))].sort((a, b) => a - b));
@@ -515,5 +566,5 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
             alert(data.job_id ? `PDF поставлен в очередь для ${queued} подписчиков. Номер рассылки: ${data.job_id}.` : `Рассылка завершена: отправлено ${data.delivered}, ошибок ${data.failed}.`);
         }
     };
-    return { groups, teachers, rooms, plans, schedule, allSchedule, curatorHours, curatorOverrides, daysOff, groupBreakDays, terms, academicYears, selectedAcademicYearId, selectAcademicYear, selectedGroupId, selectedTermId, selectedWeek, selectedDate, isArchived, isArchivedAll, isGenerating, generationProgress, generationCompleted, generationTotal, generationNotice, generationPreflight, preflightLoading, modalMode, form, selectedPlanId, selectedPlan, slotOptionsLoading, activeCardId, curatorEdit, generationScope, scopedGenerationSettings, generationGroupMode, generationGroupIds, generationGroupSearch, matchingGenerationGroups, generationGroupLabel, setGenerationGroupMode, toggleGenerationGroup, scheduleAction, scheduleAudiences, schedulePeriods, scheduleRangeError, scheduleExportParams, currentAcademicYear, groupPlans, errorMessage, currentGroupTerms, currentTermWeeks, currentTerm, selectTerm, availableTimeSlots, availableTeachers, availableTeachers2, availableRooms, availableRooms2, getDayName, getTeacherName, getTeacherNames, getRoomNames, getEntries, hasActiveEntry, curatorHourAt, hiddenCuratorHourAt, curatorTeacherName, curatorRoomName, curatorCardId, openCuratorEdit, saveCuratorEdit, removeCuratorHourFromGroup, removeCuratorHourForAllGroups, restoreCuratorHourForGroup, onPlanChange, updateRoomFromTeacher, openCreateModal, openEditModal, toggleCardActions, deleteCardEntry, saveEntry, deleteEntry, toggleArchive, toggleArchiveAll, currentGroupNumber, currentGroupWeeklyHours, currentWeekActualHours, currentGroupSemesterWeeks, showSaturday, changeWeeklyHoursPrompt, generationTerms, generationDates, setGenerationDate, generationLabel, openGenerationDialog, selectGenerationScope, generateScheduleAll, openScheduleActions, downloadScheduleAction, broadcastScheduleAction, formatDayDate, isBeforeTermStart };
+    return { groups, teachers, rooms, plans, schedule, allSchedule, curatorHours, curatorOverrides, daysOff, groupBreakDays, terms, academicYears, selectedAcademicYearId, selectAcademicYear, selectedGroupId, selectedTermId, selectedWeek, selectedDate, isArchived, isArchivedAll, isGenerating, generationProgress, generationCompleted, generationTotal, generationNotice, generationPreflight, preflightLoading, modalMode, form, selectedPlanId, selectedPlan, isOverlapPlan, overlapTeacherIds, lessonError, slotOptionsLoading, activeCardId, curatorEdit, generationScope, scopedGenerationSettings, generationGroupMode, generationGroupIds, generationGroupSearch, matchingGenerationGroups, generationGroupLabel, setGenerationGroupMode, toggleGenerationGroup, scheduleAction, scheduleAudiences, schedulePeriods, scheduleRangeError, scheduleExportParams, currentAcademicYear, groupPlans, errorMessage, currentGroupTerms, currentTermWeeks, currentTerm, selectTerm, availableTimeSlots, availableTeachers, availableTeachers2, availableRooms, availableRooms2, getDayName, getTeacherName, getTeacherNames, getRoomNames, getEntries, hasActiveEntry, curatorHourAt, hiddenCuratorHourAt, curatorTeacherName, curatorRoomName, curatorCardId, openCuratorEdit, saveCuratorEdit, removeCuratorHourFromGroup, removeCuratorHourForAllGroups, restoreCuratorHourForGroup, onPlanChange, updateRoomFromTeacher, openCreateModal, openEditModal, toggleCardActions, deleteCardEntry, saveEntry, deleteEntry, toggleArchive, toggleArchiveAll, currentGroupNumber, currentGroupWeeklyHours, currentWeekActualHours, currentGroupSemesterWeeks, showSaturday, changeWeeklyHoursPrompt, generationTerms, generationDates, setGenerationDate, generationLabel, openGenerationDialog, selectGenerationScope, generateScheduleAll, openScheduleActions, downloadScheduleAction, broadcastScheduleAction, formatDayDate, isBeforeTermStart };
 } }).component('searchable-select', SearchableSelect).mount('#app');

@@ -1747,6 +1747,49 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(response.json()["plans"], [])
         self.assertNotIn(item.teacher.id, response.json()["teachers"])
         self.assertNotIn("101", response.json()["rooms"])
+        self.assertEqual(response.json()["overlap_plans"], {})
+
+    def test_same_subject_teacher_overlap_requires_explicit_plan_and_free_group_and_room(self):
+        item = self.fixture()
+        other_group = models.Group(number=346, course=1)
+        free_teacher = models.Teacher(name="Второй преподаватель")
+        self.db.add_all([other_group, free_teacher, models.Room(name="102")])
+        self.db.flush()
+        other_term = models.GroupTerm(
+            academic_year_id=item.year.id, group_id=other_group.id, term_number=1,
+            name=item.term.name, start_week=1, weeks=1,
+            start_date=item.term.start_date, end_date=item.term.end_date,
+        )
+        self.db.add(other_term)
+        self.db.flush()
+        existing = models.ScheduleEntry(
+            week_number=2, day_of_week=1, time_slot=10, room_name="101",
+            teacher_id=free_teacher.id, teacher2_id=item.teacher.id,
+            group_id=other_group.id, subject_name=item.plan.subject_name,
+            academic_year_id=item.year.id, term_id=other_term.id, schedule_date=date(2026, 9, 7),
+        )
+        self.db.add(existing)
+        self.db.commit()
+        slot = {"group_id": item.group.id, "term_id": item.term.id, "week_number": 2, "day_of_week": 1, "time_slot": 10}
+        payload = {**slot, "room_name": "102", "teacher_id": item.teacher.id, "subject_name": item.plan.subject_name}
+        options = self.client.get("/schedule/available-options", params=slot).json()
+        self.assertEqual(options["plans"], [])
+        self.assertEqual(options["overlap_plans"], {str(item.plan.id): [item.teacher.id]})
+        self.assertEqual(self.client.post("/schedule/", json=payload).status_code, 409)
+        confirmed = {**payload, "overlap_plan_id": item.plan.id}
+        self.assertEqual(self.client.post("/schedule/", json={**confirmed, "room_name": "101"}).status_code, 409)
+        self.assertEqual(self.client.post("/schedule/", json={**confirmed, "subject_name": "Другой предмет"}).status_code, 409)
+        created = self.client.post("/schedule/", json=confirmed)
+        self.assertEqual(created.status_code, 200, created.text)
+        self.assertNotIn("overlap_plan_id", created.json())
+        self.assertFalse(self.db.get(models.ScheduleEntry, created.json()["id"]).is_generated)
+        self.assertEqual(self.client.post("/schedule/", json=confirmed).status_code, 409)
+        entry_url = f"/schedule/{created.json()['id']}"
+        self.assertEqual(self.client.put(entry_url, json=payload).status_code, 409)
+        self.assertEqual(self.client.put(entry_url, json=confirmed).status_code, 200)
+        for group, entry_id in [(other_group, existing.id), (item.group, created.json()["id"])]:
+            rows = self.client.get("/schedule/", params={"group_id": group.id, "week_number": 2}).json()
+            self.assertEqual([row["id"] for row in rows], [entry_id])
 
     def test_pdf_shows_legacy_canceled_entries_after_data_migration(self):
         item = self.fixture()

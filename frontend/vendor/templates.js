@@ -2140,134 +2140,136 @@ return function render(_ctx, _cache) {
           _: 1 /* STABLE */
         })
       ])),
-      _createVNode(_Transition, { name: "fade" }, {
-        default: _withCtx(() => [
-          scheduleAction
-            ? (_openBlock(), _createElementBlock("div", {
-                key: 0,
-                class: "fixed inset-0 modal-glass flex items-center justify-center z-[100] p-4",
-                onClick: _withModifiers($event => (scheduleAction = null), ["self"]),
-                onKeydown: _withKeys(_withModifiers($event => (scheduleAction = null), ["stop"]), ["esc"])
-              }, [
-                _createElementVNode("div", {
-                  role: "dialog",
-                  "aria-modal": "true",
-                  "aria-labelledby": "schedule-pdf-title",
-                  class: "bg-white rounded-[28px] shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto border border-slate-200"
+      (_openBlock(), _createBlock(_Teleport, { to: "body" }, [
+        _createVNode(_Transition, { name: "fade" }, {
+          default: _withCtx(() => [
+            scheduleAction
+              ? (_openBlock(), _createElementBlock("div", {
+                  key: 0,
+                  class: "schedule-modal-overlay modal-glass",
+                  onClick: _withModifiers($event => (scheduleAction = null), ["self"]),
+                  onKeydown: _withKeys(_withModifiers($event => (scheduleAction = null), ["stop"]), ["esc"])
                 }, [
-                  _createElementVNode("div", { class: "px-6 py-5 border-b border-slate-200 flex items-center justify-between gap-4" }, [
-                    _createElementVNode("h3", {
-                      id: "schedule-pdf-title",
-                      class: "text-xl font-black text-slate-900"
-                    }, "Расписание в PDF"),
-                    _createElementVNode("button", {
-                      id: "schedule-pdf-close",
-                      type: "button",
-                      onClick: $event => (scheduleAction = null),
-                      class: "text-slate-400 hover:text-slate-900 text-xl font-bold",
-                      "aria-label": "Закрыть"
-                    }, "✕", 8 /* PROPS */, ["onClick"])
-                  ]),
-                  _createElementVNode("div", { class: "p-6 grid gap-5" }, [
-                    _createElementVNode("fieldset", { class: "min-w-0" }, [
-                      _createElementVNode("legend", { class: "mb-2 text-sm font-bold text-slate-700" }, "Для кого"),
-                      _createElementVNode("div", { class: "flex flex-wrap gap-2" }, [
-                        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(scheduleAudiences, (option) => {
-                          return (_openBlock(), _createElementBlock("button", {
-                            key: option.value,
-                            type: "button",
-                            class: "schedule-export-choice",
-                            "aria-pressed": scheduleAction.audience === option.value,
-                            onClick: $event => (scheduleAction.audience = option.value)
-                          }, _toDisplayString(option.label), 9 /* TEXT, PROPS */, ["aria-pressed", "onClick"]))
-                        }), 128 /* KEYED_FRAGMENT */))
+                  _createElementVNode("div", {
+                    role: "dialog",
+                    "aria-modal": "true",
+                    "aria-labelledby": "schedule-pdf-title",
+                    class: "schedule-modal-panel bg-white rounded-[28px] shadow-2xl w-full max-w-lg border border-slate-200"
+                  }, [
+                    _createElementVNode("div", { class: "px-6 py-5 border-b border-slate-200 flex items-center justify-between gap-4" }, [
+                      _createElementVNode("h3", {
+                        id: "schedule-pdf-title",
+                        class: "text-xl font-black text-slate-900"
+                      }, "Расписание в PDF"),
+                      _createElementVNode("button", {
+                        id: "schedule-pdf-close",
+                        type: "button",
+                        onClick: $event => (scheduleAction = null),
+                        class: "text-slate-400 hover:text-slate-900 text-xl font-bold",
+                        "aria-label": "Закрыть"
+                      }, "✕", 8 /* PROPS */, ["onClick"])
+                    ]),
+                    _createElementVNode("div", { class: "p-6 grid gap-5" }, [
+                      _createElementVNode("fieldset", { class: "min-w-0" }, [
+                        _createElementVNode("legend", { class: "mb-2 text-sm font-bold text-slate-700" }, "Для кого"),
+                        _createElementVNode("div", { class: "flex flex-wrap gap-2" }, [
+                          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(scheduleAudiences, (option) => {
+                            return (_openBlock(), _createElementBlock("button", {
+                              key: option.value,
+                              type: "button",
+                              class: "schedule-export-choice",
+                              "aria-pressed": scheduleAction.audience === option.value,
+                              onClick: $event => (scheduleAction.audience = option.value)
+                            }, _toDisplayString(option.label), 9 /* TEXT, PROPS */, ["aria-pressed", "onClick"]))
+                          }), 128 /* KEYED_FRAGMENT */))
+                        ])
+                      ]),
+                      _createElementVNode("fieldset", { class: "min-w-0" }, [
+                        _createElementVNode("legend", { class: "mb-2 text-sm font-bold text-slate-700" }, "Период"),
+                        _createElementVNode("div", { class: "flex flex-wrap gap-2" }, [
+                          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(schedulePeriods, (option) => {
+                            return (_openBlock(), _createElementBlock("button", {
+                              key: option.value,
+                              type: "button",
+                              class: "schedule-export-choice",
+                              "aria-pressed": scheduleAction.period === option.value,
+                              onClick: $event => (scheduleAction.period = option.value)
+                            }, _toDisplayString(option.label), 9 /* TEXT, PROPS */, ["aria-pressed", "onClick"]))
+                          }), 128 /* KEYED_FRAGMENT */))
+                        ]),
+                        (scheduleAction.period === 'day')
+                          ? (_openBlock(), _createElementBlock("p", {
+                              key: 0,
+                              class: "mt-2 text-sm text-slate-500"
+                            }, _toDisplayString(getDayName(scheduleAction.day)) + ", " + _toDisplayString(formatDayDate(scheduleAction.day)), 1 /* TEXT */))
+                          : _createCommentVNode("v-if", true),
+                        (scheduleAction.period === 'week')
+                          ? (_openBlock(), _createElementBlock("p", {
+                              key: 1,
+                              class: "mt-2 text-sm text-slate-500"
+                            }, _toDisplayString(formatDayDate(1)) + " — " + _toDisplayString(formatDayDate(7)), 1 /* TEXT */))
+                          : _createCommentVNode("v-if", true),
+                        (scheduleAction.period === 'range')
+                          ? (_openBlock(), _createElementBlock("div", {
+                              key: 2,
+                              class: "mt-3 grid grid-cols-2 gap-3"
+                            }, [
+                              _createElementVNode("label", { class: "min-w-0 text-sm font-semibold text-slate-700" }, [
+                                _createTextVNode("С "),
+                                _withDirectives(_createElementVNode("input", {
+                                  "onUpdate:modelValue": $event => ((scheduleAction.startDate) = $event),
+                                  type: "date",
+                                  min: currentAcademicYear?.start_date,
+                                  max: currentAcademicYear?.end_date,
+                                  class: "input-modern mt-1 w-full px-3 py-2"
+                                }, null, 8 /* PROPS */, ["onUpdate:modelValue", "min", "max"]), [
+                                  [_vModelText, scheduleAction.startDate]
+                                ])
+                              ]),
+                              _createElementVNode("label", { class: "min-w-0 text-sm font-semibold text-slate-700" }, [
+                                _createTextVNode("По "),
+                                _withDirectives(_createElementVNode("input", {
+                                  "onUpdate:modelValue": $event => ((scheduleAction.endDate) = $event),
+                                  type: "date",
+                                  min: scheduleAction.startDate || currentAcademicYear?.start_date,
+                                  max: currentAcademicYear?.end_date,
+                                  class: "input-modern mt-1 w-full px-3 py-2"
+                                }, null, 8 /* PROPS */, ["onUpdate:modelValue", "min", "max"]), [
+                                  [_vModelText, scheduleAction.endDate]
+                                ])
+                              ])
+                            ]))
+                          : _createCommentVNode("v-if", true),
+                        scheduleRangeError
+                          ? (_openBlock(), _createElementBlock("p", {
+                              key: 3,
+                              role: "alert",
+                              class: "mt-2 text-sm font-semibold text-rose-600"
+                            }, _toDisplayString(scheduleRangeError), 1 /* TEXT */))
+                          : _createCommentVNode("v-if", true)
                       ])
                     ]),
-                    _createElementVNode("fieldset", { class: "min-w-0" }, [
-                      _createElementVNode("legend", { class: "mb-2 text-sm font-bold text-slate-700" }, "Период"),
-                      _createElementVNode("div", { class: "flex flex-wrap gap-2" }, [
-                        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(schedulePeriods, (option) => {
-                          return (_openBlock(), _createElementBlock("button", {
-                            key: option.value,
-                            type: "button",
-                            class: "schedule-export-choice",
-                            "aria-pressed": scheduleAction.period === option.value,
-                            onClick: $event => (scheduleAction.period = option.value)
-                          }, _toDisplayString(option.label), 9 /* TEXT, PROPS */, ["aria-pressed", "onClick"]))
-                        }), 128 /* KEYED_FRAGMENT */))
-                      ]),
-                      (scheduleAction.period === 'day')
-                        ? (_openBlock(), _createElementBlock("p", {
-                            key: 0,
-                            class: "mt-2 text-sm text-slate-500"
-                          }, _toDisplayString(getDayName(scheduleAction.day)) + ", " + _toDisplayString(formatDayDate(scheduleAction.day)), 1 /* TEXT */))
-                        : _createCommentVNode("v-if", true),
-                      (scheduleAction.period === 'week')
-                        ? (_openBlock(), _createElementBlock("p", {
-                            key: 1,
-                            class: "mt-2 text-sm text-slate-500"
-                          }, _toDisplayString(formatDayDate(1)) + " — " + _toDisplayString(formatDayDate(7)), 1 /* TEXT */))
-                        : _createCommentVNode("v-if", true),
-                      (scheduleAction.period === 'range')
-                        ? (_openBlock(), _createElementBlock("div", {
-                            key: 2,
-                            class: "mt-3 grid grid-cols-2 gap-3"
-                          }, [
-                            _createElementVNode("label", { class: "min-w-0 text-sm font-semibold text-slate-700" }, [
-                              _createTextVNode("С "),
-                              _withDirectives(_createElementVNode("input", {
-                                "onUpdate:modelValue": $event => ((scheduleAction.startDate) = $event),
-                                type: "date",
-                                min: currentAcademicYear?.start_date,
-                                max: currentAcademicYear?.end_date,
-                                class: "input-modern mt-1 w-full px-3 py-2"
-                              }, null, 8 /* PROPS */, ["onUpdate:modelValue", "min", "max"]), [
-                                [_vModelText, scheduleAction.startDate]
-                              ])
-                            ]),
-                            _createElementVNode("label", { class: "min-w-0 text-sm font-semibold text-slate-700" }, [
-                              _createTextVNode("По "),
-                              _withDirectives(_createElementVNode("input", {
-                                "onUpdate:modelValue": $event => ((scheduleAction.endDate) = $event),
-                                type: "date",
-                                min: scheduleAction.startDate || currentAcademicYear?.start_date,
-                                max: currentAcademicYear?.end_date,
-                                class: "input-modern mt-1 w-full px-3 py-2"
-                              }, null, 8 /* PROPS */, ["onUpdate:modelValue", "min", "max"]), [
-                                [_vModelText, scheduleAction.endDate]
-                              ])
-                            ])
-                          ]))
-                        : _createCommentVNode("v-if", true),
-                      scheduleRangeError
-                        ? (_openBlock(), _createElementBlock("p", {
-                            key: 3,
-                            role: "alert",
-                            class: "mt-2 text-sm font-semibold text-rose-600"
-                          }, _toDisplayString(scheduleRangeError), 1 /* TEXT */))
-                        : _createCommentVNode("v-if", true)
+                    _createElementVNode("div", { class: "px-6 py-4 border-t border-slate-200 flex flex-wrap items-center justify-end gap-3" }, [
+                      _createElementVNode("button", {
+                        type: "button",
+                        onClick: broadcastScheduleAction,
+                        disabled: !scheduleExportParams,
+                        class: "schedule-action-telegram rounded-xl px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+                      }, "Отправить в Telegram", 8 /* PROPS */, ["onClick", "disabled"]),
+                      _createElementVNode("button", {
+                        type: "button",
+                        onClick: downloadScheduleAction,
+                        disabled: !scheduleExportParams,
+                        class: "btn-emerald rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50"
+                      }, "Скачать PDF", 8 /* PROPS */, ["onClick", "disabled"])
                     ])
-                  ]),
-                  _createElementVNode("div", { class: "px-6 py-4 border-t border-slate-200 flex flex-wrap items-center justify-end gap-3" }, [
-                    _createElementVNode("button", {
-                      type: "button",
-                      onClick: broadcastScheduleAction,
-                      disabled: !scheduleExportParams,
-                      class: "schedule-action-telegram rounded-xl px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
-                    }, "Отправить в Telegram", 8 /* PROPS */, ["onClick", "disabled"]),
-                    _createElementVNode("button", {
-                      type: "button",
-                      onClick: downloadScheduleAction,
-                      disabled: !scheduleExportParams,
-                      class: "btn-emerald rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50"
-                    }, "Скачать PDF", 8 /* PROPS */, ["onClick", "disabled"])
                   ])
-                ])
-              ], 40 /* PROPS, NEED_HYDRATION */, ["onClick", "onKeydown"]))
-            : _createCommentVNode("v-if", true)
-        ]),
-        _: 1 /* STABLE */
-      }),
+                ], 40 /* PROPS, NEED_HYDRATION */, ["onClick", "onKeydown"]))
+              : _createCommentVNode("v-if", true)
+          ]),
+          _: 1 /* STABLE */
+        })
+      ])),
       _createElementVNode("div", { class: "bento-card schedule-toolbar p-6 mb-10" }, [
         _createElementVNode("div", { class: "schedule-toolbar__group" }, [
           _createVNode(_component_searchable_select, {
@@ -2513,282 +2515,327 @@ return function render(_ctx, _cache) {
           ]))
         }), 128 /* KEYED_FRAGMENT */))
       ], 2 /* CLASS */),
-      _createVNode(_Transition, { name: "fade" }, {
-        default: _withCtx(() => [
-          modalMode
-            ? (_openBlock(), _createElementBlock("div", {
-                key: 0,
-                class: "fixed inset-0 modal-glass flex items-center justify-center z-[100] p-6"
-              }, [
-                _createElementVNode("div", { class: "bg-white rounded-[32px] shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200" }, [
-                  _createElementVNode("div", { class: "p-8 border-b border-slate-100 flex justify-between items-center" }, [
-                    _createElementVNode("h3", { class: "text-2xl font-black text-slate-900 tracking-tight" }, _toDisplayString(modalMode === 'edit' ? 'Редактирование' : 'Новый урок'), 1 /* TEXT */),
-                    _createElementVNode("button", {
-                      onClick: $event => (modalMode = null),
-                      class: "text-slate-400 hover:text-slate-900 text-xl font-bold transition-colors"
-                    }, "✕", 8 /* PROPS */, ["onClick"])
-                  ]),
-                  _createElementVNode("div", { class: "p-8 space-y-5 bg-slate-50/50" }, [
-                    _createElementVNode("div", null, [
-                      _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "Предмет (из плана группы)"),
-                      _createVNode(_component_searchable_select, {
-                        modelValue: selectedPlanId,
-                        "onUpdate:modelValue": $event => ((selectedPlanId) = $event),
-                        options: groupPlans,
-                        "option-label": "subject_name",
-                        onChange: onPlanChange,
-                        placeholder: "--- Выберите предмет ---",
-                        "search-placeholder": "Найти предмет...",
-                        "format-option": p => `${p.subject_name} (${getTeacherName(p.teacher_id)})`,
-                        class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"
-                      }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "options", "onChange", "format-option"])
+      (_openBlock(), _createBlock(_Teleport, { to: "body" }, [
+        _createVNode(_Transition, { name: "fade" }, {
+          default: _withCtx(() => [
+            modalMode
+              ? (_openBlock(), _createElementBlock("div", {
+                  key: 0,
+                  class: "schedule-modal-overlay modal-glass",
+                  onClick: _withModifiers($event => (modalMode = null), ["self"]),
+                  onKeydown: _withKeys(_withModifiers($event => (modalMode = null), ["stop"]), ["esc"])
+                }, [
+                  _createElementVNode("div", {
+                    role: "dialog",
+                    "aria-modal": "true",
+                    "aria-labelledby": "lesson-dialog-title",
+                    class: "schedule-modal-panel lesson-dialog bg-white rounded-[32px] shadow-2xl w-full max-w-lg border border-slate-200"
+                  }, [
+                    _createElementVNode("div", { class: "p-5 sm:p-6 border-b border-slate-100 flex justify-between items-center gap-3" }, [
+                      _createElementVNode("h3", {
+                        id: "lesson-dialog-title",
+                        class: "text-2xl font-black text-slate-900 tracking-tight"
+                      }, _toDisplayString(modalMode === 'edit' ? 'Редактирование' : 'Новый урок'), 1 /* TEXT */),
+                      _createElementVNode("button", {
+                        onClick: $event => (modalMode = null),
+                        type: "button",
+                        "aria-label": "Закрыть",
+                        class: "text-slate-400 hover:text-slate-900 text-xl font-bold transition-colors"
+                      }, "✕", 8 /* PROPS */, ["onClick"])
                     ]),
-                    _createElementVNode("div", { class: "grid grid-cols-2 gap-4" }, [
+                    _createElementVNode("div", { class: "lesson-dialog__content p-5 sm:p-6 space-y-5 bg-slate-50/50" }, [
                       _createElementVNode("div", null, [
-                        _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "День недели"),
-                        _withDirectives(_createElementVNode("select", {
-                          "onUpdate:modelValue": $event => ((form.day_of_week) = $event),
-                          class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"
-                        }, [
-                          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList((showSaturday ? 6 : 5), (d) => {
-                            return (_openBlock(), _createElementBlock("option", { value: d }, _toDisplayString(getDayName(d)), 9 /* TEXT, PROPS */, ["value"]))
-                          }), 256 /* UNKEYED_FRAGMENT */))
-                        ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                          [
-                            _vModelSelect,
-                            form.day_of_week,
-                            void 0,
-                            { number: true }
-                          ]
+                        _createElementVNode("label", {
+                          for: "lesson-plan",
+                          class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2"
+                        }, "Предмет (из плана группы)"),
+                        _createVNode(_component_searchable_select, {
+                          id: "lesson-plan",
+                          modelValue: selectedPlanId,
+                          "onUpdate:modelValue": $event => ((selectedPlanId) = $event),
+                          options: groupPlans,
+                          "option-label": "subject_name",
+                          "search-only": isOverlapPlan,
+                          class: _normalizeClass([{ 'lesson-dialog__overlap': overlapTeacherIds.length }, "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"]),
+                          "aria-describedby": overlapTeacherIds.length ? 'lesson-overlap-warning' : null,
+                          onChange: onPlanChange,
+                          placeholder: "--- Выберите предмет ---",
+                          "search-placeholder": "Найти предмет...",
+                          "format-option": p => `${p.subject_name} (${getTeacherName(p.teacher_id)})`
+                        }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "options", "search-only", "class", "aria-describedby", "onChange", "format-option"]),
+                        (overlapTeacherIds.length)
+                          ? (_openBlock(), _createElementBlock("p", {
+                              key: 0,
+                              id: "lesson-overlap-warning",
+                              role: "status",
+                              class: "lesson-dialog__warning mt-2 text-sm font-semibold"
+                            }, "Преподаватель уже ведёт этот предмет у другой группы в то же время."))
+                          : _createCommentVNode("v-if", true)
+                      ]),
+                      _createElementVNode("div", { class: "lesson-dialog__fields grid grid-cols-2 gap-4" }, [
+                        _createElementVNode("div", null, [
+                          _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "День недели"),
+                          _withDirectives(_createElementVNode("select", {
+                            "onUpdate:modelValue": $event => ((form.day_of_week) = $event),
+                            class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"
+                          }, [
+                            (_openBlock(true), _createElementBlock(_Fragment, null, _renderList((showSaturday ? 6 : 5), (d) => {
+                              return (_openBlock(), _createElementBlock("option", { value: d }, _toDisplayString(getDayName(d)), 9 /* TEXT, PROPS */, ["value"]))
+                            }), 256 /* UNKEYED_FRAGMENT */))
+                          ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                            [
+                              _vModelSelect,
+                              form.day_of_week,
+                              void 0,
+                              { number: true }
+                            ]
+                          ])
+                        ]),
+                        _createElementVNode("div", null, [
+                          _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "Номер урока"),
+                          _withDirectives(_createElementVNode("select", {
+                            "onUpdate:modelValue": $event => ((form.time_slot) = $event),
+                            class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"
+                          }, [
+                            (!availableTimeSlots.length)
+                              ? (_openBlock(), _createElementBlock("option", {
+                                  key: 0,
+                                  value: null,
+                                  disabled: ""
+                                }, "Нет свободных уроков", 8 /* PROPS */, ["value"]))
+                              : _createCommentVNode("v-if", true),
+                            (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(availableTimeSlots, (s) => {
+                              return (_openBlock(), _createElementBlock("option", {
+                                key: s,
+                                value: s
+                              }, _toDisplayString(s) + " урок", 9 /* TEXT, PROPS */, ["value"]))
+                            }), 128 /* KEYED_FRAGMENT */))
+                          ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                            [
+                              _vModelSelect,
+                              form.time_slot,
+                              void 0,
+                              { number: true }
+                            ]
+                          ])
                         ])
                       ]),
+                      _createElementVNode("div", { class: "lesson-dialog__fields grid grid-cols-2 gap-4" }, [
+                        _createElementVNode("div", null, [
+                          _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "Преподаватель 1"),
+                          _createVNode(_component_searchable_select, {
+                            modelValue: form.teacher_id,
+                            "onUpdate:modelValue": $event => ((form.teacher_id) = $event),
+                            options: availableTeachers,
+                            "option-label": "name",
+                            onChange: updateRoomFromTeacher,
+                            required: "",
+                            placeholder: "Выберите преподавателя...",
+                            "search-placeholder": "Найти преподавателя...",
+                            class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"
+                          }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "options", "onChange"])
+                        ]),
+                        _createElementVNode("div", null, [
+                          _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "Преподаватель 2"),
+                          _createVNode(_component_searchable_select, {
+                            modelValue: form.teacher2_id,
+                            "onUpdate:modelValue": $event => ((form.teacher2_id) = $event),
+                            options: availableTeachers2,
+                            "option-label": "name",
+                            placeholder: "--- Нет ---",
+                            "search-placeholder": "Найти преподавателя...",
+                            class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"
+                          }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "options"])
+                        ])
+                      ]),
+                      (selectedPlan?.requires_room !== false)
+                        ? (_openBlock(), _createElementBlock("div", {
+                            key: 0,
+                            class: "lesson-dialog__fields grid grid-cols-2 gap-4"
+                          }, [
+                            _createElementVNode("div", null, [
+                              _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "Кабинет 1"),
+                              _withDirectives(_createElementVNode("select", {
+                                "onUpdate:modelValue": $event => ((form.room_name) = $event),
+                                class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer",
+                                required: ""
+                              }, [
+                                _createElementVNode("option", { value: "" }, "Выберите кабинет"),
+                                (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(availableRooms, (room) => {
+                                  return (_openBlock(), _createElementBlock("option", {
+                                    key: room.name,
+                                    value: room.name
+                                  }, _toDisplayString(room.name === 'Без кабинета' ? room.name : `Каб. ${room.name}`), 9 /* TEXT, PROPS */, ["value"]))
+                                }), 128 /* KEYED_FRAGMENT */))
+                              ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                                [_vModelSelect, form.room_name]
+                              ])
+                            ]),
+                            _createElementVNode("div", null, [
+                              _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "Кабинет 2"),
+                              _withDirectives(_createElementVNode("select", {
+                                "onUpdate:modelValue": $event => ((form.room2_name) = $event),
+                                class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"
+                              }, [
+                                _createElementVNode("option", { value: null }, "Нет", 8 /* PROPS */, ["value"]),
+                                (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(availableRooms2, (room) => {
+                                  return (_openBlock(), _createElementBlock("option", {
+                                    key: room.name,
+                                    value: room.name
+                                  }, _toDisplayString(room.name === 'Без кабинета' ? room.name : `Каб. ${room.name}`), 9 /* TEXT, PROPS */, ["value"]))
+                                }), 128 /* KEYED_FRAGMENT */))
+                              ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                                [_vModelSelect, form.room2_name]
+                              ])
+                            ])
+                          ]))
+                        : (_openBlock(), _createElementBlock("div", {
+                            key: 1,
+                            class: "rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm font-bold text-slate-500"
+                          }, "Для этого плана кабинет не учитывается."))
+                    ]),
+                    _createElementVNode("div", { class: "p-4 sm:p-6 border-t border-slate-100 bg-white" }, [
+                      lessonError
+                        ? (_openBlock(), _createElementBlock("p", {
+                            key: 0,
+                            role: "alert",
+                            class: "lesson-dialog__warning mb-3 text-sm font-semibold"
+                          }, _toDisplayString(lessonError), 1 /* TEXT */))
+                        : _createCommentVNode("v-if", true),
+                      _createElementVNode("div", { class: "flex flex-wrap gap-2 justify-end items-center" }, [
+                        (modalMode === 'edit')
+                          ? (_openBlock(), _createElementBlock("button", {
+                              key: 0,
+                              onClick: deleteEntry,
+                              class: "mr-auto bg-slate-50 hover:bg-slate-100 text-slate-400 hover:text-slate-600 font-bold py-3 px-4 rounded-2xl text-xs transition-colors",
+                              title: "Полностью стереть"
+                            }, "Удалить из БД", 8 /* PROPS */, ["onClick"]))
+                          : _createCommentVNode("v-if", true),
+                        _createElementVNode("button", {
+                          onClick: $event => (modalMode = null),
+                          class: "px-4 py-3 text-slate-600 hover:text-slate-900 hover:bg-slate-100 font-bold rounded-2xl transition-all"
+                        }, "Отмена", 8 /* PROPS */, ["onClick"]),
+                        _createElementVNode("button", {
+                          onClick: saveEntry,
+                          disabled: slotOptionsLoading || !selectedPlanId || !form.teacher_id || !form.room_name,
+                          class: "btn-emerald font-extrabold py-3 px-5 rounded-2xl text-base disabled:opacity-50 disabled:cursor-not-allowed"
+                        }, "Сохранить", 8 /* PROPS */, ["onClick", "disabled"])
+                      ])
+                    ])
+                  ])
+                ], 40 /* PROPS, NEED_HYDRATION */, ["onClick", "onKeydown"]))
+              : _createCommentVNode("v-if", true)
+          ]),
+          _: 1 /* STABLE */
+        }),
+        _createVNode(_Transition, { name: "fade" }, {
+          default: _withCtx(() => [
+            curatorEdit
+              ? (_openBlock(), _createElementBlock("div", {
+                  key: 0,
+                  class: "schedule-modal-overlay modal-glass",
+                  onClick: _withModifiers($event => (curatorEdit = null), ["self"]),
+                  onKeydown: _withKeys(_withModifiers($event => (curatorEdit = null), ["stop"]), ["esc"])
+                }, [
+                  _createElementVNode("div", {
+                    role: "dialog",
+                    "aria-modal": "true",
+                    "aria-labelledby": "curator-dialog-title",
+                    class: "schedule-modal-panel bg-white rounded-[32px] shadow-2xl w-full max-w-lg border border-slate-200"
+                  }, [
+                    _createElementVNode("div", { class: "p-5 sm:p-8 border-b border-slate-100 flex justify-between items-center gap-3" }, [
                       _createElementVNode("div", null, [
-                        _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "Номер урока"),
+                        _createElementVNode("h3", {
+                          id: "curator-dialog-title",
+                          class: "text-2xl font-black text-slate-900 tracking-tight"
+                        }, _toDisplayString(curatorEdit.hour_type === 'information' ? 'Информационный час' : 'Кураторский час'), 1 /* TEXT */),
+                        _createElementVNode("p", { class: "mt-1 text-sm font-semibold text-slate-500" }, "Изменения применяются только к выбранной группе.")
+                      ]),
+                      _createElementVNode("button", {
+                        onClick: $event => (curatorEdit = null),
+                        type: "button",
+                        "aria-label": "Закрыть",
+                        class: "text-slate-400 hover:text-slate-900 text-xl font-bold transition-colors"
+                      }, "✕", 8 /* PROPS */, ["onClick"])
+                    ]),
+                    _createElementVNode("div", { class: "p-8 space-y-5 bg-slate-50/50" }, [
+                      _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest" }, [
+                        _createTextVNode("Кто ведёт"),
                         _withDirectives(_createElementVNode("select", {
-                          "onUpdate:modelValue": $event => ((form.time_slot) = $event),
-                          class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"
+                          "onUpdate:modelValue": $event => ((curatorEdit.teacher_id) = $event),
+                          class: "input-modern mt-2 w-full px-5 py-4 text-slate-900 font-bold text-sm"
                         }, [
-                          (!availableTimeSlots.length)
-                            ? (_openBlock(), _createElementBlock("option", {
-                                key: 0,
-                                value: null,
-                                disabled: ""
-                              }, "Нет свободных уроков", 8 /* PROPS */, ["value"]))
-                            : _createCommentVNode("v-if", true),
-                          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(availableTimeSlots, (s) => {
+                          _createElementVNode("option", { value: null }, "Не указан", 8 /* PROPS */, ["value"]),
+                          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(teachers, (teacher) => {
                             return (_openBlock(), _createElementBlock("option", {
-                              key: s,
-                              value: s
-                            }, _toDisplayString(s) + " урок", 9 /* TEXT, PROPS */, ["value"]))
+                              key: teacher.id,
+                              value: teacher.id
+                            }, _toDisplayString(teacher.name), 9 /* TEXT, PROPS */, ["value"]))
                           }), 128 /* KEYED_FRAGMENT */))
                         ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
                           [
                             _vModelSelect,
-                            form.time_slot,
+                            curatorEdit.teacher_id,
                             void 0,
                             { number: true }
                           ]
                         ])
-                      ])
-                    ]),
-                    _createElementVNode("div", { class: "grid grid-cols-2 gap-4" }, [
-                      _createElementVNode("div", null, [
-                        _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "Преподаватель 1"),
-                        _createVNode(_component_searchable_select, {
-                          modelValue: form.teacher_id,
-                          "onUpdate:modelValue": $event => ((form.teacher_id) = $event),
-                          options: availableTeachers,
-                          "option-label": "name",
-                          onChange: updateRoomFromTeacher,
-                          required: "",
-                          placeholder: "Выберите преподавателя...",
-                          "search-placeholder": "Найти преподавателя...",
-                          class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"
-                        }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "options", "onChange"])
                       ]),
-                      _createElementVNode("div", null, [
-                        _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "Преподаватель 2"),
-                        _createVNode(_component_searchable_select, {
-                          modelValue: form.teacher2_id,
-                          "onUpdate:modelValue": $event => ((form.teacher2_id) = $event),
-                          options: availableTeachers2,
-                          "option-label": "name",
-                          placeholder: "--- Нет ---",
-                          "search-placeholder": "Найти преподавателя...",
-                          class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"
-                        }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "options"])
+                      _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest" }, [
+                        _createTextVNode("Кабинет"),
+                        _withDirectives(_createElementVNode("select", {
+                          "onUpdate:modelValue": $event => ((curatorEdit.room_name) = $event),
+                          class: "input-modern mt-2 w-full px-5 py-4 text-slate-900 font-bold text-sm"
+                        }, [
+                          _createElementVNode("option", { value: "" }, "Не указан"),
+                          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(rooms, (room) => {
+                            return (_openBlock(), _createElementBlock("option", {
+                              key: room.id,
+                              value: room.name
+                            }, "Каб. " + _toDisplayString(room.name), 9 /* TEXT, PROPS */, ["value"]))
+                          }), 128 /* KEYED_FRAGMENT */))
+                        ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                          [_vModelSelect, curatorEdit.room_name]
+                        ])
                       ])
                     ]),
-                    (selectedPlan?.requires_room !== false)
-                      ? (_openBlock(), _createElementBlock("div", {
-                          key: 0,
-                          class: "grid grid-cols-2 gap-4"
-                        }, [
-                          _createElementVNode("div", null, [
-                            _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "Кабинет 1"),
-                            _withDirectives(_createElementVNode("select", {
-                              "onUpdate:modelValue": $event => ((form.room_name) = $event),
-                              class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer",
-                              required: ""
-                            }, [
-                              _createElementVNode("option", { value: "" }, "Выберите кабинет"),
-                              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(availableRooms, (room) => {
-                                return (_openBlock(), _createElementBlock("option", {
-                                  key: room.name,
-                                  value: room.name
-                                }, _toDisplayString(room.name === 'Без кабинета' ? room.name : `Каб. ${room.name}`), 9 /* TEXT, PROPS */, ["value"]))
-                              }), 128 /* KEYED_FRAGMENT */))
-                            ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                              [_vModelSelect, form.room_name]
-                            ])
-                          ]),
-                          _createElementVNode("div", null, [
-                            _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "Кабинет 2"),
-                            _withDirectives(_createElementVNode("select", {
-                              "onUpdate:modelValue": $event => ((form.room2_name) = $event),
-                              class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"
-                            }, [
-                              _createElementVNode("option", { value: null }, "Нет", 8 /* PROPS */, ["value"]),
-                              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(availableRooms2, (room) => {
-                                return (_openBlock(), _createElementBlock("option", {
-                                  key: room.name,
-                                  value: room.name
-                                }, _toDisplayString(room.name === 'Без кабинета' ? room.name : `Каб. ${room.name}`), 9 /* TEXT, PROPS */, ["value"]))
-                              }), 128 /* KEYED_FRAGMENT */))
-                            ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                              [_vModelSelect, form.room2_name]
-                            ])
-                          ])
-                        ]))
-                      : (_openBlock(), _createElementBlock("div", {
-                          key: 1,
-                          class: "rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm font-bold text-slate-500"
-                        }, "Для этого плана кабинет не учитывается."))
-                  ]),
-                  _createElementVNode("div", { class: "p-8 border-t border-slate-100 flex flex-wrap gap-4 justify-between items-center bg-white" }, [
-                    _createElementVNode("div", { class: "flex gap-2" }, [
-                      (modalMode === 'edit')
-                        ? (_openBlock(), _createElementBlock("button", {
-                            key: 0,
-                            onClick: deleteEntry,
-                            class: "bg-slate-50 hover:bg-slate-100 text-slate-400 hover:text-slate-600 font-bold py-3 px-4 rounded-2xl text-xs transition-colors",
-                            title: "Полностью стереть"
-                          }, "Удалить из БД", 8 /* PROPS */, ["onClick"]))
-                        : _createCommentVNode("v-if", true)
-                    ]),
-                    _createElementVNode("div", { class: "flex gap-3" }, [
+                    _createElementVNode("div", { class: "p-4 sm:p-8 border-t border-slate-100 flex flex-wrap justify-end gap-2 bg-white" }, [
                       _createElementVNode("button", {
-                        onClick: $event => (modalMode = null),
-                        class: "px-6 py-3 text-slate-600 hover:text-slate-900 hover:bg-slate-100 font-bold rounded-2xl transition-all"
+                        onClick: $event => (curatorEdit = null),
+                        class: "px-4 py-3 text-slate-600 hover:bg-slate-100 font-bold rounded-2xl"
                       }, "Отмена", 8 /* PROPS */, ["onClick"]),
                       _createElementVNode("button", {
-                        onClick: saveEntry,
-                        disabled: slotOptionsLoading || !selectedPlanId || !form.teacher_id || !form.room_name,
-                        class: "btn-emerald font-extrabold py-3 px-8 rounded-2xl text-base disabled:opacity-50 disabled:cursor-not-allowed"
-                      }, "Сохранить", 8 /* PROPS */, ["onClick", "disabled"])
+                        onClick: saveCuratorEdit,
+                        class: "btn-emerald font-extrabold py-3 px-5 rounded-2xl"
+                      }, "Сохранить", 8 /* PROPS */, ["onClick"])
                     ])
                   ])
-                ])
-              ]))
-            : _createCommentVNode("v-if", true)
-        ]),
-        _: 1 /* STABLE */
-      }),
-      _createVNode(_Transition, { name: "fade" }, {
-        default: _withCtx(() => [
-          curatorEdit
-            ? (_openBlock(), _createElementBlock("div", {
-                key: 0,
-                class: "fixed inset-0 modal-glass flex items-center justify-center z-[100] p-6"
-              }, [
-                _createElementVNode("div", { class: "bg-white rounded-[32px] shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200" }, [
-                  _createElementVNode("div", { class: "p-8 border-b border-slate-100 flex justify-between items-center" }, [
-                    _createElementVNode("div", null, [
-                      _createElementVNode("h3", { class: "text-2xl font-black text-slate-900 tracking-tight" }, _toDisplayString(curatorEdit.hour_type === 'information' ? 'Информационный час' : 'Кураторский час'), 1 /* TEXT */),
-                      _createElementVNode("p", { class: "mt-1 text-sm font-semibold text-slate-500" }, "Изменения применяются только к выбранной группе.")
-                    ]),
-                    _createElementVNode("button", {
-                      onClick: $event => (curatorEdit = null),
-                      class: "text-slate-400 hover:text-slate-900 text-xl font-bold transition-colors"
-                    }, "✕", 8 /* PROPS */, ["onClick"])
+                ], 40 /* PROPS, NEED_HYDRATION */, ["onClick", "onKeydown"]))
+              : _createCommentVNode("v-if", true)
+          ]),
+          _: 1 /* STABLE */
+        }),
+        _createVNode(_Transition, { name: "fade" }, {
+          default: _withCtx(() => [
+            errorMessage
+              ? (_openBlock(), _createElementBlock("div", {
+                  key: 0,
+                  class: "fixed bottom-4 inset-x-4 sm:left-auto sm:bottom-8 sm:right-8 max-w-lg bg-rose-600 text-white p-6 rounded-3xl shadow-2xl z-[110] flex items-start gap-4"
+                }, [
+                  _createElementVNode("div", { class: "flex-1" }, [
+                    _createElementVNode("h4", { class: "font-black text-base tracking-tight mb-1" }, "Ошибка"),
+                    _createElementVNode("p", { class: "text-sm font-medium text-rose-100 leading-relaxed whitespace-pre-wrap" }, _toDisplayString(errorMessage), 1 /* TEXT */)
                   ]),
-                  _createElementVNode("div", { class: "p-8 space-y-5 bg-slate-50/50" }, [
-                    _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest" }, [
-                      _createTextVNode("Кто ведёт"),
-                      _withDirectives(_createElementVNode("select", {
-                        "onUpdate:modelValue": $event => ((curatorEdit.teacher_id) = $event),
-                        class: "input-modern mt-2 w-full px-5 py-4 text-slate-900 font-bold text-sm"
-                      }, [
-                        _createElementVNode("option", { value: null }, "Не указан", 8 /* PROPS */, ["value"]),
-                        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(teachers, (teacher) => {
-                          return (_openBlock(), _createElementBlock("option", {
-                            key: teacher.id,
-                            value: teacher.id
-                          }, _toDisplayString(teacher.name), 9 /* TEXT, PROPS */, ["value"]))
-                        }), 128 /* KEYED_FRAGMENT */))
-                      ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                        [
-                          _vModelSelect,
-                          curatorEdit.teacher_id,
-                          void 0,
-                          { number: true }
-                        ]
-                      ])
-                    ]),
-                    _createElementVNode("label", { class: "block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest" }, [
-                      _createTextVNode("Кабинет"),
-                      _withDirectives(_createElementVNode("select", {
-                        "onUpdate:modelValue": $event => ((curatorEdit.room_name) = $event),
-                        class: "input-modern mt-2 w-full px-5 py-4 text-slate-900 font-bold text-sm"
-                      }, [
-                        _createElementVNode("option", { value: "" }, "Не указан"),
-                        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(rooms, (room) => {
-                          return (_openBlock(), _createElementBlock("option", {
-                            key: room.id,
-                            value: room.name
-                          }, "Каб. " + _toDisplayString(room.name), 9 /* TEXT, PROPS */, ["value"]))
-                        }), 128 /* KEYED_FRAGMENT */))
-                      ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                        [_vModelSelect, curatorEdit.room_name]
-                      ])
-                    ])
-                  ]),
-                  _createElementVNode("div", { class: "p-8 border-t border-slate-100 flex justify-end gap-3 bg-white" }, [
-                    _createElementVNode("button", {
-                      onClick: $event => (curatorEdit = null),
-                      class: "px-6 py-3 text-slate-600 hover:bg-slate-100 font-bold rounded-2xl"
-                    }, "Отмена", 8 /* PROPS */, ["onClick"]),
-                    _createElementVNode("button", {
-                      onClick: saveCuratorEdit,
-                      class: "btn-emerald font-extrabold py-3 px-8 rounded-2xl"
-                    }, "Сохранить", 8 /* PROPS */, ["onClick"])
-                  ])
-                ])
-              ]))
-            : _createCommentVNode("v-if", true)
-        ]),
-        _: 1 /* STABLE */
-      }),
-      _createVNode(_Transition, { name: "fade" }, {
-        default: _withCtx(() => [
-          errorMessage
-            ? (_openBlock(), _createElementBlock("div", {
-                key: 0,
-                class: "fixed bottom-8 right-8 max-w-lg bg-rose-600 text-white p-6 rounded-3xl shadow-2xl z-[110] flex items-start gap-4"
-              }, [
-                _createElementVNode("div", { class: "flex-1" }, [
-                  _createElementVNode("h4", { class: "font-black text-base tracking-tight mb-1" }, "Ошибка"),
-                  _createElementVNode("p", { class: "text-sm font-medium text-rose-100 leading-relaxed whitespace-pre-wrap" }, _toDisplayString(errorMessage), 1 /* TEXT */)
-                ]),
-                _createElementVNode("button", {
-                  onClick: $event => (errorMessage = ''),
-                  class: "text-white opacity-70 hover:opacity-100 font-bold text-xl transition-all"
-                }, "✕", 8 /* PROPS */, ["onClick"])
-              ]))
-            : _createCommentVNode("v-if", true)
-        ]),
-        _: 1 /* STABLE */
-      })
+                  _createElementVNode("button", {
+                    onClick: $event => (errorMessage = ''),
+                    class: "text-white opacity-70 hover:opacity-100 font-bold text-xl transition-all"
+                  }, "✕", 8 /* PROPS */, ["onClick"])
+                ]))
+              : _createCommentVNode("v-if", true)
+          ]),
+          _: 1 /* STABLE */
+        })
+      ]))
     ], 64 /* STABLE_FRAGMENT */))
   }
 }
@@ -3493,7 +3540,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, normalizeClass: _normalizeClass, renderList: _renderList, Fragment: _Fragment, openBlock: _openBlock, createElementBlock: _createElementBlock, toDisplayString: _toDisplayString, vModelSelect: _vModelSelect, withDirectives: _withDirectives, createCommentVNode: _createCommentVNode, withModifiers: _withModifiers, Transition: _Transition, withCtx: _withCtx, createVNode: _createVNode } = _Vue
+    const { createElementVNode: _createElementVNode, normalizeClass: _normalizeClass, renderList: _renderList, Fragment: _Fragment, openBlock: _openBlock, createElementBlock: _createElementBlock, toDisplayString: _toDisplayString, vModelSelect: _vModelSelect, withDirectives: _withDirectives, createCommentVNode: _createCommentVNode, withModifiers: _withModifiers, Transition: _Transition, withCtx: _withCtx, createVNode: _createVNode, Teleport: _Teleport, createBlock: _createBlock } = _Vue
 
     return (_openBlock(), _createElementBlock(_Fragment, null, [
       _createElementVNode("header", { class: "page-hero" }, [
@@ -3631,93 +3678,95 @@ return function render(_ctx, _cache) {
             class: "mt-6 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 font-bold text-rose-700"
           }, _toDisplayString(errorMessage), 1 /* TEXT */))
         : _createCommentVNode("v-if", true),
-      _createVNode(_Transition, { name: "fade" }, {
-        default: _withCtx(() => [
-          calendarOpen
-            ? (_openBlock(), _createElementBlock("div", {
-                key: 0,
-                class: "statement-modal",
-                onClick: _withModifiers(closeCalendar, ["self"])
-              }, [
-                _createElementVNode("section", { class: "statement-dialog" }, [
-                  _createElementVNode("div", { class: "flex items-start justify-between gap-5 border-b border-slate-100 pb-5" }, [
-                    _createElementVNode("div", null, [
-                      _createElementVNode("h2", { class: "text-2xl font-black text-slate-900" }, "Период ведомости"),
-                      _createElementVNode("p", { class: "mt-1 text-sm font-medium text-slate-500" }, "Выберите дату начала и дату окончания.")
-                    ]),
-                    _createElementVNode("button", {
-                      type: "button",
-                      onClick: closeCalendar,
-                      class: "calendar-close",
-                      "aria-label": "Закрыть"
-                    }, "×", 8 /* PROPS */, ["onClick"])
-                  ]),
-                  _createElementVNode("div", { class: "mt-5 grid grid-cols-2 gap-3" }, [
-                    _createElementVNode("div", { class: "date-summary" }, [
-                      _createElementVNode("span", null, "С"),
-                      _createElementVNode("strong", null, _toDisplayString(formatDate(startDate)), 1 /* TEXT */)
-                    ]),
-                    _createElementVNode("div", { class: "date-summary" }, [
-                      _createElementVNode("span", null, "По"),
-                      _createElementVNode("strong", null, _toDisplayString(formatDate(endDate)), 1 /* TEXT */)
-                    ])
-                  ]),
-                  _createElementVNode("div", { class: "mt-6 teacher-vacation-calendar" }, [
-                    _createElementVNode("div", { class: "flex items-center justify-between gap-3 mb-4" }, [
+      (_openBlock(), _createBlock(_Teleport, { to: "body" }, [
+        _createVNode(_Transition, { name: "fade" }, {
+          default: _withCtx(() => [
+            calendarOpen
+              ? (_openBlock(), _createElementBlock("div", {
+                  key: 0,
+                  class: "statement-modal",
+                  onClick: _withModifiers(closeCalendar, ["self"])
+                }, [
+                  _createElementVNode("section", { class: "statement-dialog" }, [
+                    _createElementVNode("div", { class: "flex items-start justify-between gap-5 border-b border-slate-100 pb-5" }, [
+                      _createElementVNode("div", null, [
+                        _createElementVNode("h2", { class: "text-2xl font-black text-slate-900" }, "Период ведомости"),
+                        _createElementVNode("p", { class: "mt-1 text-sm font-medium text-slate-500" }, "Выберите дату начала и дату окончания.")
+                      ]),
                       _createElementVNode("button", {
                         type: "button",
-                        onClick: previousMonth,
-                        disabled: !canPreviousMonth,
-                        class: "calendar-nav"
-                      }, "‹", 8 /* PROPS */, ["onClick", "disabled"]),
-                      _createElementVNode("strong", { class: "text-sm capitalize" }, _toDisplayString(monthTitle), 1 /* TEXT */),
-                      _createElementVNode("button", {
-                        type: "button",
-                        onClick: nextMonth,
-                        disabled: !canNextMonth,
-                        class: "calendar-nav"
-                      }, "›", 8 /* PROPS */, ["onClick", "disabled"])
+                        onClick: closeCalendar,
+                        class: "calendar-close",
+                        "aria-label": "Закрыть"
+                      }, "×", 8 /* PROPS */, ["onClick"])
                     ]),
-                    _createElementVNode("div", { class: "grid grid-cols-7 gap-1 text-center text-[10px] font-black text-slate-400 mb-2" }, [
-                      _createElementVNode("span", null, "Пн"),
-                      _createElementVNode("span", null, "Вт"),
-                      _createElementVNode("span", null, "Ср"),
-                      _createElementVNode("span", null, "Чт"),
-                      _createElementVNode("span", null, "Пт"),
-                      _createElementVNode("span", null, "Сб"),
-                      _createElementVNode("span", null, "Вс")
+                    _createElementVNode("div", { class: "mt-5 grid grid-cols-2 gap-3" }, [
+                      _createElementVNode("div", { class: "date-summary" }, [
+                        _createElementVNode("span", null, "С"),
+                        _createElementVNode("strong", null, _toDisplayString(formatDate(startDate)), 1 /* TEXT */)
+                      ]),
+                      _createElementVNode("div", { class: "date-summary" }, [
+                        _createElementVNode("span", null, "По"),
+                        _createElementVNode("strong", null, _toDisplayString(formatDate(endDate)), 1 /* TEXT */)
+                      ])
                     ]),
-                    _createElementVNode("div", { class: "grid grid-cols-7 gap-1" }, [
-                      (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(calendarDays, (day, index) => {
-                        return (_openBlock(), _createElementBlock("button", {
-                          key: day?.value || index,
+                    _createElementVNode("div", { class: "mt-6 teacher-vacation-calendar" }, [
+                      _createElementVNode("div", { class: "flex items-center justify-between gap-3 mb-4" }, [
+                        _createElementVNode("button", {
                           type: "button",
-                          onClick: $event => (selectDate(day)),
-                          disabled: !day || day.disabled,
-                          class: _normalizeClass(['statement-calendar-day', { 'statement-calendar-day--selected': day?.selected, 'statement-calendar-day--between': day?.between, 'statement-calendar-day--disabled': day?.disabled }])
-                        }, _toDisplayString(day?.number), 11 /* TEXT, CLASS, PROPS */, ["onClick", "disabled"]))
-                      }), 128 /* KEYED_FRAGMENT */))
+                          onClick: previousMonth,
+                          disabled: !canPreviousMonth,
+                          class: "calendar-nav"
+                        }, "‹", 8 /* PROPS */, ["onClick", "disabled"]),
+                        _createElementVNode("strong", { class: "text-sm capitalize" }, _toDisplayString(monthTitle), 1 /* TEXT */),
+                        _createElementVNode("button", {
+                          type: "button",
+                          onClick: nextMonth,
+                          disabled: !canNextMonth,
+                          class: "calendar-nav"
+                        }, "›", 8 /* PROPS */, ["onClick", "disabled"])
+                      ]),
+                      _createElementVNode("div", { class: "grid grid-cols-7 gap-1 text-center text-[10px] font-black text-slate-400 mb-2" }, [
+                        _createElementVNode("span", null, "Пн"),
+                        _createElementVNode("span", null, "Вт"),
+                        _createElementVNode("span", null, "Ср"),
+                        _createElementVNode("span", null, "Чт"),
+                        _createElementVNode("span", null, "Пт"),
+                        _createElementVNode("span", null, "Сб"),
+                        _createElementVNode("span", null, "Вс")
+                      ]),
+                      _createElementVNode("div", { class: "grid grid-cols-7 gap-1" }, [
+                        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(calendarDays, (day, index) => {
+                          return (_openBlock(), _createElementBlock("button", {
+                            key: day?.value || index,
+                            type: "button",
+                            onClick: $event => (selectDate(day)),
+                            disabled: !day || day.disabled,
+                            class: _normalizeClass(['statement-calendar-day', { 'statement-calendar-day--selected': day?.selected, 'statement-calendar-day--between': day?.between, 'statement-calendar-day--disabled': day?.disabled }])
+                          }, _toDisplayString(day?.number), 11 /* TEXT, CLASS, PROPS */, ["onClick", "disabled"]))
+                        }), 128 /* KEYED_FRAGMENT */))
+                      ])
+                    ]),
+                    _createElementVNode("div", { class: "mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end" }, [
+                      _createElementVNode("button", {
+                        type: "button",
+                        onClick: closeCalendar,
+                        class: "secondary-button"
+                      }, "Отмена", 8 /* PROPS */, ["onClick"]),
+                      _createElementVNode("button", {
+                        type: "button",
+                        onClick: downloadStatement,
+                        disabled: !startDate || !endDate,
+                        class: "btn-emerald rounded-xl px-5 py-3 text-sm font-black disabled:opacity-45"
+                      }, "Скачать PDF", 8 /* PROPS */, ["onClick", "disabled"])
                     ])
-                  ]),
-                  _createElementVNode("div", { class: "mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end" }, [
-                    _createElementVNode("button", {
-                      type: "button",
-                      onClick: closeCalendar,
-                      class: "secondary-button"
-                    }, "Отмена", 8 /* PROPS */, ["onClick"]),
-                    _createElementVNode("button", {
-                      type: "button",
-                      onClick: downloadStatement,
-                      disabled: !startDate || !endDate,
-                      class: "btn-emerald rounded-xl px-5 py-3 text-sm font-black disabled:opacity-45"
-                    }, "Скачать PDF", 8 /* PROPS */, ["onClick", "disabled"])
                   ])
-                ])
-              ], 8 /* PROPS */, ["onClick"]))
-            : _createCommentVNode("v-if", true)
-        ]),
-        _: 1 /* STABLE */
-      })
+                ], 8 /* PROPS */, ["onClick"]))
+              : _createCommentVNode("v-if", true)
+          ]),
+          _: 1 /* STABLE */
+        })
+      ]))
     ], 64 /* STABLE_FRAGMENT */))
   }
 }

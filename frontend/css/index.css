@@ -63,6 +63,18 @@ body.dark-theme .lesson-action-button { background: #303030; color: #e5e7eb; }
 body.dark-theme .lesson-action-button--delete { background: #4a252c; color: #fda4af; }
 body.dark-theme .lesson-action-shell { background: #242424; border-color: #454545; }
 .modal-glass { background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.schedule-modal-overlay { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 16px; }
+.schedule-modal-overlay > .schedule-modal-panel { min-width: 0; max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; }
+.schedule-modal-overlay > .lesson-dialog { display: flex; flex-direction: column; overflow: hidden; }
+.lesson-dialog > :not(.lesson-dialog__content) { flex: 0 0 auto; }
+.lesson-dialog__content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.lesson-dialog__fields > * { min-width: 0; }
+.lesson-dialog__overlap.input-modern, .lesson-dialog__overlap.input-modern:focus { border-color: #e11d48; background-color: #fff1f2; color: #9f1239; }
+.lesson-dialog__overlap.input-modern:focus { box-shadow: 0 0 0 3px rgba(225, 29, 72, .16); }
+.lesson-dialog__warning { color: #be123c; }
+body.dark-theme .lesson-dialog__overlap.input-modern { border-color: #fb7185 !important; background-color: #4a252c !important; color: #fecdd3 !important; }
+body.dark-theme .lesson-dialog__warning { color: #fda4af; }
+@media (max-width: 430px) { .lesson-dialog__fields { grid-template-columns: minmax(0, 1fr); } }
 html.generation-scroll-locked { overflow: hidden; overscroll-behavior: none; }
 .generation-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .generation-dialog { display: flex; flex-direction: column; min-height: 0; max-height: 100%; overflow: hidden; }

@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ведомость | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
     <link rel="stylesheet" href="/vendor/tailwind.css">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js"></script>
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261215-lesson-dialog"></script>
     <link rel="stylesheet" href="../css/app-shell.css?v=20261206-glow">
-    <link rel="stylesheet" href="../css/vedomost.css">
+    <link rel="stylesheet" href="../css/vedomost.css?v=20261215-statement-dialog">
     <script src="../js/csrf.js?v=1" defer></script>
     <script src="../js/auth.js" defer></script>
     <script src="../js/app-nav.js?v=20261207-nav" defer></script>
@@ -62,7 +62,7 @@
 
         <div v-if="errorMessage" class="mt-6 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 font-bold text-rose-700">{{ errorMessage }}</div>
 
-        <Transition name="fade">
+        <Teleport to="body"><Transition name="fade">
             <div v-if="calendarOpen" class="statement-modal" @click.self="closeCalendar">
                 <section class="statement-dialog">
                     <div class="flex items-start justify-between gap-5 border-b border-slate-100 pb-5">
@@ -88,7 +88,7 @@
                     </div>
                 </section>
             </div>
-        </Transition>
+        </Transition></Teleport>
     </main>
 </body>
 </html>
