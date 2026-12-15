@@ -107,7 +107,8 @@ class ScheduleEntryBase(BaseModel):
     schedule_date: Optional[date] = None
 
 
-class ScheduleEntryCreate(ScheduleEntryBase): pass
+class ScheduleEntryCreate(ScheduleEntryBase):
+    overlap_plan_id: Optional[int] = Field(default=None, gt=0, exclude=True)
 
 
 class ScheduleEntryOut(ScheduleEntryBase):
@@ -115,19 +116,7 @@ class ScheduleEntryOut(ScheduleEntryBase):
     model_config = ConfigDict(from_attributes=True)
 
 
-class ScheduleEntryUpdate(BaseModel):
-    week_number: int = Field(ge=1, le=53)
-    day_of_week: int = Field(ge=1, le=6)
-    time_slot: int = Field(ge=1, le=12)
-    room_name: str
-    teacher_id: Optional[int] = None
-    teacher2_id: Optional[int] = None
-    room2_name: Optional[str] = None
-    group_id: int
-    subject_name: str
-    term_id: Optional[int] = None
-    academic_year_id: Optional[int] = None
-    schedule_date: Optional[date] = None
+class ScheduleEntryUpdate(ScheduleEntryCreate): pass
 
 
 class ScheduleDeleteScope(BaseModel):

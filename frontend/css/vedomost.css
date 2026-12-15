@@ -14,7 +14,7 @@ body.dark-theme main#app > section.statement-notes { padding: 0 !important; bord
 .statement-note strong { display: block; color: #1e293b; font-size: 13px; font-weight: 900; }
 .statement-note p { margin-top: 4px; color: #64748b; font-size: 12px; line-height: 1.45; }
 .statement-modal { position: fixed; z-index: 100; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(15,23,42,.6); backdrop-filter: blur(10px); }
-.statement-dialog { width: min(100%, 580px); max-height: calc(100vh - 40px); overflow: auto; padding: 26px; border: 1px solid #e2e8f0; border-radius: 24px; background: #fff; box-shadow: 0 28px 70px rgba(15,23,42,.28); }
+.statement-dialog { width: min(100%, 580px); max-height: calc(100dvh - 40px); overflow: auto; overscroll-behavior: contain; padding: 26px; border: 1px solid #e2e8f0; border-radius: 24px; background: #fff; box-shadow: 0 28px 70px rgba(15,23,42,.28); }
 .calendar-close { display: grid; width: 36px; height: 36px; flex: 0 0 auto; place-items: center; border-radius: 11px; background: #f1f5f9; color: #475569; font-size: 23px; font-weight: 500; }
 .date-summary { padding: 12px; border: 1px solid #e2e8f0; border-radius: 13px; background: #f8fafc; }
 .date-summary span { display: block; color: #94a3b8; font-size: 10px; font-weight: 900; text-transform: uppercase; letter-spacing: .08em; }

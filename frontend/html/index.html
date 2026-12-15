@@ -4,15 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Сетка расписания | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
-    <link rel="stylesheet" href="/vendor/tailwind.css">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261214-generation-groups"></script>
+    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261215-lesson-dialog">
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261215-lesson-dialog"></script>
     <link rel="stylesheet" href="../css/app-shell.css?v=20261206-glow">
-    <link rel="stylesheet" href="../css/index.css?v=20261213-generation-dialog">
-    <script src="../js/searchable-select.js"></script>
+    <link rel="stylesheet" href="../css/index.css?v=20261215-lesson-dialog">
+    <script src="../js/searchable-select.js?v=20261215-lesson-dialog"></script>
     <script src="../js/csrf.js?v=1" defer></script>
     <script src="../js/auth.js" defer></script>
     <script src="../js/app-nav.js?v=20261207-nav" defer></script>
-    <script src="../js/index.js?v=20261214-generation-groups" defer></script>
+    <script src="../js/index.js?v=20261215-lesson-dialog" defer></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 </head>
 <body class="page-schedule text-slate-800 antialiased min-h-screen">
@@ -122,9 +122,9 @@
             </Transition>
         </Teleport>
 
-        <Transition name="fade">
-            <div v-if="scheduleAction" class="fixed inset-0 modal-glass flex items-center justify-center z-[100] p-4" @click.self="scheduleAction = null" @keydown.esc.stop="scheduleAction = null">
-                <div role="dialog" aria-modal="true" aria-labelledby="schedule-pdf-title" class="bg-white rounded-[28px] shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto border border-slate-200">
+        <Teleport to="body"><Transition name="fade">
+            <div v-if="scheduleAction" class="schedule-modal-overlay modal-glass" @click.self="scheduleAction = null" @keydown.esc.stop="scheduleAction = null">
+                <div role="dialog" aria-modal="true" aria-labelledby="schedule-pdf-title" class="schedule-modal-panel bg-white rounded-[28px] shadow-2xl w-full max-w-lg border border-slate-200">
                     <div class="px-6 py-5 border-b border-slate-200 flex items-center justify-between gap-4">
                         <h3 id="schedule-pdf-title" class="text-xl font-black text-slate-900">Расписание в PDF</h3>
                         <button id="schedule-pdf-close" type="button" @click="scheduleAction = null" class="text-slate-400 hover:text-slate-900 text-xl font-bold" aria-label="Закрыть">✕</button>
@@ -162,7 +162,7 @@
                     </div>
                 </div>
             </div>
-        </Transition>
+        </Transition></Teleport>
 
         <div class="bento-card schedule-toolbar p-6 mb-10">
             <div class="schedule-toolbar__group">
@@ -277,22 +277,24 @@
             </div>
         </div>
 
-        <Transition name="fade">
-            <div v-if="modalMode" class="fixed inset-0 modal-glass flex items-center justify-center z-[100] p-6">
-                <div class="bg-white rounded-[32px] shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200">
-                    <div class="p-8 border-b border-slate-100 flex justify-between items-center">
-                        <h3 class="text-2xl font-black text-slate-900 tracking-tight">{{ modalMode === 'edit' ? 'Редактирование' : 'Новый урок' }}</h3>
-                        <button @click="modalMode = null" class="text-slate-400 hover:text-slate-900 text-xl font-bold transition-colors">✕</button>
+        <Teleport to="body"><Transition name="fade">
+            <div v-if="modalMode" class="schedule-modal-overlay modal-glass" @click.self="modalMode = null" @keydown.esc.stop="modalMode = null">
+                <div role="dialog" aria-modal="true" aria-labelledby="lesson-dialog-title" class="schedule-modal-panel lesson-dialog bg-white rounded-[32px] shadow-2xl w-full max-w-lg border border-slate-200">
+                    <div class="p-5 sm:p-6 border-b border-slate-100 flex justify-between items-center gap-3">
+                        <h3 id="lesson-dialog-title" class="text-2xl font-black text-slate-900 tracking-tight">{{ modalMode === 'edit' ? 'Редактирование' : 'Новый урок' }}</h3>
+                        <button @click="modalMode = null" type="button" aria-label="Закрыть" class="text-slate-400 hover:text-slate-900 text-xl font-bold transition-colors">✕</button>
                     </div>
 
-                    <div class="p-8 space-y-5 bg-slate-50/50">
+                    <div class="lesson-dialog__content p-5 sm:p-6 space-y-5 bg-slate-50/50">
                         <div>
-                            <label class="block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2">Предмет (из плана группы)</label>
-                            <searchable-select v-model="selectedPlanId" :options="groupPlans" option-label="subject_name"
+                            <label for="lesson-plan" class="block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2">Предмет (из плана группы)</label>
+                            <searchable-select id="lesson-plan" v-model="selectedPlanId" :options="groupPlans" option-label="subject_name" :search-only="isOverlapPlan"
+                                :class="{ 'lesson-dialog__overlap': overlapTeacherIds.length }" :aria-describedby="overlapTeacherIds.length ? 'lesson-overlap-warning' : null"
                                 @change="onPlanChange" placeholder="--- Выберите предмет ---" search-placeholder="Найти предмет..."
                                 :format-option="p => `${p.subject_name} (${getTeacherName(p.teacher_id)})`" class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"></searchable-select>
+                            <p v-if="overlapTeacherIds.length" id="lesson-overlap-warning" role="status" class="lesson-dialog__warning mt-2 text-sm font-semibold">Преподаватель уже ведёт этот предмет у другой группы в то же время.</p>
                         </div>
-                        <div class="grid grid-cols-2 gap-4">
+                        <div class="lesson-dialog__fields grid grid-cols-2 gap-4">
                             <div>
                                 <label class="block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2">День недели</label>
                                 <select v-model.number="form.day_of_week" class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer">
@@ -307,7 +309,7 @@
                                 </select>
                             </div>
                         </div>
-                        <div class="grid grid-cols-2 gap-4">
+                        <div class="lesson-dialog__fields grid grid-cols-2 gap-4">
                             <div>
                                 <label class="block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2">Преподаватель 1</label>
                                 <searchable-select v-model="form.teacher_id" :options="availableTeachers" option-label="name"
@@ -319,7 +321,7 @@
                                     placeholder="--- Нет ---" search-placeholder="Найти преподавателя..." class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"></searchable-select>
                             </div>
                         </div>
-                        <div v-if="selectedPlan?.requires_room !== false" class="grid grid-cols-2 gap-4">
+                        <div v-if="selectedPlan?.requires_room !== false" class="lesson-dialog__fields grid grid-cols-2 gap-4">
                             <div>
                                 <label class="block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2">Кабинет 1</label>
                                 <select v-model="form.room_name" class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer" required>
@@ -338,13 +340,12 @@
                         <div v-else class="rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm font-bold text-slate-500">Для этого плана кабинет не учитывается.</div>
                     </div>
 
-                    <div class="p-8 border-t border-slate-100 flex flex-wrap gap-4 justify-between items-center bg-white">
-                        <div class="flex gap-2">
-                            <button v-if="modalMode === 'edit'" @click="deleteEntry" class="bg-slate-50 hover:bg-slate-100 text-slate-400 hover:text-slate-600 font-bold py-3 px-4 rounded-2xl text-xs transition-colors" title="Полностью стереть">Удалить из БД</button>
-                        </div>
-                        <div class="flex gap-3">
-                            <button @click="modalMode = null" class="px-6 py-3 text-slate-600 hover:text-slate-900 hover:bg-slate-100 font-bold rounded-2xl transition-all">Отмена</button>
-                            <button @click="saveEntry" :disabled="slotOptionsLoading || !selectedPlanId || !form.teacher_id || !form.room_name" class="btn-emerald font-extrabold py-3 px-8 rounded-2xl text-base disabled:opacity-50 disabled:cursor-not-allowed">Сохранить</button>
+                    <div class="p-4 sm:p-6 border-t border-slate-100 bg-white">
+                        <p v-if="lessonError" role="alert" class="lesson-dialog__warning mb-3 text-sm font-semibold">{{ lessonError }}</p>
+                        <div class="flex flex-wrap gap-2 justify-end items-center">
+                            <button v-if="modalMode === 'edit'" @click="deleteEntry" class="mr-auto bg-slate-50 hover:bg-slate-100 text-slate-400 hover:text-slate-600 font-bold py-3 px-4 rounded-2xl text-xs transition-colors" title="Полностью стереть">Удалить из БД</button>
+                            <button @click="modalMode = null" class="px-4 py-3 text-slate-600 hover:text-slate-900 hover:bg-slate-100 font-bold rounded-2xl transition-all">Отмена</button>
+                            <button @click="saveEntry" :disabled="slotOptionsLoading || !selectedPlanId || !form.teacher_id || !form.room_name" class="btn-emerald font-extrabold py-3 px-5 rounded-2xl text-base disabled:opacity-50 disabled:cursor-not-allowed">Сохранить</button>
                         </div>
                     </div>
                 </div>
@@ -352,20 +353,20 @@
         </Transition>
 
         <Transition name="fade">
-            <div v-if="curatorEdit" class="fixed inset-0 modal-glass flex items-center justify-center z-[100] p-6">
-                <div class="bg-white rounded-[32px] shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200">
-                    <div class="p-8 border-b border-slate-100 flex justify-between items-center"><div><h3 class="text-2xl font-black text-slate-900 tracking-tight">{{ curatorEdit.hour_type === 'information' ? 'Информационный час' : 'Кураторский час' }}</h3><p class="mt-1 text-sm font-semibold text-slate-500">Изменения применяются только к выбранной группе.</p></div><button @click="curatorEdit = null" class="text-slate-400 hover:text-slate-900 text-xl font-bold transition-colors">✕</button></div>
+            <div v-if="curatorEdit" class="schedule-modal-overlay modal-glass" @click.self="curatorEdit = null" @keydown.esc.stop="curatorEdit = null">
+                <div role="dialog" aria-modal="true" aria-labelledby="curator-dialog-title" class="schedule-modal-panel bg-white rounded-[32px] shadow-2xl w-full max-w-lg border border-slate-200">
+                    <div class="p-5 sm:p-8 border-b border-slate-100 flex justify-between items-center gap-3"><div><h3 id="curator-dialog-title" class="text-2xl font-black text-slate-900 tracking-tight">{{ curatorEdit.hour_type === 'information' ? 'Информационный час' : 'Кураторский час' }}</h3><p class="mt-1 text-sm font-semibold text-slate-500">Изменения применяются только к выбранной группе.</p></div><button @click="curatorEdit = null" type="button" aria-label="Закрыть" class="text-slate-400 hover:text-slate-900 text-xl font-bold transition-colors">✕</button></div>
                     <div class="p-8 space-y-5 bg-slate-50/50">
                         <label class="block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest">Кто ведёт<select v-model.number="curatorEdit.teacher_id" class="input-modern mt-2 w-full px-5 py-4 text-slate-900 font-bold text-sm"><option :value="null">Не указан</option><option v-for="teacher in teachers" :key="teacher.id" :value="teacher.id">{{ teacher.name }}</option></select></label>
                         <label class="block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest">Кабинет<select v-model="curatorEdit.room_name" class="input-modern mt-2 w-full px-5 py-4 text-slate-900 font-bold text-sm"><option value="">Не указан</option><option v-for="room in rooms" :key="room.id" :value="room.name">Каб. {{ room.name }}</option></select></label>
                     </div>
-                    <div class="p-8 border-t border-slate-100 flex justify-end gap-3 bg-white"><button @click="curatorEdit = null" class="px-6 py-3 text-slate-600 hover:bg-slate-100 font-bold rounded-2xl">Отмена</button><button @click="saveCuratorEdit" class="btn-emerald font-extrabold py-3 px-8 rounded-2xl">Сохранить</button></div>
+                    <div class="p-4 sm:p-8 border-t border-slate-100 flex flex-wrap justify-end gap-2 bg-white"><button @click="curatorEdit = null" class="px-4 py-3 text-slate-600 hover:bg-slate-100 font-bold rounded-2xl">Отмена</button><button @click="saveCuratorEdit" class="btn-emerald font-extrabold py-3 px-5 rounded-2xl">Сохранить</button></div>
                 </div>
             </div>
         </Transition>
 
         <Transition name="fade">
-            <div v-if="errorMessage" class="fixed bottom-8 right-8 max-w-lg bg-rose-600 text-white p-6 rounded-3xl shadow-2xl z-[110] flex items-start gap-4">
+            <div v-if="errorMessage" class="fixed bottom-4 inset-x-4 sm:left-auto sm:bottom-8 sm:right-8 max-w-lg bg-rose-600 text-white p-6 rounded-3xl shadow-2xl z-[110] flex items-start gap-4">
                 <div class="flex-1">
                     <h4 class="font-black text-base tracking-tight mb-1">Ошибка</h4>
                     <p class="text-sm font-medium text-rose-100 leading-relaxed whitespace-pre-wrap">{{ errorMessage }}</p>
@@ -373,8 +374,9 @@
                 <button @click="errorMessage = ''" class="text-white opacity-70 hover:opacity-100 font-bold text-xl transition-all">✕</button>
             </div>
         </Transition>
+        </Teleport>
 
-    </div>
+    </main>
 
 </body>
 </html>
