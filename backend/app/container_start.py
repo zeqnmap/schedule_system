@@ -1,4 +1,4 @@
-"""Prepare persistent secrets for an existing database, then start the server."""
+"""Prepare the database and persistent secrets, then start the server."""
 
 from __future__ import annotations
 
@@ -16,7 +16,13 @@ def fail(message: str) -> None:
 def prepare(data: Path = Path('/app/data')) -> None:
     db_path = data / 'schedule.db'
     if not db_path.is_file():
-        fail('База data/schedule.db не найдена. Поместите подготовленную базу в папку data.')
+        if os.environ.get('ELUNAVI_DEMO') != 'true' or db_path.exists() or db_path.is_symlink():
+            fail('База data/schedule.db не найдена. Поместите подготовленную базу в папку data.')
+        if not os.environ.get('ADMIN_PASSWORD'):
+            fail('Для первого запуска демо задайте ADMIN_PASSWORD в .env.')
+        from .demo_data import create_demo_database
+
+        create_demo_database(db_path)
     try:
         with sqlite3.connect(db_path.as_uri() + '?mode=ro', uri=True) as db:
             user_count = db.execute('SELECT count(*) FROM users').fetchone()[0]
