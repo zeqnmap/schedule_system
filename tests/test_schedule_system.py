@@ -2139,6 +2139,39 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(self.db.query(models.AcademicDayOff).count(), 1)
         self.assertEqual(self.db.query(models.ScheduleEntry).count(), 1)
 
+    def test_academic_day_off_response_survives_request_audit_commit_failure(self):
+        item = self.fixture()
+        path = "/academic-days-off/"
+        payload = {"academic_year_id": item.year.id, "day_date": "2026-09-02", "title": "Выходной"}
+        with self.engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE TRIGGER reject_audit BEFORE INSERT ON audit_logs "
+                "BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END"
+            )
+
+        with CsrfTestClient(main.app, cookies=self.client.cookies, raise_server_exceptions=False) as client:
+            with self.assertLogs("backend.app.main", level="ERROR") as logs:
+                created = client.post(path, json=payload)
+                day_off = self.db.query(models.AcademicDayOff).one()
+                self.assertEqual(created.status_code, 200, created.text)
+                self.assertEqual(created.json()["id"], day_off.id)
+                self.assertEqual(created.headers["X-Removed-Schedule-Entries"], "0")
+
+                invalid = client.post(path, json={**payload, "day_date": "2026-08-31"})
+                self.assertEqual(invalid.status_code, 400, invalid.text)
+            self.assertEqual(len(logs.records), 2)
+            self.assertEqual(self.db.query(models.AcademicDayOff).count(), 1)
+            audit = self.db.query(models.AuditLog).filter_by(action="request", path=path)
+            self.assertEqual(audit.count(), 0)
+
+            with self.engine.begin() as connection:
+                connection.exec_driver_sql("DROP TRIGGER reject_audit")
+            repeated = client.post(path, json=payload)
+            self.assertEqual(repeated.status_code, 200, repeated.text)
+            self.assertEqual(repeated.json(), created.json())
+            self.assertEqual(self.db.query(models.AcademicDayOff).count(), 1)
+            self.assertEqual(audit.one().status_code, 200)
+
     def test_calendar_changes_and_bulk_delete_preserve_archived_entries(self):
         item = self.fixture()
         admin = self.db.get(models.User, 1)

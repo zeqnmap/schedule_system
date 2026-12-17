@@ -54,6 +54,9 @@ from .security import (
 from .migrations import require_current
 
 
+logger = logging.getLogger(__name__)
+
+
 def calendar_week_for_date(year_start: date, target: date) -> int:
     """Return the Monday-based timetable week containing target."""
     year_monday = year_start - timedelta(days=year_start.isoweekday() - 1)
@@ -200,12 +203,16 @@ async def protect_site(request: Request, call_next):
     # The generation thread records its progress itself. Request auditing must
     # not compete for SQLite's write lock before a stream or cancellation replies.
     if audit_user_id and request.method not in {"GET", "HEAD", "OPTIONS"} and path != "/auth/logout" and not generation_request:
-        audit_db = database.SessionLocal()
         try:
-            write_audit(audit_db, audit_user_id, "request", request.method, request.url.path, response.status_code)
-            audit_db.commit()
-        finally:
-            audit_db.close()
+            with database.SessionLocal() as audit_db:
+                write_audit(audit_db, audit_user_id, "request", request.method, path, response.status_code)
+                audit_db.commit()
+        except Exception:
+            # The endpoint may have committed its changes before request auditing.
+            logger.exception(
+                "Failed to write request audit for %s %s (status %s, user %s)",
+                request.method, path, response.status_code, audit_user_id,
+            )
     return response
 
 
