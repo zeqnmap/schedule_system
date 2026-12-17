@@ -13,6 +13,7 @@ test('generation dialog uses the preflight result for the currently selected sem
   const { window } = dom;
   const checks = new Map();
   const writes = [];
+  let savedSettings;
   window.confirm = () => true;
   window.fetch = async (url, options) => {
     if (url === '/academic-years/') return { ok: true, json: async () => [{ id: 8, is_active: true }] };
@@ -24,11 +25,12 @@ test('generation dialog uses the preflight result for the currently selected sem
     }
     if (url.startsWith('/generate_schedule/preflight')) {
       return new Promise(resolve => checks.set(url, ready => resolve({
-        ok: true, json: async () => ({ ready, checks: [] })
+        ok: true, json: async () => ({ ready, checks: [], eligible_group_ids: url.includes('term_number=1') ? [11] : [11, 12] })
       })));
     }
     if (options?.method === 'POST') writes.push(url);
     if (url.startsWith('/generate_schedule/stream')) {
+      savedSettings = options?.body;
       return { ok: false, json: async () => ({ detail: 'Тестовый ответ генератора' }) };
     }
     return { ok: true, json: async () => [] };
@@ -65,7 +67,8 @@ test('generation dialog uses the preflight result for the currently selected sem
   assert.equal(generate.disabled, false);
   generate.click();
   await wait();
-  assert.deepEqual(writes, ['/groups/schedule-settings/', '/generate_schedule/stream?term_number=1&academic_year_id=8']);
+  assert.deepEqual(writes, ['/generate_schedule/stream?term_number=1&academic_year_id=8']);
+  assert.deepEqual(JSON.parse(savedSettings), [{ group_id: 11, weekly_hours: 30, has_saturday: false }]);
   assert.match(window.document.body.textContent, /Тестовый ответ генератора/);
   button('По датамС и по выбранную дату').click();
   await wait();
@@ -87,7 +90,7 @@ test('generation dialog uses the preflight result for the currently selected sem
   await wait();
   button('Сгенерировать').click();
   await wait();
-  assert.deepEqual(writes.slice(2), ['/generate_schedule/stream' + currentRange]);
+  assert.deepEqual(writes.slice(1), ['/generate_schedule/stream' + currentRange]);
   assert.equal(button('Все группы').getAttribute('aria-pressed'), 'true');
   button('Выбрать группы').click();
   await wait();
@@ -105,9 +108,61 @@ test('generation dialog uses the preflight result for the currently selected sem
   await wait();
   button('Сгенерировать').click();
   await wait();
-  assert.deepEqual(writes.slice(3), ['/generate_schedule/stream' + twoGroups]);
+  assert.deepEqual(writes.slice(2), ['/generate_schedule/stream' + twoGroups]);
   button('Отмена').click();
   await wait();
   assert.equal(window.document.documentElement.classList.contains('generation-scroll-locked'), false);
   assert.equal(window.document.activeElement.id, 'open-generation-dialog');
+});
+
+test('force and cancellation are explicit actions in the generation dialog', async t => {
+  const dom = new JSDOM(fs.readFileSync('frontend/html/index.html', 'utf8'), {
+    url: 'http://localhost/html/index.html', runScripts: 'outside-only', pretendToBeVisual: true,
+  });
+  t.after(() => dom.window.close());
+  const { window } = dom;
+  const requests = [];
+  const confirmation = [];
+  const wait = () => new Promise(resolve => setImmediate(resolve));
+  const reply = json => ({ ok: true, json: async () => json });
+  const chunk = json => ({ done: false, value: new TextEncoder().encode(JSON.stringify(json) + '\n') });
+  let finish;
+  window.TextDecoder = TextDecoder;
+  window.confirm = text => { confirmation.push(text); return true; };
+  window.fetch = async (url, options) => {
+    if (url === '/academic-years/') return reply([{ id: 8, is_active: true }]);
+    if (url === '/groups/') return reply([{ id: 11, number: 345 }]);
+    if (url === '/group-terms/?academic_year_id=8') return reply([{ group_id: 11, term_number: 1 }]);
+    if (url.startsWith('/generate_schedule/preflight')) return reply({
+      ready: false, can_force: true,
+      checks: [{ key: 'teachers', ok: false, label: 'Преподаватели', detail: 'Гр. 345, Физика: нет преподавателя.' }],
+    });
+    if (options?.method === 'POST') requests.push(url);
+    if (url.startsWith('/generate_schedule/stream')) {
+      const readSteps = [Promise.resolve(chunk({ type: 'job', job_id: 17 })), new Promise(resolve => { finish = resolve; })];
+      return { ok: true, body: { getReader: () => ({ read: () => readSteps.shift() || Promise.resolve({ done: true }) }) } };
+    }
+    if (url === '/generation-jobs/17/cancel') {
+      setImmediate(() => finish(chunk({ type: 'result', ok: false, cancelled: true, message: 'Расписание сохранено.' })));
+      return reply({ cancel_requested: true });
+    }
+    return reply([]);
+  };
+  const assets = ['vendor/vue.runtime.global.prod.js', 'vendor/templates.js', 'js/searchable-select.js', 'js/index.js'];
+  window.eval(assets.map(path => fs.readFileSync(`frontend/${path}`, 'utf8')).join('\n;\n'));
+  const button = label => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === label);
+  await wait();
+  button('Сгенерировать расписание').click();
+  await wait();
+  assert.match(window.document.body.textContent, /Гр\. 345, Физика/);
+  assert.equal(button('Сгенерировать').disabled, true);
+  button('Сгенерировать принудительно').click();
+  await wait();
+  assert.match(confirmation[0], /будут пропущены/);
+  assert.equal(button('Отменить генерацию').disabled, false);
+  button('Отменить генерацию').click();
+  await wait();
+  await wait();
+  assert.deepEqual(requests, ['/generate_schedule/stream?academic_year_id=8&force=true', '/generation-jobs/17/cancel']);
+  assert.match(window.document.body.textContent, /Генерация отменена/);
 });

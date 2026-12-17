@@ -1724,6 +1724,9 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertIn("01.09.2026 (гр. 345)", conflict["detail"])
         response = self.client.post("/generate_schedule/" + query)
         self.assertEqual(response.status_code, 400, response.text)
+        forced = self.client.post("/generate_schedule/" + query + "&force=true")
+        self.assertEqual(forced.status_code, 400, forced.text)
+        self.assertIn("Ручных занятий", forced.json()["detail"])
         response = self.client.post("/generate_schedule/stream" + query)
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIn('"ok": false', response.text)
@@ -1824,6 +1827,145 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400, response.text)
         self.assertIn("Учебный год", response.json()["detail"])
         self.assertEqual(self.db.query(models.AcademicYear).count(), 0)
+
+    def test_preflight_names_problem_groups_and_force_preserves_skipped_lessons(self):
+        item = self.fixture()
+        item.plan.total_hours = 4
+        item.group.weekly_hours = 8
+        empty_group = models.Group(number=346, course=1)
+        invalid_group = models.Group(number=347, course=1)
+        self.db.add_all([empty_group, invalid_group])
+        self.db.flush()
+        terms = [models.GroupTerm(
+            group_id=group.id, academic_year_id=item.year.id, term_number=2, name="Второй семестр",
+            start_week=40, weeks=4, start_date=date(2027, 6, 1), end_date=last,
+        ) for group, last in ((empty_group, date(2027, 6, 25)), (invalid_group, date(2027, 9, 3)))]
+        self.db.add_all(terms)
+        self.db.flush()
+        self.db.add_all([
+            models.CoursePlan(term_id=terms[1].id, group_id=invalid_group.id, academic_year_id=item.year.id,
+                              subject_name="Информатика", total_hours=4, teacher_id=item.teacher.id),
+            models.CoursePlan(term_id=item.term.id, group_id=item.group.id, academic_year_id=item.year.id,
+                              subject_name="Вакансия", total_hours=4),
+        ])
+        for group, term, subject, week, when in (
+            (item.group, item.term, "Вакансия", 1, date(2026, 9, 1)),
+            (empty_group, terms[0], "Старый пустой период", 40, date(2027, 6, 1)),
+            (invalid_group, terms[1], "Информатика", 40, date(2027, 6, 1)),
+        ):
+            self.db.add(models.ScheduleEntry(
+                group_id=group.id, term_id=term.id, academic_year_id=item.year.id, teacher_id=item.teacher.id,
+                subject_name=subject, week_number=week, day_of_week=2, time_slot=1, schedule_date=when,
+                room_name=item.room.name, is_generated=True,
+            ))
+        self.db.commit()
+        entries = models.ScheduleEntry.__table__
+        old_rows = self.db.execute(entries.select().order_by(entries.c.id)).all()
+
+        preflight = self.client.get('/generate_schedule/preflight').json()
+        self.assertFalse(preflight['ready'])
+        self.assertTrue(preflight['can_force'])
+        self.assertEqual(preflight['eligible_group_ids'], [item.group.id])
+        checks = {check['key']: check for check in preflight['checks']}
+        self.assertIn('Гр. 346', checks['plans']['detail'])
+        self.assertIn('Гр. 347', checks['term_dates']['detail'])
+        self.assertIn('2027-09-03', checks['term_dates']['detail'])
+        self.assertIn('Гр. 345', checks['teachers']['detail'])
+        self.assertIn('Вакансия', checks['teachers']['detail'])
+        self.assertFalse(self.client.get('/generate_schedule/preflight?term_number=2').json()['can_force'])
+        restricted = self.client.get('/generate_schedule/preflight?term_number=1').json()
+        self.assertTrue(next(check for check in restricted['checks'] if check['key'] == 'term_dates')['ok'])
+
+        response = self.client.post('/generate_schedule/')
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertEqual(self.db.execute(entries.select().order_by(entries.c.id)).all(), old_rows)
+
+        response = self.client.post('/generate_schedule/stream?force=true', json=[
+            {'group_id': item.group.id, 'weekly_hours': 10, 'has_saturday': False},
+            {'group_id': empty_group.id, 'weekly_hours': 20, 'has_saturday': True},
+        ])
+        self.assertEqual(response.status_code, 200, response.text)
+        result = json.loads(response.text.splitlines()[-1])
+        self.assertTrue(result['ok'], result)
+        self.assertIn('Пропущены семестры или предметы', result['message'])
+        saved = self.db.execute(entries.select().order_by(entries.c.id)).all()
+        self.assertEqual(saved[:len(old_rows)], old_rows)
+        self.assertEqual(len(saved), len(old_rows) + 4)
+        self.assertTrue(all(row.teacher_id == item.teacher.id and row.subject_name == item.plan.subject_name
+                            for row in saved[len(old_rows):]))
+        self.db.refresh(item.group)
+        self.db.refresh(empty_group)
+        self.assertEqual(item.group.weekly_hours, 10)
+        self.assertFalse(empty_group.has_saturday)
+
+    def test_force_cannot_schedule_plans_with_no_active_teacher(self):
+        item = self.fixture()
+        item.plan.total_hours = 4
+        item.teacher.is_active = False
+        self.db.commit()
+        preflight = self.client.get('/generate_schedule/preflight').json()
+        self.assertFalse(preflight['ready'])
+        self.assertFalse(preflight['can_force'])
+        response = self.client.post('/generate_schedule/?force=true')
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
+
+        item.teacher.is_active = True
+        item.plan.teacher2_hours = 4
+        self.db.commit()
+        preflight = self.client.get('/generate_schedule/preflight').json()
+        self.assertFalse(preflight['can_force'])
+        self.assertFalse(next(check for check in preflight['checks'] if check['key'] == 'teachers')['ok'])
+        self.assertEqual(self.client.post('/generate_schedule/?force=true').status_code, 400)
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
+
+    def test_cancel_stream_preserves_lessons_and_group_settings(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        item = self.fixture()
+        item.plan.total_hours = 4
+        self.db.add(models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            week_number=1, day_of_week=2, time_slot=1, subject_name="Старая генерация", is_generated=True,
+        ))
+        self.db.commit()
+        entries = models.ScheduleEntry.__table__
+        before = self.db.execute(entries.select()).all()
+        processing, release = Event(), Event()
+        original_solve = solver.solve_global_week
+
+        def finish_after_cancel(*args, **kwargs):
+            result = original_solve(*args, **kwargs)
+            processing.set()
+            if not release.wait(10):
+                raise TimeoutError('Тест не дождался отмены')
+            return result
+
+        with patch.object(solver, 'solve_global_week', side_effect=finish_after_cancel):
+            with ThreadPoolExecutor(max_workers=1) as pool, CsrfTestClient(main.app) as controller:
+                controller.cookies.update(self.client.cookies)
+                inflight = pool.submit(self.client.post, '/generate_schedule/stream', json=[
+                    {'group_id': item.group.id, 'weekly_hours': 16, 'has_saturday': True},
+                ])
+                try:
+                    self.assertTrue(processing.wait(5))
+                    job = controller.get('/generation-jobs?limit=1').json()[0]
+                    self.assertEqual(job['status'], 'running')
+                    response = controller.post(f"/generation-jobs/{job['id']}/cancel")
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertTrue(response.json()['cancel_requested'])
+                finally:
+                    release.set()
+                result = json.loads(inflight.result(timeout=10).text.splitlines()[-1])
+        self.assertFalse(result['ok'], result)
+        self.assertTrue(result['cancelled'])
+        self.assertEqual(self.client.get('/generation-jobs?limit=1').json()[0]['status'], 'cancelled')
+        self.assertEqual(self.client.post(f"/generation-jobs/{job['id']}/cancel").status_code, 409)
+        self.assertEqual(self.db.execute(entries.select()).all(), before)
+        self.db.refresh(item.group)
+        self.assertEqual(item.group.weekly_hours, 4)
+        self.assertFalse(item.group.has_saturday)
 
     def test_portable_generation_keeps_other_years_and_both_periods_in_one_week(self):
         existing = self.fixture()

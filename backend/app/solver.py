@@ -6,8 +6,10 @@ teacher collisions, group collisions and room collisions are hard rules.
 """
 
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from functools import lru_cache
 from os import getenv
+from threading import Event, Lock
 from typing import Callable, List
 from datetime import date, timedelta
 
@@ -15,7 +17,37 @@ from ortools.sat.python import cp_model
 from sqlalchemy import and_, func, or_, text
 from sqlalchemy.orm import Session
 
-from . import models
+from . import models, schemas
+
+
+CANCELLED_GENERATION = "Генерация отменена. Расписание и настройки групп не изменены."
+
+
+class GenerationControl:
+    def __init__(self):
+        self.cancelled = Event()
+        self._lock = Lock()
+        self._finished = False
+
+    def request_cancel(self) -> bool:
+        with self._lock:
+            if self._finished:
+                return False
+            self.cancelled.set()
+            return True
+
+    def commit(self, db: Session) -> bool:
+        with self._lock:
+            if self.cancelled.is_set():
+                return False
+            db.commit()
+            self._finished = True
+            return True
+
+    def finish(self) -> bool:
+        with self._lock:
+            self._finished = True
+            return self.cancelled.is_set()
 
 
 def daily_policy_value(name, default, minimum, maximum):
@@ -776,6 +808,8 @@ def make_model(db, week, groups, teachers, rooms, demands, course_plans, strict_
 def solve_global_week(db: Session, week: int, groups, teachers, rooms, course_plans, rules=None, strict_load=True, terms_by_group=None, archived=None, supplement=False, date_range=None):
     rules = rules or []
     terms_by_group = terms_by_group or {}
+    teacher_ids = {teacher.id for teacher in teachers if teacher.is_active}
+    course_plans = [plan for plan in course_plans if plan_has_teachers(plan, teacher_ids)]
     demands = build_subject_demands(db, groups, course_plans, rules, week, terms_by_group, archived)
     active_ids = {item.group_id for item in demands}
     active_groups = [
@@ -908,20 +942,12 @@ def terms_with_auto_plans(terms, plans):
     return [term for term in terms if term.id in planned_ids]
 
 
-def generation_group_error(group_ids, groups, terms, plans):
-    if group_ids is None:
-        return None
-    if not group_ids:
-        return "Выберите хотя бы одну группу."
-    groups_by_id = {group.id: group.number for group in groups}
-    if set(group_ids) - groups_by_id.keys():
-        return "В списке есть неизвестные группы. Обновите страницу и повторите выбор."
-    eligible = {term.group_id for term in terms_with_auto_plans(terms, plans)}
-    missing = sorted(groups_by_id[group_id] or group_id for group_id in set(group_ids) - eligible)
-    if missing:
-        numbers = ", ".join(str(number) for number in missing)
-        return f"Нет открытого периода с планом для автогенерации у групп: {numbers}."
-    return None
+def plan_has_teachers(plan, active_teacher_ids) -> bool:
+    if plan.teacher_id not in active_teacher_ids:
+        return False
+    if plan.teacher2_id is not None or (plan.teacher2_hours or 0) > 0:
+        return plan.teacher2_id in active_teacher_ids
+    return True
 
 
 def range_has_open_days(db, year, terms, groups, date_range, archived):
@@ -984,6 +1010,120 @@ def manual_generation_conflict(entries, groups):
             "Удалите или перенесите их вручную либо выберите другие даты.")
 
 
+@dataclass
+class GenerationPreparation:
+    year: models.AcademicYear | None
+    date_range: tuple[date, date] | None
+    groups: list[models.Group]
+    teachers: list[models.Teacher]
+    terms: list[models.GroupTerm]
+    plans: list[models.CoursePlan]
+    rules: list[models.AlgorithmRule]
+    archived: set[tuple[int, int]]
+    skipped_subjects: set[tuple[int, str]]
+    checks: list[dict]
+
+    @property
+    def ready(self) -> bool:
+        return all(check["ok"] for check in self.checks)
+
+    @property
+    def can_force(self) -> bool:
+        return not self.ready and all(check["ok"] or check["skippable"] for check in self.checks)
+
+    def blocking_message(self, force: bool) -> str:
+        return "\n".join(check["detail"] for check in self.checks
+                         if not check["ok"] and (not force or not check["skippable"]))
+
+    def skips_entry(self, entry, day=None) -> bool:
+        if not self.skipped_subjects:
+            return False
+        if entry.term_id is not None:
+            return (entry.term_id, entry.subject_name) in self.skipped_subjects
+        return day is not None and any(
+            term.group_id == entry.group_id and term.start_date <= day <= term.end_date
+            and (term.id, entry.subject_name) in self.skipped_subjects for term in self.terms
+        )
+
+
+def prepare_generation(db, term_number, academic_year_id, start_date, end_date, group_ids):
+    year = generation_year(db, academic_year_id)
+    date_range = generation_date_range(year, start_date, end_date)
+    groups = db.query(models.Group).all()
+    teachers = db.query(models.Teacher).filter_by(is_active=True).all()
+    teacher_ids = {teacher.id for teacher in teachers}
+    group_numbers = {group.id: group.number or group.id for group in groups}
+    terms = generation_terms(db, year, term_number, date_range, group_ids)
+    terms_by_id = {term.id: term for term in terms}
+    plans = db.query(models.CoursePlan).filter_by(auto_schedule=True).filter(
+        models.CoursePlan.term_id.in_(terms_by_id),
+    ).order_by(models.CoursePlan.id).all() if terms else []
+    plans = [plan for plan in plans if planned_lessons(plan) > 0]
+    terms_with_plans = {plan.term_id for plan in plans}
+    checks = []
+
+    def check(key, label, ok, detail, *, skippable=False):
+        checks.append(dict(key=key, label=label, ok=ok, detail=detail, skippable=skippable))
+
+    def label(term):
+        return f"Гр. {group_numbers.get(term.group_id, term.group_id)}, «{term.name}»"
+
+    group_error = None
+    if not groups or group_ids == []:
+        group_error = "Выберите хотя бы одну группу."
+    elif group_ids is not None and set(group_ids) - group_numbers.keys():
+        group_error = "В списке есть неизвестные группы. Обновите страницу и повторите выбор."
+    check("year", "Учебный год", year is not None, year.name if year else "Учебный год не выбран. Выберите или создайте его.")
+    check("groups", "Учебные группы", group_error is None,
+          group_error or f"Групп в выбранных периодах: {len({term.group_id for term in terms})}.")
+    check("terms", "Открытые семестры", bool(terms),
+          f"Найдено семестров: {len(terms)}." if terms else "Нет подходящих открытых семестров.")
+
+    invalid_terms = [term for term in terms if not (term.start_date and term.end_date
+                     and year.start_date <= term.start_date <= term.end_date <= year.end_date)]
+    valid_term_ids = terms_by_id.keys() - {term.id for term in invalid_terms}
+    dates_errors = [f"{label(term)}: {term.start_date or 'без начала'} — {term.end_date or 'без окончания'}. "
+                    f"Границы года: {year.start_date} — {year.end_date}." for term in invalid_terms]
+    check("term_dates", "Границы семестров", not dates_errors,
+          "\n".join(dates_errors) or "Даты семестров в пределах учебного года.", skippable=True)
+
+    missing_plans = [f"{label(term)}: нет учебных планов для автогенерации." for term in terms if term.id not in terms_with_plans]
+    if group_ids and not group_error:
+        missing_periods = set(group_ids) - {term.group_id for term in terms}
+        missing_plans.extend(f"Гр. {group_numbers[group_id]}: нет открытого семестра в выбранном периоде."
+                             for group_id in sorted(missing_periods))
+    check("plans", "Учебные планы", not missing_plans,
+          "\n".join(missing_plans) or f"Планов для автогенерации: {len(plans)}.", skippable=True)
+
+    vacancies = [plan for plan in plans if not plan_has_teachers(plan, teacher_ids)]
+    skipped_subjects = {(plan.term_id, plan.subject_name) for plan in vacancies}
+    teacher_errors = [f"{label(terms_by_id[plan.term_id])}, {plan.subject_name}: отсутствует назначение действующего преподавателя."
+                      for plan in vacancies]
+    check("teachers", "Преподаватели", not teacher_errors,
+          "\n".join(teacher_errors) or "В планах назначены действующие преподаватели.", skippable=True)
+
+    eligible_plans = [plan for plan in plans if plan.term_id in valid_term_ids
+                      and (plan.term_id, plan.subject_name) not in skipped_subjects]
+    eligible_terms = terms_with_auto_plans(terms, eligible_plans)
+    check("eligible", "Пригодные данные", bool(eligible_terms),
+          f"Семестров для расчёта: {len(eligible_terms)}." if eligible_terms else "Нет пригодных семестров и планов для расчёта.")
+    rules = db.query(models.AlgorithmRule).filter_by(is_active=True).all()
+    errors = validate_rules(groups, eligible_terms, eligible_plans, rules) if eligible_terms else []
+    check("rules", "Правила алгоритма", not errors, "\n".join(errors) or "Ошибок не найдено.")
+
+    archived = archived_generation_weeks(db, year) if year else set()
+    if date_range and eligible_terms:
+        open_days = range_has_open_days(db, year, eligible_terms, groups, date_range, archived)
+        entries = generation_range_entries(db, year, eligible_terms, date_range, archived)
+        conflict = manual_generation_conflict(entries, groups)
+        check("open_days", "Учебные дни", open_days, "Есть открытые учебные дни для расчёта." if open_days
+              else "В диапазоне нет открытых учебных дней с планами для автогенерации.")
+        check("manual_entries", "Ручные занятия", conflict is None, conflict or "Выбранные открытые даты свободны от ручных занятий.")
+
+    return GenerationPreparation(year, date_range, groups, teachers, eligible_terms, eligible_plans,
+                                 rules, archived, skipped_subjects, checks)
+
+
 def trigger_global_generation(
     db: Session,
     approve_adjustments: bool = False,
@@ -993,61 +1133,49 @@ def trigger_global_generation(
     start_date: date | None = None,
     end_date: date | None = None,
     group_ids: list[int] | None = None,
+    force: bool = False,
+    control: GenerationControl | None = None,
+    group_settings: list[schemas.GroupScheduleSetting] | None = None,
 ):
+    if control and control.cancelled.is_set():
+        return False, CANCELLED_GENERATION
     if db.get_bind().dialect.name == "sqlite":
         # Read the calendar and replace generated rows in one write transaction.
         db.connection().execute(text("BEGIN IMMEDIATE"))
-    year = generation_year(db, academic_year_id)
-    if year is None:
-        return False, "Учебный год не выбран. Создайте учебный год и периоды занятий."
     try:
-        date_range = generation_date_range(year, start_date, end_date)
+        prepared = prepare_generation(db, term_number, academic_year_id, start_date, end_date, group_ids)
     except ValueError as error:
         return False, str(error)
-    unlocked_terms = generation_terms(db, year, term_number, date_range, group_ids)
-    if not unlocked_terms and group_ids is None:
-        return False, f"В учебном году «{year.name}» нет подходящих открытых семестров."
-    if any(not term.start_date or not term.end_date or term.end_date < term.start_date for term in unlocked_terms):
-        return False, "Проверьте даты открытых семестров перед генерацией."
-    teachers = db.query(models.Teacher).filter_by(is_active=True).all()
-    groups = db.query(models.Group).all()
-    rooms = db.query(models.Room).all()
-    course_plans = db.query(models.CoursePlan).filter(models.CoursePlan.term_id.in_([term.id for term in unlocked_terms])).all()
-    rules = db.query(models.AlgorithmRule).filter_by(is_active=True).all()
-    if not groups:
-        return False, "Нет групп для генерации."
-    group_error = generation_group_error(group_ids, groups, unlocked_terms, course_plans)
-    if group_error:
-        return False, group_error
-    if not course_plans:
-        return False, "В выбранных семестрах нет назначенных дисциплин. Существующее расписание не изменено."
+    blocked = prepared.blocking_message(force)
+    if blocked:
+        return False, blocked
 
-    if date_range:
-        unlocked_terms = terms_with_auto_plans(unlocked_terms, course_plans)
-        term_ids = {term.id for term in unlocked_terms}
-        course_plans = [plan for plan in course_plans if plan.term_id in term_ids]
-    errors = validate_rules(groups, unlocked_terms, course_plans, rules)
-    if errors:
-        return False, "ОШИБКИ В НАСТРОЙКАХ АЛГОРИТМА:\n" + "\n".join(errors)
+    year, date_range = prepared.year, prepared.date_range
+    groups, teachers, rooms = prepared.groups, prepared.teachers, db.query(models.Room).all()
+    unlocked_terms, course_plans, rules, archived = prepared.terms, prepared.plans, prepared.rules, prepared.archived
+    settings = {setting.group_id: setting for setting in (group_settings or [])}
+    eligible_groups = {term.group_id for term in unlocked_terms}
+    for group in groups:
+        if group.id in eligible_groups and group.id in settings:
+            group.weekly_hours = settings[group.id].weekly_hours
+            group.has_saturday = settings[group.id].has_saturday
 
-    archived = archived_generation_weeks(db, year)
-    if date_range:
-        if not range_has_open_days(db, year, unlocked_terms, groups, date_range, archived):
-            return False, "В диапазоне нет открытых учебных дней с планами для автогенерации."
-        entries = list(generation_range_entries(db, year, unlocked_terms, date_range, archived))
-        conflict = manual_generation_conflict(entries, groups)
-        if conflict:
-            return False, conflict
-        for entry, _ in entries:
-            db.delete(entry)
-    else:
-        generated_entries = db.query(models.ScheduleEntry).filter(
-            models.ScheduleEntry.term_id.in_([term.id for term in unlocked_terms]),
-            models.ScheduleEntry.is_generated.is_(True),
-        )
-        for entry in generated_entries:
-            if (entry.group_id, entry.week_number) not in archived:
-                db.delete(entry)
+    def replaceable_entries():
+        if date_range:
+            for entry, day in generation_range_entries(db, year, unlocked_terms, date_range, archived):
+                if entry.is_generated and not prepared.skips_entry(entry, day):
+                    yield entry
+        else:
+            generated_entries = db.query(models.ScheduleEntry).filter(
+                models.ScheduleEntry.term_id.in_([term.id for term in unlocked_terms]),
+                models.ScheduleEntry.is_generated.is_(True),
+            )
+            for entry in generated_entries.yield_per(500):
+                if (entry.group_id, entry.week_number) not in archived and not prepared.skips_entry(entry):
+                    yield entry
+
+    for entry in replaceable_entries():
+        db.delete(entry)
     db.flush()
 
     # Distinct periods for one group can share a calendar week without
@@ -1073,6 +1201,8 @@ def trigger_global_generation(
         progress(0, total_steps)
 
     for completed, (week, active_groups, terms_by_group, archived_groups) in enumerate(weekly_scope, 1):
+        if control and control.cancelled.is_set():
+            return False, CANCELLED_GENERATION
         success, message = solve_global_week(
             db, week, active_groups, teachers, rooms, course_plans, rules,
             terms_by_group=terms_by_group, archived=archived_groups, date_range=date_range,
@@ -1083,6 +1213,8 @@ def trigger_global_generation(
             progress(completed, total_steps)
 
     for completed, (week, active_groups, terms_by_group, archived_groups) in enumerate(reversed(weekly_scope), len(weekly_scope) + 1):
+        if control and control.cancelled.is_set():
+            return False, CANCELLED_GENERATION
         success, message = solve_global_week(
             db, week, active_groups, teachers, rooms, course_plans, rules,
             strict_load=False, terms_by_group=terms_by_group, archived=archived_groups, supplement=True, date_range=date_range,
@@ -1092,17 +1224,14 @@ def trigger_global_generation(
         if progress:
             progress(completed, total_steps)
 
+    count = sum(1 for _ in replaceable_entries())
+    if not count:
+        scope = "На выбранные даты" if date_range else "В выбранных семестрах"
+        return False, f"{scope} не удалось поставить ни одного занятия. Проверьте остаток часов, правила и доступность преподавателей. Расписание не изменено."
     if date_range:
         start, end = date_range
-        count = sum(row.is_generated for row, _ in generation_range_entries(db, year, unlocked_terms, date_range, archived))
-        if not count:
-            return False, "На выбранные даты не удалось поставить занятия. Проверьте остаток часов, правила и доступность преподавателей. Расписание не изменено."
         result = f"С {start:%d.%m.%Y} по {end:%d.%m.%Y} размещено занятий: {count}. Архивные недели пропущены."
     else:
-        # Only newly generated rows can remain outside the archive after replacement.
-        generated_weeks = generated_entries.with_entities(models.ScheduleEntry.group_id, models.ScheduleEntry.week_number)
-        if not any((group_id, week) not in archived for group_id, week in generated_weeks):
-            return False, "В выбранных семестрах не удалось поставить ни одного занятия. Проверьте остаток часов, правила и доступность преподавателей. Расписание не изменено."
         selected = f"{term_number}-го семестра" if term_number else "всех открытых семестров"
         result = f"Расписание создано для {selected} учебного года «{year.name}» до {max(week_buckets)}-й календарной недели."
 
@@ -1119,7 +1248,14 @@ def trigger_global_generation(
     if group_ids is not None:
         numbers = ", ".join(map(str, sorted(group.number or group.id for group in groups if group.id in group_ids)))
         result += f" Группы: {numbers}."
+    if force and not prepared.ready:
+        skipped = [check["detail"] for check in prepared.checks if not check["ok"]]
+        result += "\n\nПропущены семестры или предметы с проблемами. Их расписание сохранено.\n" + "\n".join(skipped)
     if shortages:
         result += "\n\nНЕДОСТАВЛЕННЫЕ ЧАСЫ — измените планы вручную:\n" + "\n".join(shortages)
-    db.commit()
+    if control:
+        if not control.commit(db):
+            return False, CANCELLED_GENERATION
+    else:
+        db.commit()
     return True, result

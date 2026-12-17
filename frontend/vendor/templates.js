@@ -1800,7 +1800,20 @@ return function render(_ctx, _cache) {
                 _createElementVNode("p", {
                   class: "text-slate-300 font-medium text-sm mt-3",
                   "aria-live": "polite"
-                }, _toDisplayString(generationTotal ? `Выполнено ${generationCompleted} из ${generationTotal} шагов` : 'Подготовка генерации...'), 1 /* TEXT */)
+                }, _toDisplayString(generationTotal ? `Выполнено ${generationCompleted} из ${generationTotal} шагов` : 'Подготовка генерации...'), 1 /* TEXT */),
+                _createElementVNode("button", {
+                  type: "button",
+                  onClick: cancelGeneration,
+                  disabled: !generationJobId || cancellationPending,
+                  class: "mt-5 rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+                }, _toDisplayString(cancellationPending ? 'Останавливаем после текущего шага…' : 'Отменить генерацию'), 9 /* TEXT, PROPS */, ["onClick", "disabled"]),
+                cancellationError
+                  ? (_openBlock(), _createElementBlock("p", {
+                      key: 0,
+                      role: "alert",
+                      class: "mt-3 text-sm text-rose-100"
+                    }, _toDisplayString(cancellationError), 1 /* TEXT */))
+                  : _createCommentVNode("v-if", true)
               ]))
             : _createCommentVNode("v-if", true)
         ]),
@@ -1866,18 +1879,18 @@ return function render(_ctx, _cache) {
           generationNotice
             ? (_openBlock(), _createElementBlock("section", {
                 key: 0,
-                class: _normalizeClass(["generation-result", generationNotice.shortages.length ? 'generation-result--partial' : 'generation-result--complete']),
+                class: _normalizeClass(["generation-result", generationNotice.cancelled || generationNotice.partial || generationNotice.shortages.length ? 'generation-result--partial' : 'generation-result--complete']),
                 role: "status",
                 "aria-live": "polite"
               }, [
                 _createElementVNode("div", {
                   class: "generation-result__icon",
                   "aria-hidden": "true"
-                }, _toDisplayString(generationNotice.shortages.length ? '!' : '✓'), 1 /* TEXT */),
+                }, _toDisplayString(generationNotice.cancelled || generationNotice.partial || generationNotice.shortages.length ? '!' : '✓'), 1 /* TEXT */),
                 _createElementVNode("div", { class: "min-w-0 flex-1" }, [
                   _createElementVNode("p", { class: "generation-result__eyebrow" }, "Результат генерации"),
-                  _createElementVNode("h2", { class: "generation-result__title" }, _toDisplayString(generationNotice.byDate ? 'Генерация по датам завершена' : generationNotice.shortages.length ? 'Расписание создано частично' : 'Расписание создано полностью'), 1 /* TEXT */),
-                  _createElementVNode("p", { class: "generation-result__summary" }, _toDisplayString(generationNotice.summary), 1 /* TEXT */),
+                  _createElementVNode("h2", { class: "generation-result__title" }, _toDisplayString(generationNotice.cancelled ? 'Генерация отменена' : generationNotice.partial || generationNotice.shortages.length ? 'Расписание создано частично' : generationNotice.byDate ? 'Генерация по датам завершена' : 'Расписание создано полностью'), 1 /* TEXT */),
+                  _createElementVNode("p", { class: "generation-result__summary whitespace-pre-line" }, _toDisplayString(generationNotice.summary), 1 /* TEXT */),
                   (generationNotice.shortages.length)
                     ? (_openBlock(), _createElementBlock("div", {
                         key: 0,
@@ -2085,7 +2098,7 @@ return function render(_ctx, _cache) {
                                   class: _normalizeClass(["flex gap-3 rounded-xl px-3 py-2", check.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'])
                                 }, [
                                   _createElementVNode("strong", null, _toDisplayString(check.ok ? '✓' : '!'), 1 /* TEXT */),
-                                  _createElementVNode("p", { class: "text-xs leading-relaxed" }, [
+                                  _createElementVNode("p", { class: "text-xs leading-relaxed whitespace-pre-line" }, [
                                     _createElementVNode("b", null, _toDisplayString(check.label) + ".", 1 /* TEXT */),
                                     _createTextVNode(" " + _toDisplayString(check.detail), 1 /* TEXT */)
                                   ])
@@ -2111,7 +2124,7 @@ return function render(_ctx, _cache) {
                               ])
                             ]),
                             _createElementVNode("div", { class: "grid gap-2 sm:grid-cols-2" }, [
-                              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(scopedGenerationSettings, (group) => {
+                              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(eligibleGenerationSettings, (group) => {
                                 return (_openBlock(), _createElementBlock("div", {
                                   key: group.group_id,
                                   class: "grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_7rem_6rem] items-center gap-2 rounded-lg border border-slate-200 px-3 py-2"
@@ -2169,10 +2182,19 @@ return function render(_ctx, _cache) {
                         class: "px-6 py-3 text-slate-600 hover:bg-slate-100 font-bold rounded-xl"
                       }, "Отмена", 8 /* PROPS */, ["onClick"]),
                       _createElementVNode("button", {
-                        onClick: generateScheduleAll,
+                        onClick: $event => (generateScheduleAll()),
                         disabled: preflightLoading || !generationPreflight?.ready,
                         class: "btn-emerald px-7 py-3 rounded-xl font-extrabold disabled:opacity-50 disabled:cursor-not-allowed"
-                      }, "Сгенерировать", 8 /* PROPS */, ["onClick", "disabled"])
+                      }, "Сгенерировать", 8 /* PROPS */, ["onClick", "disabled"]),
+                      (generationPreflight?.can_force)
+                        ? (_openBlock(), _createElementBlock("button", {
+                            key: 0,
+                            type: "button",
+                            onClick: $event => (generateScheduleAll(true)),
+                            disabled: preflightLoading,
+                            class: "rounded-xl border border-amber-300 bg-amber-50 px-5 py-3 text-sm font-extrabold text-amber-900"
+                          }, "Сгенерировать принудительно", 8 /* PROPS */, ["onClick", "disabled"]))
+                        : _createCommentVNode("v-if", true)
                     ])
                   ], 40 /* PROPS, NEED_HYDRATION */, ["onKeydown"])
                 ], 8 /* PROPS */, ["onClick"]))

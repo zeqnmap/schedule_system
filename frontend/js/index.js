@@ -5,6 +5,7 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
     const academicYearLoading = ref(true);
     const selectedGroupId = ref(null), selectedTermId = ref(null), selectedWeek = ref(1), selectedDate = ref(''), isArchived = ref(false), isArchivedAll = ref(false), isGenerating = ref(false);
     const generationProgress = ref(0), generationCompleted = ref(0), generationTotal = ref(0), generationNotice = ref(null), generationPreflight = ref(null), preflightLoading = ref(false);
+    const generationJobId = ref(null), cancellationPending = ref(false), cancellationError = ref('');
     watch(isGenerating, active => document.body.classList.toggle('generation-active', active));
     const modalMode = ref(null), form = ref({}), selectedPlanId = ref(null), activeCardId = ref(null), curatorEdit = ref(null), generationScope = ref(null), generationSettings = ref([]), scheduleAction = ref(null), errorMessage = ref('');
     watch(() => Boolean(generationScope.value || isGenerating.value), locked => {
@@ -404,6 +405,12 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
         ? generationSettings.value
         : generationSettings.value.filter(group => generationGroupIds.value.includes(group.group_id))
     );
+    const eligibleGenerationSettings = computed(() => {
+        const eligible = generationPreflight.value?.eligible_group_ids;
+        return Array.isArray(eligible)
+            ? scopedGenerationSettings.value.filter(group => eligible.includes(group.group_id))
+            : scopedGenerationSettings.value;
+    });
     const generationGroupLabel = computed(() => {
         if (generationGroupMode.value === 'all') return 'Все группы';
         const numbers = scopedGenerationSettings.value.map(group => group.number);
@@ -497,11 +504,29 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
         });
         return { summary: summary.trim(), shortages };
     };
-    const generateScheduleAll = async () => {
-        if (preflightLoading.value || !generationPreflight.value?.ready) return;
+    const cancelGeneration = async () => {
+        if (!generationJobId.value || cancellationPending.value) return;
+        const id = generationJobId.value;
+        cancellationPending.value = true;
+        cancellationError.value = '';
+        try {
+            const response = await fetch(`/generation-jobs/${id}/cancel`, { method: 'POST' });
+            if (!response.ok) {
+                const data = await response.json().catch(() => ({}));
+                throw new Error(data.detail || 'Не удалось отменить расчёт.');
+            }
+        } catch (error) {
+            if (generationJobId.value === id) {
+                cancellationError.value = error.message || 'Не удалось отменить расчёт.';
+                cancellationPending.value = false;
+            }
+        }
+    };
+    const generateScheduleAll = async (force = false) => {
+        if (preflightLoading.value || isGenerating.value || !(force ? generationPreflight.value?.can_force : generationPreflight.value?.ready)) return;
         const scope = generationScope.value || 'all';
         const byDate = scope === 'range';
-        if (!byDate && scopedGenerationSettings.value.some(group => !Number.isInteger(Number(group.weekly_hours)) || Number(group.weekly_hours) < 1 || Number(group.weekly_hours) > 72)) {
+        if (!byDate && eligibleGenerationSettings.value.some(group => !Number.isInteger(Number(group.weekly_hours)) || Number(group.weekly_hours) < 1 || Number(group.weekly_hours) > 72)) {
             errorMessage.value = 'Норма каждой группы должна быть от 1 до 72 часов.';
             return;
         }
@@ -510,25 +535,22 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
         const confirmation = byDate
             ? `Сгенерировать расписание с ${formatDate(dates.start)} по ${formatDate(dates.end)} включительно? Будут заменены автоматически созданные занятия на открытых датах диапазона.`
             : `Сгенерировать расписание: ${generationLabel(scope)}?\nИзменения затронут только выбранные открытые семестры.`;
-        if (!confirm(`${confirmation}\n${generationGroupLabel.value}.`)) return;
+        const warning = force ? '\nСеместры и предметы с проблемами будут пропущены. Их занятия сохранятся.' : '';
+        if (!confirm(`${confirmation}\n${generationGroupLabel.value}.${warning}`)) return;
         isGenerating.value = true; errorMessage.value = '';
         generationProgress.value = 0; generationCompleted.value = 0; generationTotal.value = 0;
-        const termQuery = generationQuery(scope);
+        generationJobId.value = null; cancellationPending.value = false; cancellationError.value = '';
+        const query = generationQuery(scope);
+        const forceQuery = force ? `${query ? '&' : '?'}force=true` : '';
+        const options = { method: 'POST' };
+        if (!byDate) {
+            options.headers = { 'Content-Type': 'application/json' };
+            options.body = JSON.stringify(eligibleGenerationSettings.value.map(group => ({
+                group_id: group.group_id, weekly_hours: Number(group.weekly_hours), has_saturday: group.has_saturday,
+            })));
+        }
         try {
-            if (!byDate) {
-                const settingsRes = await fetch('/groups/schedule-settings/', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(scopedGenerationSettings.value.map(group => ({ group_id: group.group_id, weekly_hours: Number(group.weekly_hours), has_saturday: group.has_saturday }))),
-                });
-                const savedSettings = await settingsRes.json();
-                if (!settingsRes.ok) throw new Error(typeof savedSettings.detail === 'string' ? savedSettings.detail : 'Не удалось сохранить настройки групп');
-                for (const saved of savedSettings) {
-                    const group = groups.value.find(item => item.id === saved.id);
-                    if (group) { group.weekly_hours = saved.weekly_hours; group.has_saturday = saved.has_saturday; }
-                }
-            }
-            const res = await fetch(`/generate_schedule/stream${termQuery}`, { method: 'POST' });
+            const res = await fetch(`/generate_schedule/stream${query}${forceQuery}`, options);
             if (!res.ok) {
                 const failure = await res.json().catch(() => ({}));
                 throw new Error(failure.detail || 'Не удалось запустить генерацию');
@@ -539,7 +561,8 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
             const handleLine = line => {
                 if (!line.trim()) return;
                 const update = JSON.parse(line);
-                if (update.type === 'progress') {
+                if (update.type === 'job') generationJobId.value = update.job_id;
+                else if (update.type === 'progress') {
                     generationCompleted.value = update.completed;
                     generationTotal.value = update.total;
                     generationProgress.value = update.total ? Math.min(99, Math.round(update.completed / update.total * 100)) : 0;
@@ -555,13 +578,24 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
             }
             if (buffer) handleLine(buffer);
             if (!result) throw new Error('Соединение прервалось до завершения генерации');
+            if (result.cancelled) {
+                generationScope.value = null;
+                generationNotice.value = { ...parseGenerationResult(result.message), cancelled: true };
+                return;
+            }
             if (!result.ok) throw new Error(result.message);
             generationProgress.value = 100;
             generationScope.value = null;
+            generationNotice.value = { ...parseGenerationResult(result.message), byDate, partial: force };
+            const groupsResponse = byDate ? null : await fetch('/groups/');
+            if (groupsResponse?.ok) groups.value = await groupsResponse.json();
             await fetchSchedule();
-            generationNotice.value = { ...parseGenerationResult(result.message), byDate };
         } catch (e) { errorMessage.value = e.message || 'Ошибка связи с сервером.'; }
-        finally { isGenerating.value = false; }
+        finally {
+            isGenerating.value = false;
+            generationJobId.value = null;
+            cancellationPending.value = false;
+        }
     };
     const scheduleAudiences = [
         { value: 'student', label: 'Учащиеся' },
@@ -645,5 +679,5 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
             alert(data.job_id ? `PDF поставлен в очередь для ${queued} подписчиков. Номер рассылки: ${data.job_id}.` : `Рассылка завершена: отправлено ${data.delivered}, ошибок ${data.failed}.`);
         }
     };
-    return { groups, teachers, rooms, plans, schedule, allSchedule, curatorHours, curatorOverrides, daysOff, groupBreakDays, terms, academicYears, selectedAcademicYearId, academicYearLoading, selectAcademicYear, selectedGroupId, selectedTermId, selectedWeek, selectedDate, isArchived, isArchivedAll, isGenerating, generationProgress, generationCompleted, generationTotal, generationNotice, generationPreflight, preflightLoading, modalMode, form, selectedPlanId, selectedPlan, isOverlapPlan, overlapTeacherIds, lessonError, slotOptionsLoading, activeCardId, curatorEdit, generationScope, scopedGenerationSettings, generationGroupMode, generationGroupIds, generationGroupSearch, matchingGenerationGroups, generationGroupLabel, setGenerationGroupMode, toggleGenerationGroup, scheduleAction, scheduleAudiences, schedulePeriods, scheduleRangeError, scheduleExportParams, currentAcademicYear, groupPlans, errorMessage, currentGroupTerms, currentTermWeeks, currentTerm, selectTerm, availableTimeSlots, availableTeachers, availableTeachers2, availableRooms, availableRooms2, getDayName, getTeacherName, getTeacherNames, getRoomNames, getEntries, hasActiveEntry, curatorHourAt, hiddenCuratorHourAt, curatorTeacherName, curatorRoomName, curatorCardId, openCuratorEdit, saveCuratorEdit, removeCuratorHourFromGroup, removeCuratorHourForAllGroups, restoreCuratorHourForGroup, onPlanChange, updateRoomFromTeacher, openCreateModal, openEditModal, toggleCardActions, deleteCardEntry, saveEntry, deleteEntry, toggleArchive, toggleArchiveAll, currentGroupNumber, currentGroupWeeklyHours, currentWeekActualHours, currentGroupSemesterWeeks, showSaturday, changeWeeklyHoursPrompt, generationTerms, generationDates, setGenerationDate, generationLabel, openGenerationDialog, selectGenerationScope, generateScheduleAll, openScheduleActions, downloadScheduleAction, broadcastScheduleAction, formatDayDate, isBeforeTermStart };
+    return { groups, teachers, rooms, plans, schedule, allSchedule, curatorHours, curatorOverrides, daysOff, groupBreakDays, terms, academicYears, selectedAcademicYearId, academicYearLoading, selectAcademicYear, selectedGroupId, selectedTermId, selectedWeek, selectedDate, isArchived, isArchivedAll, isGenerating, generationProgress, generationCompleted, generationTotal, generationNotice, generationPreflight, preflightLoading, generationJobId, cancellationPending, cancellationError, cancelGeneration, modalMode, form, selectedPlanId, selectedPlan, isOverlapPlan, overlapTeacherIds, lessonError, slotOptionsLoading, activeCardId, curatorEdit, generationScope, eligibleGenerationSettings, generationGroupMode, generationGroupIds, generationGroupSearch, matchingGenerationGroups, generationGroupLabel, setGenerationGroupMode, toggleGenerationGroup, scheduleAction, scheduleAudiences, schedulePeriods, scheduleRangeError, scheduleExportParams, currentAcademicYear, groupPlans, errorMessage, currentGroupTerms, currentTermWeeks, currentTerm, selectTerm, availableTimeSlots, availableTeachers, availableTeachers2, availableRooms, availableRooms2, getDayName, getTeacherName, getTeacherNames, getRoomNames, getEntries, hasActiveEntry, curatorHourAt, hiddenCuratorHourAt, curatorTeacherName, curatorRoomName, curatorCardId, openCuratorEdit, saveCuratorEdit, removeCuratorHourFromGroup, removeCuratorHourForAllGroups, restoreCuratorHourForGroup, onPlanChange, updateRoomFromTeacher, openCreateModal, openEditModal, toggleCardActions, deleteCardEntry, saveEntry, deleteEntry, toggleArchive, toggleArchiveAll, currentGroupNumber, currentGroupWeeklyHours, currentWeekActualHours, currentGroupSemesterWeeks, showSaturday, changeWeeklyHoursPrompt, generationTerms, generationDates, setGenerationDate, generationLabel, openGenerationDialog, selectGenerationScope, generateScheduleAll, openScheduleActions, downloadScheduleAction, broadcastScheduleAction, formatDayDate, isBeforeTermStart };
 } }).component('searchable-select', SearchableSelect).mount('#app');
