@@ -1,6 +1,7 @@
 """Shared database queries used by API routes and schedule rendering."""
 
 from datetime import date, timedelta
+from collections import defaultdict
 from typing import Optional
 
 from fastapi import HTTPException
@@ -8,6 +9,39 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from . import models
+
+
+def plan_scope(row):
+    # A term already identifies its academic year. Year is needed for plans
+    # and lessons outside a term, where group and subject can recur each year.
+    return row.group_id, row.subject_name, row.term_id, None if row.term_id else row.academic_year_id
+
+
+class PlanAssignments:
+    def __init__(self, plans):
+        self.by_scope = defaultdict(list)
+        for plan in plans:
+            self.by_scope[plan_scope(plan)].append(plan)
+
+    def for_entry(self, entry):
+        candidates = self.by_scope.get(plan_scope(entry), ())
+        if entry.plan_id is not None:
+            return next((plan for plan in candidates if plan.id == entry.plan_id), None)
+        if len(candidates) == 1:
+            return candidates[0]
+        teachers = {entry.teacher_id, entry.teacher2_id} - {None}
+        matches = [plan for plan in candidates
+                   if teachers and teachers == {plan.teacher_id, plan.teacher2_id} - {None}]
+        return matches[0] if len(matches) == 1 else None
+
+
+def schedule_entries_for_plans(db: Session, plans):
+    entry = models.ScheduleEntry
+    term_ids = {plan.term_id for plan in plans}
+    terms = entry.term_id.in_(term_ids - {None})
+    if None in term_ids:
+        terms = or_(terms, entry.term_id.is_(None))
+    return db.query(entry).filter(terms, entry.group_id.in_({plan.group_id for plan in plans}))
 
 
 def common_curator_hour_filter():

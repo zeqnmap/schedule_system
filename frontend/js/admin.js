@@ -40,6 +40,16 @@ createApp({ render: window.elunaviRenders["admin.html"], setup() {
     } catch (e) { errorMessage.value = 'Ошибка связи с сервером'; } };
     const editPlan = p => { editingPlanId.value = p.id; form.value = { ...p, auto_schedule: p.auto_schedule !== false, requires_room: p.requires_room !== false }; };
     const resetForm = () => { editingPlanId.value = null; form.value = emptyForm(); };
-    const deletePlan = async id => { if (!confirm('Точно удалить этот план?')) return; await fetch(`/course_plans/${id}`, { method: 'DELETE' }); fetchData(); };
+    const deletePlan = async id => {
+        if (!confirm('Точно удалить этот план?')) return;
+        errorMessage.value = '';
+        try {
+            const response = await fetch(`/course_plans/${id}`, { method: 'DELETE' });
+            if (response.ok) await fetchData();
+            else errorMessage.value = (await response.json()).detail || 'Ошибка удаления плана';
+        } catch {
+            errorMessage.value = 'Ошибка связи с сервером';
+        }
+    };
     return { groups, subjects, teachers, rooms, availableSecondRooms, plans, terms, auditLogs, form, editingPlanId, errorMessage, selectedGroupId, selectedTermId, filterGroupSearch, filteredGroups, availableFilterTerms, filteredPlans, termsForForm, getTermName, formatDate, savePlan, editPlan, resetForm, deletePlan, getGroupNumber, getTeacherName, fetchAudit };
 } }).component('searchable-select', SearchableSelect).mount('#app');

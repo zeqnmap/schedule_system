@@ -270,6 +270,216 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual((progress["completed_hours"], progress["future_hours"], progress["undated_hours"]), (2, 1, 0))
         self.assertEqual(progress["scheduled_hours"], 3)
 
+    def test_one_lesson_counts_for_only_one_of_two_plans(self):
+        item = self.fixture()
+        other_teacher = models.Teacher(name="Другой преподаватель")
+        self.db.add(other_teacher)
+        self.db.flush()
+        other_plan = models.CoursePlan(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            subject_name=item.plan.subject_name, teacher_id=other_teacher.id, total_hours=2,
+        )
+        self.db.add_all([other_plan, models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            subject_name=item.plan.subject_name, teacher_id=item.teacher.id, week_number=1,
+            day_of_week=2, time_slot=1, schedule_date=date(2026, 9, 1),
+        )])
+        self.db.commit()
+
+        response = self.client.get("/plans-progress/", params={"term_id": item.term.id})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(
+            {row["plan_id"]: row["scheduled_hours"] for row in response.json()},
+            {item.plan.id: 1, other_plan.id: 0},
+        )
+
+    def test_explicit_lesson_plan_survives_teacher_substitution_and_can_be_reassigned(self):
+        item = self.fixture()
+        other_plan = models.CoursePlan(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            subject_name=item.plan.subject_name, teacher_id=item.teacher.id, total_hours=5,
+        )
+        self.db.add(other_plan)
+        self.db.commit()
+        payload = {
+            "group_id": item.group.id, "term_id": item.term.id,
+            "subject_name": item.plan.subject_name, "teacher_id": item.teacher.id,
+            "week_number": 1, "day_of_week": 2, "time_slot": 1, "room_name": "101",
+        }
+        self.assertEqual(self.client.post("/schedule/", json=payload).status_code, 400)
+        self.assertEqual(self.client.post("/schedule/", json={**payload, "plan_id": 999}).status_code, 400)
+        substitute = models.Teacher(name="Замена")
+        self.db.add(substitute)
+        self.db.commit()
+        created = self.client.post("/schedule/", json={**payload, "plan_id": other_plan.id, "teacher_id": substitute.id})
+        self.assertEqual(created.status_code, 200, created.text)
+        self.assertEqual(created.json()["plan_id"], other_plan.id)
+        lesson_url = f"/schedule/{created.json()['id']}"
+        old_client_edit = self.client.put(lesson_url, json={**payload, "teacher_id": substitute.id, "time_slot": 2})
+        self.assertEqual(old_client_edit.status_code, 200, old_client_edit.text)
+        self.assertEqual(old_client_edit.json()["plan_id"], other_plan.id)
+
+        with patch.object(main, "Table", wraps=main.Table) as table:
+            response = self.client.get("/export/hours-statement.pdf", params={
+                "group_id": item.group.id, "start_date": "2026-09-01", "end_date": "2026-09-01",
+            })
+        self.assertEqual(response.status_code, 200, response.text if not response.is_success else "")
+        self.assertEqual(len(PdfReader(io.BytesIO(response.content)).pages), 1)
+        rows = table.call_args.args[0]
+        self.assertEqual([row[-3:] for row in rows[1:]], [["", "", "2"], ["1", "1", "5"]])
+
+        plan_url = f"/course_plans/{other_plan.id}"
+        plan_update = {"group_id": item.group.id, "term_id": item.term.id, "total_hours": 6}
+        self.assertEqual(self.client.put(plan_url, json={**plan_update, "subject_name": "Другой предмет"}).status_code, 409)
+        self.assertEqual(self.client.put(plan_url, json={**plan_update, "subject_name": item.plan.subject_name}).status_code, 200)
+        self.assertEqual(self.client.delete(plan_url).status_code, 409)
+        reassigned = self.client.put(lesson_url, json={**payload, "plan_id": item.plan.id})
+        self.assertEqual(reassigned.status_code, 200, reassigned.text)
+        self.assertEqual(reassigned.json()["plan_id"], item.plan.id)
+        self.assertEqual(self.client.delete(plan_url).status_code, 200)
+        rows = self.client.get("/plans-progress/", params={"term_id": item.term.id}).json()
+        self.assertEqual([(row["plan_id"], row["scheduled_hours"]) for row in rows], [(item.plan.id, 1)])
+
+    def test_legacy_ambiguous_lesson_requires_a_plan_before_generation(self):
+        item = self.fixture()
+        other_plan = models.CoursePlan(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            subject_name=item.plan.subject_name, teacher_id=item.teacher.id, total_hours=2,
+            auto_schedule=False,
+        )
+        lesson = models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            subject_name=item.plan.subject_name, teacher_id=item.teacher.id, week_number=1,
+            day_of_week=2, time_slot=1, schedule_date=date(2026, 9, 1), room_name="101",
+        )
+        self.db.add_all([other_plan, lesson])
+        self.db.commit()
+
+        rows = self.client.get("/plans-progress/", params={"term_id": item.term.id}).json()
+        self.assertEqual([(row["scheduled_hours"], row["ambiguous_hours"]) for row in rows], [(0, 1), (0, 1)])
+        self.assertIsNone(self.client.get("/schedule/", params={"term_id": item.term.id}).json()[0]["plan_id"])
+        preflight = self.client.get("/generate_schedule/preflight").json()
+        self.assertFalse(preflight["ready"])
+        self.assertFalse(preflight["can_force"])
+        self.assertIn("выберите учебный план", next(
+            row["detail"] for row in preflight["checks"] if row["key"] == "plan_assignments"
+        ))
+        self.assertEqual(self.client.post("/generate_schedule/", params={"force": True}).status_code, 400)
+        self.assertEqual(self.db.query(models.ScheduleEntry).one().id, lesson.id)
+
+        independent_plan = models.CoursePlan(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            subject_name="Физика", teacher_id=item.teacher.id, total_hours=4, room_name="101",
+        )
+        self.db.add(independent_plan)
+        self.db.commit()
+        self.assertTrue(self.client.get("/generate_schedule/preflight").json()["can_force"])
+        forced = self.client.post("/generate_schedule/", params={"force": True})
+        self.assertEqual(forced.status_code, 200, forced.text)
+        self.assertIsNone(self.db.get(models.ScheduleEntry, lesson.id).plan_id)
+        self.assertEqual(
+            {entry.plan_id for entry in self.db.query(models.ScheduleEntry).filter_by(is_generated=True)},
+            {independent_plan.id},
+        )
+
+        resolved = self.client.put(f"/schedule/{lesson.id}", json={
+            "group_id": item.group.id, "term_id": item.term.id, "plan_id": other_plan.id,
+            "subject_name": item.plan.subject_name, "teacher_id": item.teacher.id,
+            "week_number": 1, "day_of_week": 2, "time_slot": 1, "room_name": "101",
+        })
+        self.assertEqual(resolved.status_code, 200, resolved.text)
+        rows = self.client.get("/plans-progress/", params={"term_id": item.term.id}).json()
+        self.assertEqual(
+            {row["plan_id"]: (row["scheduled_hours"], row["ambiguous_hours"]) for row in rows
+             if row["plan_id"] in (item.plan.id, other_plan.id)},
+            {item.plan.id: (0, 0), other_plan.id: (1, 0)},
+        )
+        self.assertTrue(self.client.get("/generate_schedule/preflight").json()["ready"])
+
+    def test_progress_keeps_termless_plans_in_their_own_academic_years(self):
+        item = self.fixture(with_plan=False)
+        next_year = models.AcademicYear(name="2027-2028", start_date=date(2027, 9, 1), end_date=date(2028, 8, 31))
+        self.db.add(next_year)
+        self.db.flush()
+        plans = [
+            models.CoursePlan(
+                group_id=item.group.id, academic_year_id=year_id, subject_name="Математика", total_hours=2,
+            )
+            for year_id in (item.year.id, next_year.id)
+        ]
+        self.db.add_all([*plans, models.ScheduleEntry(
+            group_id=item.group.id, academic_year_id=item.year.id, subject_name="Математика",
+            week_number=1, day_of_week=2, time_slot=1,
+        )])
+        self.db.commit()
+        rows = self.client.get("/plans-progress/").json()
+        self.assertEqual({row["plan_id"]: row["scheduled_hours"] for row in rows}, {plans[0].id: 1, plans[1].id: 0})
+
+    def test_generation_counts_legacy_lesson_only_against_its_own_plan(self):
+        item = self.fixture()
+        item.plan.total_hours = 1
+        item.plan.max_weekly_hours = 0
+        item.group.weekly_hours = 5
+        other_teacher = models.Teacher(name="Другой преподаватель")
+        third_teacher = models.Teacher(name="Третий преподаватель")
+        self.db.add_all([other_teacher, third_teacher])
+        self.db.flush()
+        other_plan, third_plan = [models.CoursePlan(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            subject_name=item.plan.subject_name, teacher_id=teacher.id, total_hours=2,
+            room_name=item.room.name, max_weekly_hours=0,
+        ) for teacher in (other_teacher, third_teacher)]
+        self.db.add_all([other_plan, third_plan, models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            subject_name=item.plan.subject_name, teacher_id=item.teacher.id, week_number=1,
+            day_of_week=2, time_slot=1, schedule_date=date(2026, 9, 1), room_name="101",
+        )])
+        self.db.commit()
+        generated = self.client.post("/generate_schedule/", params={"term_number": 1})
+        self.assertEqual(generated.status_code, 200, generated.text)
+        self.assertNotIn("НЕДОСТАВЛЕННЫЕ ЧАСЫ", generated.json()["message"])
+        automatic = self.db.query(models.ScheduleEntry).filter_by(is_generated=True).all()
+        self.assertCountEqual(
+            [(entry.plan_id, entry.teacher_id) for entry in automatic],
+            [(other_plan.id, other_teacher.id)] * 2 + [(third_plan.id, third_teacher.id)] * 2,
+        )
+        progress = self.client.get("/plans-progress/", params={"term_id": item.term.id}).json()
+        self.assertEqual(
+            {row["plan_id"]: row["scheduled_hours"] for row in progress},
+            {item.plan.id: 1, other_plan.id: 2, third_plan.id: 2},
+        )
+
+    def test_plan_migration_preserves_existing_lessons_and_adds_nullable_foreign_key(self):
+        item = self.fixture()
+        lesson = models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            subject_name=item.plan.subject_name, week_number=1, day_of_week=2, time_slot=1,
+            schedule_date=date(2026, 9, 1), is_generated=True,
+        )
+        self.db.add(lesson)
+        self.db.commit()
+        lesson_id = lesson.id
+        with self.engine.begin() as connection:
+            columns = ", ".join(column.name for column in models.ScheduleEntry.__table__.columns if column.name != "plan_id")
+            connection.exec_driver_sql(f"CREATE TABLE old_entries AS SELECT {columns} FROM schedule_entries")
+            connection.exec_driver_sql("DROP TABLE schedule_entries")
+            connection.exec_driver_sql("ALTER TABLE old_entries RENAME TO schedule_entries")
+            connection.exec_driver_sql("CREATE TABLE schema_migrations (version VARCHAR PRIMARY KEY)")
+            connection.exec_driver_sql("INSERT INTO schema_migrations VALUES ('0007_login_rate_limits')")
+        self.assertTrue(migrations.upgrade(self.engine))
+        self.assertFalse(migrations.upgrade(self.engine))
+        with self.engine.connect() as connection:
+            row = connection.exec_driver_sql(
+                "SELECT id, schedule_date, is_generated, plan_id FROM schedule_entries"
+            ).one()
+            self.assertEqual(row, (lesson_id, "2026-09-01", 1, None))
+            self.assertIn(
+                ("course_plans", "plan_id", "id"),
+                [(key[2], key[3], key[4]) for key in connection.exec_driver_sql("PRAGMA foreign_key_list(schedule_entries)")],
+            )
+        rows = self.client.get("/plans-progress/", params={"term_id": item.term.id}).json()
+        self.assertEqual(rows[0]["scheduled_hours"], 1)
+
     def test_failed_generation_preserves_existing_schedule_for_both_endpoints(self):
         item = self.fixture()
         entry = models.ScheduleEntry(

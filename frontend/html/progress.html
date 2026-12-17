@@ -66,6 +66,7 @@
                     </div>
                 </div>
                 <div class="progress-card__footer"><span>Полосы показывают долю от плана</span><strong v-if="p.diff === 0">План распределён</strong><strong v-else-if="p.diff < 0">Не распределено: {{ Math.abs(p.diff) }} ч</strong><strong v-else>Сверх плана: {{ p.diff }} ч</strong></div>
+                <p v-if="p.ambiguous_hours" class="mt-2 text-sm text-amber-800">Часы предмета без однозначной привязки: {{ p.ambiguous_hours }}. Укажите учебный план в занятии.</p>
             </article>
         </div>
 

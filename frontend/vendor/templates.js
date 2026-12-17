@@ -2624,7 +2624,7 @@ return function render(_ctx, _cache) {
                           onChange: onPlanChange,
                           placeholder: "--- Выберите предмет ---",
                           "search-placeholder": "Найти предмет...",
-                          "format-option": p => `${p.subject_name} (${getTeacherName(p.teacher_id)})`
+                          "format-option": p => `${p.subject_name} (${getTeacherName(p.teacher_id)})${groupPlans.some(other => other.id !== p.id && other.subject_name === p.subject_name && other.teacher_id === p.teacher_id) ? ' · план №' + p.id : ''}`
                         }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "options", "search-only", "class", "aria-describedby", "onChange", "format-option"]),
                         (overlapTeacherIds.length)
                           ? (_openBlock(), _createElementBlock("p", {
@@ -3073,7 +3073,13 @@ return function render(_ctx, _cache) {
                 : (p.diff < 0)
                   ? (_openBlock(), _createElementBlock("strong", { key: 1 }, "Не распределено: " + _toDisplayString(Math.abs(p.diff)) + " ч", 1 /* TEXT */))
                   : (_openBlock(), _createElementBlock("strong", { key: 2 }, "Сверх плана: " + _toDisplayString(p.diff) + " ч", 1 /* TEXT */))
-            ])
+            ]),
+            (p.ambiguous_hours)
+              ? (_openBlock(), _createElementBlock("p", {
+                  key: 0,
+                  class: "mt-2 text-sm text-amber-800"
+                }, "Часы предмета без однозначной привязки: " + _toDisplayString(p.ambiguous_hours) + ". Укажите учебный план в занятии.", 1 /* TEXT */))
+              : _createCommentVNode("v-if", true)
           ], 2 /* CLASS */))
         }), 128 /* KEYED_FRAGMENT */))
       ]),

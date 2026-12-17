@@ -18,6 +18,7 @@ from sqlalchemy import and_, func, or_, text
 from sqlalchemy.orm import Session
 
 from . import models, schemas
+from .data_access import PlanAssignments, plan_scope, schedule_entries_for_plans
 
 
 CANCELLED_GENERATION = "Генерация отменена. Расписание и настройки групп не изменены."
@@ -161,18 +162,6 @@ def find_rule_for_plan(plan, group, rules, term_number=None):
     return max(matches, key=lambda rule: (rule.group_id is not None, rule.term_number is not None), default=None)
 
 
-def consumed_hours(db: Session, plan, before_week=None) -> int:
-    query = db.query(models.ScheduleEntry).filter(
-        models.ScheduleEntry.group_id == plan.group_id,
-        models.ScheduleEntry.subject_name == plan.subject_name,
-    )
-    if getattr(plan, "term_id", None):
-        query = query.filter(models.ScheduleEntry.term_id == plan.term_id)
-    if before_week is not None:
-        query = query.filter(models.ScheduleEntry.week_number < before_week)
-    return query.count()
-
-
 def planned_lessons(plan) -> int:
     allocations = [
         int(value) for value in (getattr(plan, "teacher_hours", None), getattr(plan, "teacher2_hours", None))
@@ -186,18 +175,19 @@ def plan_weekly_limit(plan) -> int | None:
     return limit if limit and limit > 0 else None
 
 
-def consumed_hours_by_plan(db: Session):
-    rows = db.query(
-        models.ScheduleEntry.group_id,
-        models.ScheduleEntry.subject_name,
-        models.ScheduleEntry.term_id,
-        func.count(models.ScheduleEntry.id),
-    ).group_by(
-        models.ScheduleEntry.group_id,
-        models.ScheduleEntry.subject_name,
-        models.ScheduleEntry.term_id,
-    ).all()
-    return {(group_id, subject, term_id): count for group_id, subject, term_id, count in rows}
+def consumed_hours_by_plan(db: Session, term_ids):
+    # Include manual-only plans when resolving old lessons in these terms.
+    plans = db.query(models.CoursePlan).filter(models.CoursePlan.term_id.in_(term_ids)).all()
+    assignments = PlanAssignments(plans)
+    rows = schedule_entries_for_plans(db, plans)
+    plan_id = models.ScheduleEntry.plan_id
+    explicit = rows.with_entities(plan_id, func.count()).filter(plan_id.is_not(None)).group_by(plan_id)
+    consumed = Counter(dict(explicit.all()))
+    for entry in rows.filter(plan_id.is_(None)).yield_per(500):
+        plan = assignments.for_entry(entry)
+        if plan is not None:
+            consumed[plan.id] += 1
+    return consumed
 
 
 def build_subject_demands(db, groups, course_plans, rules, week, terms_by_group, archived=None):
@@ -207,7 +197,7 @@ def build_subject_demands(db, groups, course_plans, rules, week, terms_by_group,
                 week_number=week, is_archived=True
             ).all()
         }
-    consumed = consumed_hours_by_plan(db)
+    consumed = consumed_hours_by_plan(db, {term.id for term in terms_by_group.values()})
     groups_by_id = {group.id: group for group in groups if group.id not in archived}
     demands = []
     for plan in course_plans:
@@ -221,7 +211,7 @@ def build_subject_demands(db, groups, course_plans, rules, week, terms_by_group,
         limit = plan_weekly_limit(plan)
         if rule:
             limit = min(limit, rule.weekly_hours) if limit is not None else rule.weekly_hours
-        used = consumed.get((plan.group_id, plan.subject_name, plan.term_id), 0)
+        used = consumed[plan.id]
         remaining = max(0, planned_lessons(plan) - used)
         if remaining:
             demands.append(SubjectDemand(
@@ -626,7 +616,7 @@ def make_model(db, week, groups, teachers, rooms, demands, course_plans, strict_
                     )
 
     for subject_key, totals in subject_totals.items():
-        if len(totals) > 1:
+        if len(totals) > 1 and subject_key in subject_headroom:
             model.Add(sum(totals) <= subject_headroom[subject_key])
 
     days_to_open = {group.id: [] for group in groups}
@@ -887,6 +877,7 @@ def solve_global_week(db: Session, week: int, groups, teachers, rooms, course_pl
                             teacher2_id=demand.plan.teacher2_id,
                             group_id=group.id,
                             subject_name=demand.plan.subject_name,
+                            plan_id=demand.plan.id,
                             is_generated=True,
                             term_id=terms_by_group[group.id].id,
                             academic_year_id=terms_by_group[group.id].academic_year_id,
@@ -1055,10 +1046,10 @@ def prepare_generation(db, term_number, academic_year_id, start_date, end_date, 
     group_numbers = {group.id: group.number or group.id for group in groups}
     terms = generation_terms(db, year, term_number, date_range, group_ids)
     terms_by_id = {term.id: term for term in terms}
-    plans = db.query(models.CoursePlan).filter_by(auto_schedule=True).filter(
+    all_plans = db.query(models.CoursePlan).filter(
         models.CoursePlan.term_id.in_(terms_by_id),
     ).order_by(models.CoursePlan.id).all() if terms else []
-    plans = [plan for plan in plans if planned_lessons(plan) > 0]
+    plans = [plan for plan in all_plans if plan.auto_schedule and planned_lessons(plan) > 0]
     terms_with_plans = {plan.term_id for plan in plans}
     checks = []
 
@@ -1101,6 +1092,22 @@ def prepare_generation(db, term_number, academic_year_id, start_date, end_date, 
                       for plan in vacancies]
     check("teachers", "Преподаватели", not teacher_errors,
           "\n".join(teacher_errors) or "В планах назначены действующие преподаватели.", skippable=True)
+
+    assignments = PlanAssignments(all_plans)
+    competing_plans = [plan for plan in plans if len(assignments.by_scope[plan_scope(plan)]) > 1]
+    competing_scopes = {plan_scope(plan) for plan in competing_plans}
+    ambiguous = Counter(
+        (entry.term_id, entry.subject_name)
+        for entry in schedule_entries_for_plans(db, competing_plans).filter(models.ScheduleEntry.plan_id.is_(None)).yield_per(500)
+        if plan_scope(entry) in competing_scopes and assignments.for_entry(entry) is None
+    ) if competing_plans else Counter()
+    if ambiguous:
+        skipped_subjects.update(ambiguous)
+        details = [
+            f"{label(terms_by_id[term_id])}, {subject}: выберите учебный план для занятий ({count} ч.)."
+            for (term_id, subject), count in sorted(ambiguous.items())
+        ]
+        check("plan_assignments", "Привязка занятий к планам", False, "\n".join(details), skippable=True)
 
     eligible_plans = [plan for plan in plans if plan.term_id in valid_term_ids
                       and (plan.term_id, plan.subject_name) not in skipped_subjects]
@@ -1236,11 +1243,11 @@ def trigger_global_generation(
         result = f"Расписание создано для {selected} учебного года «{year.name}» до {max(week_buckets)}-й календарной недели."
 
     shortages = []
-    consumed = consumed_hours_by_plan(db)
+    consumed = consumed_hours_by_plan(db, {term.id for term in unlocked_terms})
     for plan in course_plans:
         if not bool(getattr(plan, "auto_schedule", True)):
             continue
-        missing = max(0, planned_lessons(plan) - consumed.get((plan.group_id, plan.subject_name, plan.term_id), 0))
+        missing = max(0, planned_lessons(plan) - consumed[plan.id])
         if missing:
             group = next((item for item in groups if item.id == plan.group_id), None)
             shortages.append(f"Гр. {group.number if group else plan.group_id}, {plan.subject_name}: не доставлено {missing} ч.")

@@ -7,6 +7,7 @@ import hmac
 from hashlib import sha256
 import secrets
 import threading
+from collections import Counter, defaultdict
 from datetime import date, timedelta, datetime, timezone
 from pathlib import Path
 from typing import Annotated, List, Optional
@@ -36,7 +37,10 @@ from .services.teacher_workload import summarize_workload, scheduled_week_worklo
 from .api.auth import router as auth_router
 from .api.rules import router as rules_router
 from .api.publication import create_publication_router
-from .data_access import common_curator_hour_filter, group_has_classes_on_date, remove_entries_for_dates
+from .data_access import (
+    PlanAssignments, common_curator_hour_filter, group_has_classes_on_date, plan_scope,
+    remove_entries_for_dates, schedule_entries_for_plans,
+)
 from .services.publication_service import (
     broadcast_pdf as broadcast_pdf_to_telegram,
     publish_pdf as publish_pdf_to_telegram,
@@ -1050,9 +1054,20 @@ def read_course_plans(skip: int = 0, limit: Optional[int] = None, academic_year_
 @app.put("/course_plans/{plan_id}", response_model=schemas.CoursePlanOut)
 def update_course_plan(plan_id: int, plan_data: schemas.CoursePlanCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     normalize_plan_rooms(plan_data)
-    plan = db.query(models.CoursePlan).filter(models.CoursePlan.id == plan_id).first()
-    if plan_data.term_id and not db.query(models.GroupTerm).filter_by(id=plan_data.term_id, group_id=plan_data.group_id).first():
-        raise HTTPException(status_code=400, detail="Выбранный семестр не принадлежит этой группе")
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().execute(text("BEGIN IMMEDIATE"))
+    plan = db.get(models.CoursePlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Учебный план не найден")
+    if plan_data.term_id:
+        term = db.query(models.GroupTerm).filter_by(id=plan_data.term_id, group_id=plan_data.group_id).first()
+        if term is None:
+            raise HTTPException(status_code=400, detail="Выбранный семестр не принадлежит этой группе")
+        plan_data.academic_year_id = term.academic_year_id
+    elif "academic_year_id" not in plan_data.model_fields_set and not plan.term_id:
+        plan_data.academic_year_id = plan.academic_year_id
+    if plan_scope(plan) != plan_scope(plan_data) and db.query(models.ScheduleEntry).filter_by(plan_id=plan_id).first():
+        raise HTTPException(status_code=409, detail="Сначала переназначьте занятия, связанные с этим учебным планом")
     plan.subject_name = plan_data.subject_name
     plan.total_hours = plan_data.total_hours
     plan.max_weekly_hours = plan_data.max_weekly_hours
@@ -1066,10 +1081,7 @@ def update_course_plan(plan_id: int, plan_data: schemas.CoursePlanCreate, _: mod
     plan.auto_schedule = plan_data.auto_schedule
     plan.requires_room = plan_data.requires_room
     plan.term_id = plan_data.term_id
-    if plan_data.term_id:
-        plan.academic_year_id = db.query(models.GroupTerm).filter_by(id=plan_data.term_id).first().academic_year_id
-    else:
-        plan.academic_year_id = None
+    plan.academic_year_id = plan_data.academic_year_id
     db.commit()
     db.refresh(plan)
     return plan
@@ -1077,6 +1089,10 @@ def update_course_plan(plan_id: int, plan_data: schemas.CoursePlanCreate, _: mod
 
 @app.delete("/course_plans/{plan_id}")
 def delete_course_plan(plan_id: int, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().execute(text("BEGIN IMMEDIATE"))
+    if db.query(models.ScheduleEntry).filter_by(plan_id=plan_id).first():
+        raise HTTPException(status_code=409, detail="Сначала переназначьте занятия, связанные с этим учебным планом")
     db.query(models.CoursePlan).filter(models.CoursePlan.id == plan_id).delete()
     db.commit()
     return {"ok": True}
@@ -1087,23 +1103,25 @@ def get_plans_progress(group_id: Optional[int] = None, academic_year_id: Optiona
     as_of = as_of or date.today()
     query = db.query(models.CoursePlan)
     if group_id: query = query.filter(models.CoursePlan.group_id == group_id)
-    if academic_year_id: query = query.filter(models.CoursePlan.academic_year_id == academic_year_id)
     if term_id: query = query.filter(models.CoursePlan.term_id == term_id)
-    plans = query.all()
+    candidates = query.all()
+    plans = [plan for plan in candidates if not academic_year_id or plan.academic_year_id == academic_year_id]
+    assignments = PlanAssignments(candidates)
+    entries_by_plan = defaultdict(list)
+    ambiguous_hours = Counter()
+    for entry in schedule_entries_for_plans(db, plans).yield_per(500):
+        plan = assignments.for_entry(entry)
+        if plan is not None:
+            entries_by_plan[plan.id].append(entry)
+        elif len(assignments.by_scope.get(plan_scope(entry), ())) > 1:
+            ambiguous_hours[plan_scope(entry)] += 1
     groups_dict = {g.id: g.number for g in db.query(models.Group).all()}
     teachers_dict = {t.id: t.name for t in db.query(models.Teacher).all()}
     years = {year.id: year for year in db.query(models.AcademicYear).all()}
 
     result = []
     for p in plans:
-        entries_query = db.query(models.ScheduleEntry).filter(
-            models.ScheduleEntry.group_id == p.group_id,
-            models.ScheduleEntry.subject_name == p.subject_name,
-        )
-        if p.term_id:
-            entries_query = entries_query.filter(models.ScheduleEntry.term_id == p.term_id)
-
-        entries = entries_query.all()
+        entries = entries_by_plan[p.id]
         actual_count = len(entries)
         completed_count = future_count = undated_count = 0
         for entry in entries:
@@ -1131,6 +1149,7 @@ def get_plans_progress(group_id: Optional[int] = None, academic_year_id: Optiona
             ),
             "total_hours": p.total_hours, "scheduled_hours": actual_count, "diff": actual_count - p.total_hours,
             "completed_hours": completed_count, "future_hours": future_count, "undated_hours": undated_count,
+            "ambiguous_hours": ambiguous_hours[plan_scope(p)],
             "percentage": min(percentage, 100.0), "raw_percentage": percentage,
             "term_id": p.term_id, "term_name": term.name if term else "Семестр не указан"
         })
@@ -1604,7 +1623,21 @@ def get_schedule(group_id: Optional[int] = None, week_number: int = 1, term_id: 
     if group_id: query = query.filter(models.ScheduleEntry.group_id == group_id)
     if term_id: query = query.filter(models.ScheduleEntry.term_id == term_id)
     if academic_year_id: query = query.filter(models.ScheduleEntry.academic_year_id == academic_year_id)
-    return query.order_by(models.ScheduleEntry.day_of_week, models.ScheduleEntry.time_slot).all()
+    entries = query.order_by(models.ScheduleEntry.day_of_week, models.ScheduleEntry.time_slot).all()
+    legacy_groups = {entry.group_id for entry in entries if entry.plan_id is None}
+    if not legacy_groups:
+        return entries
+    plans = db.query(models.CoursePlan).filter(models.CoursePlan.group_id.in_(legacy_groups)).all()
+    assignments = PlanAssignments(plans)
+    result = []
+    for entry in entries:
+        out = schemas.ScheduleEntryOut.model_validate(entry)
+        if out.plan_id is None:
+            plan = assignments.for_entry(entry)
+            if plan is not None:
+                out.plan_id = plan.id
+        result.append(out)
+    return result
 
 
 def schedule_delete_candidates(db: Session, scope: schemas.ScheduleDeleteScope):
@@ -2171,13 +2204,7 @@ def build_hours_statement_pdf(db: Session, group_id: int, start_date: date, end_
         models.ScheduleEntry.schedule_date <= end_date,
     ).order_by(models.ScheduleEntry.schedule_date, models.ScheduleEntry.time_slot).all()
 
-    def signature(term_id, subject_name, teacher_id, teacher2_id):
-        return (term_id, (subject_name or "").strip(), teacher_id, teacher2_id)
-
-    plans_by_signature = {
-        signature(plan.term_id, plan.subject_name, plan.teacher_id, plan.teacher2_id): plan
-        for plan in plans
-    }
+    assignments = PlanAssignments(plans)
     rows_by_key = {}
     for plan in plans:
         key = ("plan", plan.id)
@@ -2188,8 +2215,8 @@ def build_hours_statement_pdf(db: Session, group_id: int, start_date: date, end_
             "hours": {},
         }
     for entry in entries:
-        plan = plans_by_signature.get(signature(entry.term_id, entry.subject_name, entry.teacher_id, entry.teacher2_id))
-        key = ("plan", plan.id) if plan else ("entry", entry.term_id, entry.subject_name, entry.teacher_id, entry.teacher2_id)
+        plan = assignments.for_entry(entry)
+        key = ("plan", plan.id) if plan else ("entry", plan_scope(entry), entry.teacher_id, entry.teacher2_id)
         if key not in rows_by_key:
             rows_by_key[key] = {
                 "subject": entry.subject_name or "Без названия",
@@ -2552,11 +2579,32 @@ def validate_schedule_entry(data: schemas.ScheduleEntryCreate, db: Session, excl
                 detail=f"Кабинет {room_name} уже достиг лимита: {capacity} групп(ы) одновременно",
             )
 
+
+def assign_schedule_entry_plan(data: schemas.ScheduleEntryCreate, db: Session):
+    plans = db.query(models.CoursePlan).filter_by(
+        group_id=data.group_id, term_id=data.term_id, subject_name=data.subject_name,
+    ).all()
+    assignments = PlanAssignments(plans)
+    if data.plan_id is None and data.overlap_plan_id is not None:
+        # Older clients supply the selected plan only when confirming overlap.
+        data.plan_id = next(
+            (plan.id for plan in plans if plan.id == data.overlap_plan_id and plan_scope(plan) == plan_scope(data)),
+            None,
+        )
+    plan = assignments.for_entry(data)
+    if data.plan_id is not None and plan is None:
+        raise HTTPException(status_code=400, detail="Учебный план не соответствует группе, предмету или периоду занятия")
+    if plan is None and len(assignments.by_scope.get(plan_scope(data), ())) > 1:
+        raise HTTPException(status_code=400, detail="Выберите учебный план для занятия")
+    data.plan_id = plan.id if plan is not None else None
+
+
 @app.post("/schedule/", response_model=schemas.ScheduleEntryOut)
 def create_schedule_entry(entry_data: schemas.ScheduleEntryCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     if db.get_bind().dialect.name == "sqlite":
         db.connection().execute(text("BEGIN IMMEDIATE"))
     validate_schedule_entry(entry_data, db)
+    assign_schedule_entry_plan(entry_data, db)
     new_entry = models.ScheduleEntry(**entry_data.model_dump())
     db.add(new_entry)
     db.commit()
@@ -2572,6 +2620,9 @@ def update_schedule_entry(entry_id: int, update_data: schemas.ScheduleEntryUpdat
         raise HTTPException(status_code=404, detail="Занятие не найдено")
     ensure_week_editable(entry.group_id, entry.week_number, entry.academic_year_id, db)
     validate_schedule_entry(update_data, db, exclude_entry_id=entry_id)
+    if "plan_id" not in update_data.model_fields_set and plan_scope(entry) == plan_scope(update_data):
+        update_data.plan_id = entry.plan_id
+    assign_schedule_entry_plan(update_data, db)
     for key, value in update_data.model_dump().items(): setattr(entry, key, value)
     entry.is_generated = False
     db.commit()

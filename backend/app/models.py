@@ -83,6 +83,7 @@ class ScheduleEntry(Base):
     term_id = Column(Integer, ForeignKey("group_terms.id"), nullable=True, index=True)
     academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=True, index=True)
     schedule_date = Column(Date, nullable=True, index=True)
+    plan_id = Column(Integer, ForeignKey("course_plans.id"), nullable=True, index=True)
 
     group = relationship("Group", back_populates="schedule_entries")
     term = relationship("GroupTerm", back_populates="schedule_entries")

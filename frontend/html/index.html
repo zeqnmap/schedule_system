@@ -297,7 +297,7 @@
                             <searchable-select id="lesson-plan" v-model="selectedPlanId" :options="groupPlans" option-label="subject_name" :search-only="isOverlapPlan"
                                 :class="{ 'lesson-dialog__overlap': overlapTeacherIds.length }" :aria-describedby="overlapTeacherIds.length ? 'lesson-overlap-warning' : null"
                                 @change="onPlanChange" placeholder="--- Выберите предмет ---" search-placeholder="Найти предмет..."
-                                :format-option="p => `${p.subject_name} (${getTeacherName(p.teacher_id)})`" class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"></searchable-select>
+                                :format-option="p => `${p.subject_name} (${getTeacherName(p.teacher_id)})${groupPlans.some(other => other.id !== p.id && other.subject_name === p.subject_name && other.teacher_id === p.teacher_id) ? ' · план №' + p.id : ''}`" class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"></searchable-select>
                             <p v-if="overlapTeacherIds.length" id="lesson-overlap-warning" role="status" class="lesson-dialog__warning mt-2 text-sm font-semibold">Преподаватель уже ведёт этот предмет у другой группы в то же время.</p>
                         </div>
                         <div class="lesson-dialog__fields grid grid-cols-2 gap-4">

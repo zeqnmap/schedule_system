@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 
 from . import database, models
 
-PREVIOUS_REVISION = "0006_server_sessions"
-CURRENT_REVISION = "0007_login_rate_limits"
+PREVIOUS_REVISION = "0007_login_rate_limits"
+CURRENT_REVISION = "0008_schedule_entry_plan"
 
 
 def _add_column(engine: Engine, table: str, name: str, definition: str) -> bool:
@@ -54,6 +54,7 @@ def _apply_0001(engine: Engine) -> None:
         ("schedule_entries", "room2_name", "VARCHAR"),
         ("schedule_entries", "is_generated", "BOOLEAN DEFAULT 0 NOT NULL"),
         ("schedule_entries", "schedule_date", "DATE"),
+        ("schedule_entries", "plan_id", "INTEGER REFERENCES course_plans(id)"),
         ("rooms", "max_simultaneous_groups", "INTEGER DEFAULT 1 NOT NULL"),
         ("course_plans", "auto_schedule", "BOOLEAN DEFAULT 1 NOT NULL"),
         ("course_plans", "requires_room", "BOOLEAN DEFAULT 1 NOT NULL"),
@@ -167,9 +168,12 @@ def upgrade(engine: Engine = database.engine) -> bool:
     if applied:
         return False
 
-    if current_revision(engine) not in {PREVIOUS_REVISION, "0005_term_weekly_hours_limit", "0004_resource_configuration"}:
+    if current_revision(engine) not in {PREVIOUS_REVISION, "0006_server_sessions", "0005_term_weekly_hours_limit", "0004_resource_configuration"}:
         _apply_0001(engine)
     _add_column(engine, "group_terms", "weekly_hours_limit", "INTEGER")
+    _add_column(engine, "schedule_entries", "plan_id", "INTEGER REFERENCES course_plans(id)")
+    with engine.begin() as connection:
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_schedule_entries_plan_id ON schedule_entries (plan_id)"))
     models.UserSession.__table__.create(bind=engine, checkfirst=True)
     models.LoginRateLimit.__table__.create(bind=engine, checkfirst=True)
     models.UserMFA.__table__.create(bind=engine, checkfirst=True)

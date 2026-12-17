@@ -361,9 +361,7 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
         if (isArchived.value) return;
         modalMode.value = 'edit';
         form.value = { ...entry };
-        const matchingPlans = plans.value.filter(plan => plan.group_id === entry.group_id && plan.term_id === entry.term_id && plan.subject_name === entry.subject_name);
-        const matchedPlan = matchingPlans.find(plan => plan.teacher_id === entry.teacher_id && plan.teacher2_id === entry.teacher2_id) || matchingPlans[0];
-        selectedPlanId.value = matchedPlan?.id || null;
+        selectedPlanId.value = entry.plan_id ?? null;
     };
     const toggleCardActions = entryId => { if (!isArchived.value) activeCardId.value = activeCardId.value === entryId ? null : entryId; };
     const openCreateModal = (day, slot) => { if (isArchived.value || curatorHourAt(day, slot) || hasActiveEntry(day, slot)) return; modalMode.value = 'create'; selectedPlanId.value = null; form.value = { week_number: selectedWeek.value, term_id: selectedTermId.value, day_of_week: day, time_slot: slot, teacher_id: null, teacher2_id: null, group_id: Number(selectedGroupId.value), subject_name: '', room_name: '', room2_name: null }; };
@@ -376,7 +374,7 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
         }
         const editing = modalMode.value === 'edit';
         const url = editing ? `/schedule/${form.value.id}` : '/schedule/';
-        const payload = { ...form.value, schedule_date: null };
+        const payload = { ...form.value, schedule_date: null, plan_id: selectedPlanId.value };
         if ([payload.teacher_id, payload.teacher2_id].some(id => overlapTeacherIds.value.includes(id))) {
             payload.overlap_plan_id = selectedPlanId.value;
         }

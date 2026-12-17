@@ -13,6 +13,7 @@ test('the lesson dialog offers an overlapping subject by search and saves it as 
   const rows = [];
   const plans = [
     { id: 1, group_id: 2, term_id: 6, subject_name: 'География', teacher_id: 5, room_name: '102' },
+    { id: 2, group_id: 2, term_id: 6, subject_name: 'Белорусский язык', teacher_id: 8, room_name: '101' },
     { id: 3, group_id: 2, term_id: 6, subject_name: 'Белорусский язык', teacher_id: 8, room_name: '101' }
   ];
   let saved;
@@ -28,8 +29,8 @@ test('the lesson dialog offers an overlapping subject by search and saves it as 
     let data = fixtures[url] || [];
     if (url.startsWith('/schedule/available-options?')) {
       data = url.includes('time_slot=10')
-        ? { plans: [1], teachers: [5], rooms: ['102'], overlap_plans: { 3: [8] } }
-        : { plans: [1, 3], teachers: [5, 8], rooms: ['101', '102'], overlap_plans: {} };
+        ? { plans: [1], teachers: [5], rooms: ['102'], overlap_plans: { 2: [8], 3: [8] } }
+        : { plans: [1, 2, 3], teachers: [5, 8], rooms: ['101', '102'], overlap_plans: {} };
     } else if (url === '/schedule/' && options?.method === 'POST') {
       saved = JSON.parse(options.body);
       const { overlap_plan_id, ...entry } = saved;
@@ -64,6 +65,11 @@ test('the lesson dialog offers an overlapping subject by search and saves it as 
     await wait();
     assert.equal(Boolean(subject.querySelector('option[value="3"]')), query === 'белорус');
   }
+  search.value = 'белорус';
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await wait();
+  assert.match(subject.querySelector('option[value="2"]').textContent, /план №2/);
+  assert.match(subject.querySelector('option[value="3"]').textContent, /план №3/);
   select(subject, '3');
   await wait();
   assert.ok(subject.classList.contains('lesson-dialog__overlap'));
@@ -81,8 +87,13 @@ test('the lesson dialog offers an overlapping subject by search and saves it as 
   save.click();
   await wait();
   assert.equal(saved.overlap_plan_id, 3);
+  assert.equal(saved.plan_id, 3);
   assert.equal(saved.time_slot, 10);
   const card = monday.children[10].querySelector('.lesson-action-card');
   assert.match(card.textContent, /Белорусский язык/);
   assert.ok(card.querySelector('.bg-emerald-400'));
+  card.click();
+  [...monday.children[10].querySelectorAll('button')].find(button => button.textContent === 'Изменить').click();
+  await wait();
+  assert.equal(document.querySelector('#lesson-plan').value, '3');
 });

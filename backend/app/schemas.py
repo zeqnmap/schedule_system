@@ -105,6 +105,7 @@ class ScheduleEntryBase(BaseModel):
     term_id: Optional[int] = None
     academic_year_id: Optional[int] = None
     schedule_date: Optional[date] = None
+    plan_id: Optional[int] = Field(default=None, gt=0)
 
 
 class ScheduleEntryCreate(ScheduleEntryBase):
