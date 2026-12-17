@@ -826,10 +826,10 @@ class ScheduleSystemTests(unittest.TestCase):
             "week_number": 1, "day_of_week": 2, "time_slot": 1, "room_name": "101",
             "teacher_id": item.teacher.id, "teacher2_id": None, "room2_name": None,
             "group_id": item.group.id, "subject_name": "Математика", "term_id": item.term.id,
-            "academic_year_id": item.year.id,
         }
         created = self.client.post("/schedule/", json=payload)
         self.assertEqual(created.status_code, 200, created.text)
+        self.assertEqual(created.json()["academic_year_id"], item.year.id)
         self.assertEqual(created.json()["schedule_date"], "2026-09-01")
         payload["time_slot"] = 2
         updated = self.client.put(f"/schedule/{created.json()['id']}", json=payload)
@@ -837,6 +837,40 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(updated.json()["time_slot"], 2)
         self.assertEqual(self.client.delete(f"/schedule/{created.json()['id']}").status_code, 200)
         self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
+
+    def test_schedule_rejects_mismatched_term_group_or_year_without_changing_rows(self):
+        item = self.fixture()
+        other_group = models.Group(number=346, course=1)
+        other_year = models.AcademicYear(
+            name="2027-2028", start_date=date(2027, 9, 1), end_date=date(2028, 8, 31), is_active=False,
+        )
+        self.db.add_all([other_group, other_year])
+        self.db.commit()
+        payload = {
+            "week_number": 1, "day_of_week": 2, "time_slot": 1, "room_name": "101",
+            "teacher_id": item.teacher.id, "group_id": item.group.id, "subject_name": "Математика",
+            "term_id": item.term.id, "academic_year_id": item.year.id,
+        }
+        created = self.client.post("/schedule/", json=payload)
+        self.assertEqual(created.status_code, 200, created.text)
+        entry_id = created.json()["id"]
+        schedule = models.ScheduleEntry.__table__
+        before = self.db.execute(schedule.select()).all()
+
+        for field, value, message in (
+            ("group_id", other_group.id, "Выбранный семестр не принадлежит этой группе"),
+            ("academic_year_id", other_year.id, "Выбранный семестр относится к другому учебному году"),
+            ("term_id", item.term.id + 100, "Выбранный семестр не принадлежит этой группе"),
+        ):
+            with self.subTest(field=field):
+                invalid = dict(payload, time_slot=2, **{field: value})
+                for response in (
+                    self.client.post("/schedule/", json=invalid),
+                    self.client.put(f"/schedule/{entry_id}", json=invalid),
+                ):
+                    self.assertEqual(response.status_code, 400, response.text)
+                    self.assertEqual(response.json()["detail"], message)
+                self.assertEqual(self.db.execute(schedule.select()).all(), before)
 
     def test_schedule_rejects_date_conflicting_with_week_or_day(self):
         item = self.fixture()

@@ -2339,13 +2339,23 @@ def is_teacher_on_date_vacation(teacher_id: int, academic_year_id: Optional[int]
     ).first() is not None
 
 
-def validate_schedule_conflicts(data: schemas.ScheduleEntryCreate, db: Session, exclude_entry_id: Optional[int] = None):
-    target_date = entry_calendar_date(data, db)
-    if data.term_id and target_date:
+def validate_schedule_entry(data: schemas.ScheduleEntryCreate, db: Session, exclude_entry_id: Optional[int] = None):
+    term = None
+    if data.term_id is not None:
         term = db.query(models.GroupTerm).filter_by(id=data.term_id, group_id=data.group_id).first()
-        if term and (target_date < term.start_date or target_date > term.end_date):
+        if term is None:
+            raise HTTPException(status_code=400, detail="Выбранный семестр не принадлежит этой группе")
+        if data.academic_year_id not in (None, term.academic_year_id):
+            raise HTTPException(status_code=400, detail="Выбранный семестр относится к другому учебному году")
+        data.academic_year_id = term.academic_year_id
+
+    ensure_week_editable(data.group_id, data.week_number, data.academic_year_id, db)
+    target_date = entry_calendar_date(data, db)
+    data.schedule_date = target_date
+    if term and target_date:
+        if target_date < term.start_date or target_date > term.end_date:
             raise HTTPException(status_code=409, detail="Дата занятия находится за пределами выбранного семестра")
-        if term and term.weekly_hours_limit is not None:
+        if term.weekly_hours_limit is not None:
             lessons = db.query(models.ScheduleEntry).filter_by(
                 term_id=term.id, group_id=term.group_id, week_number=data.week_number,
             )
@@ -2453,12 +2463,7 @@ def validate_schedule_conflicts(data: schemas.ScheduleEntryCreate, db: Session, 
 def create_schedule_entry(entry_data: schemas.ScheduleEntryCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     if db.get_bind().dialect.name == "sqlite":
         db.connection().execute(text("BEGIN IMMEDIATE"))
-    if entry_data.term_id:
-        term = db.query(models.GroupTerm).filter_by(id=entry_data.term_id, group_id=entry_data.group_id).first()
-        if term: entry_data.academic_year_id = term.academic_year_id
-    ensure_week_editable(entry_data.group_id, entry_data.week_number, entry_data.academic_year_id, db)
-    entry_data.schedule_date = entry_calendar_date(entry_data, db)
-    validate_schedule_conflicts(entry_data, db)
+    validate_schedule_entry(entry_data, db)
     new_entry = models.ScheduleEntry(**entry_data.model_dump())
     db.add(new_entry)
     db.commit()
@@ -2473,12 +2478,7 @@ def update_schedule_entry(entry_id: int, update_data: schemas.ScheduleEntryUpdat
     if not entry:
         raise HTTPException(status_code=404, detail="Занятие не найдено")
     ensure_week_editable(entry.group_id, entry.week_number, entry.academic_year_id, db)
-    if update_data.term_id:
-        term = db.query(models.GroupTerm).filter_by(id=update_data.term_id, group_id=update_data.group_id).first()
-        if term: update_data.academic_year_id = term.academic_year_id
-    ensure_week_editable(update_data.group_id, update_data.week_number, update_data.academic_year_id, db)
-    update_data.schedule_date = entry_calendar_date(update_data, db)
-    validate_schedule_conflicts(update_data, db, exclude_entry_id=entry_id)
+    validate_schedule_entry(update_data, db, exclude_entry_id=entry_id)
     for key, value in update_data.model_dump().items(): setattr(entry, key, value)
     entry.is_generated = False
     db.commit()
