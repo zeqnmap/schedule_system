@@ -96,3 +96,34 @@ test('editing a year keeps its active status and activation is a separate confir
   assert.deepEqual(requests[1], { url: '/academic-years/7/activate', method: 'POST', body: undefined });
   assert.equal(window.localStorage.getItem(yearKey), '8');
 });
+
+test('calendar conflicts appear next to the year and semester forms', async t => {
+  const yearConflict = 'Новое начало учебного года изменит нумерацию недель.';
+  const termConflict = 'Занятие №1 группы 345 от 01.09.2026 окажется за пределами семестра.';
+  const reject = detail => ({ ok: false, status: 409, json: async () => ({ detail }) });
+  const window = mountPage(t, 'academic_years', async (url, options) => {
+    if (url === '/academic-years/') return respond(years);
+    if (url === '/groups/') return respond([{ id: 11, number: 345 }]);
+    if (url === '/group-terms/?academic_year_id=8') {
+      return respond([{ id: 18, group_id: 11, academic_year_id: 8, term_number: 1, name: 'Осенний семестр',
+        start_date: '2026-09-01', end_date: '2026-12-30', weeks: 18 }]);
+    }
+    if (options?.method === 'PUT') return reject(url === '/academic-years/8' ? yearConflict : termConflict);
+    return respond([]);
+  });
+
+  await wait();
+  const edit = text => Array.from(window.document.querySelectorAll('article'))
+    .find(card => card.textContent.includes(text)).querySelector('button').click();
+  edit(years[0].name);
+  await wait();
+  window.document.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  await wait();
+  assert.equal(window.document.querySelector('form + [role="alert"]').textContent, yearConflict);
+
+  edit('Осенний семестр');
+  await wait();
+  Array.from(window.document.querySelectorAll('button')).find(button => button.textContent === 'Сохранить даты').click();
+  await wait();
+  assert.equal(window.document.querySelector('#term-date-error[role="alert"]').textContent, termConflict);
+});

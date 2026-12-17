@@ -517,6 +517,55 @@ def set_active_academic_year(db: Session, year_id: int) -> None:
     ).update({models.AcademicYear.is_active: models.AcademicYear.id == year_id}, synchronize_session=False)
 
 
+def ensure_lessons_fit_calendar(lessons, year, start_date: date, end_date: date, scope: str) -> None:
+    for lesson in lessons.yield_per(500):
+        lesson_date = lesson.schedule_date
+        if lesson_date is None and lesson.week_number and lesson.day_of_week:
+            lesson_date = solver.calendar_date_for_slot(year, lesson.week_number, lesson.day_of_week - 1)
+        if lesson_date is None:
+            raise HTTPException(status_code=409, detail=f"Не удалось определить дату занятия №{lesson.id}. Проверьте расписание перед изменением дат.")
+        if not start_date <= lesson_date <= end_date:
+            group = lesson.group.number if lesson.group else lesson.group_id
+            raise HTTPException(
+                status_code=409,
+                detail=f"Занятие №{lesson.id} группы {group} от {lesson_date:%d.%m.%Y} окажется за пределами {scope}.",
+            )
+
+
+def validate_academic_year_dates(db: Session, year: models.AcademicYear, start_date: date, end_date: date) -> None:
+    terms_query = db.query(models.GroupTerm).filter_by(academic_year_id=year.id)
+    lessons = db.query(models.ScheduleEntry).filter(or_(
+        models.ScheduleEntry.academic_year_id == year.id,
+        models.ScheduleEntry.term_id.in_(terms_query.with_entities(models.GroupTerm.id)),
+    ))
+    archives = db.query(models.ArchivedWeek).filter_by(academic_year_id=year.id, is_archived=True)
+    week_start_changed = start_date - timedelta(days=start_date.weekday()) != solver.calendar_date_for_slot(year, 1, 0)
+    if week_start_changed and (
+        lessons.with_entities(models.ScheduleEntry.id).first() or archives.with_entities(models.ArchivedWeek.id).first()
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Новое начало учебного года изменит нумерацию недель. В году есть занятия или архивные недели, поэтому требуется отдельный пересчёт расписания.",
+        )
+    ensure_lessons_fit_calendar(lessons, year, start_date, end_date, "учебного года")
+
+    last_week = calendar_week_for_date(start_date, end_date)
+    outside_archive = archives.filter(models.ArchivedWeek.week_number > last_week).first()
+    if outside_archive:
+        raise HTTPException(status_code=409, detail=f"Архивная неделя №{outside_archive.week_number} окажется за пределами учебного года.")
+
+    for term in terms_query:
+        term_start = term.start_date or max(year.start_date, solver.calendar_date_for_slot(year, term.start_week, 0))
+        term_end = term.end_date or min(year.end_date, solver.calendar_date_for_slot(year, term.start_week + term.weeks - 1, 6))
+        if not start_date <= term_start <= term_end <= end_date:
+            group = term.group.number if term.group else term.group_id
+            raise HTTPException(status_code=409, detail=f"Семестр «{term.name}» группы {group} окажется за пределами учебного года.")
+        if week_start_changed:
+            term.start_week = calendar_week_for_date(start_date, term_start)
+            term.weeks = calendar_week_for_date(start_date, term_end) - term.start_week + 1
+            term.start_date, term.end_date = term_start, term_end
+
+
 @app.post("/academic-years/", response_model=schemas.AcademicYearOut)
 def create_academic_year(data: schemas.AcademicYearCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     name = data.name.strip()
@@ -533,11 +582,15 @@ def create_academic_year(data: schemas.AcademicYearCreate, _: models.User = Depe
 
 @app.put("/academic-years/{year_id}", response_model=schemas.AcademicYearOut)
 def update_academic_year(year_id: int, data: schemas.AcademicYearCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().execute(text("BEGIN IMMEDIATE"))
     year = db.query(models.AcademicYear).filter_by(id=year_id).first()
     if not year: raise HTTPException(status_code=404, detail="Учебный год не найден")
     if data.end_date < data.start_date: raise HTTPException(status_code=400, detail="Дата окончания раньше даты начала")
     duplicate = db.query(models.AcademicYear).filter(models.AcademicYear.name == data.name.strip(), models.AcademicYear.id != year_id).first()
     if duplicate: raise HTTPException(status_code=409, detail="Такой учебный год уже существует")
+    if (data.start_date, data.end_date) != (year.start_date, year.end_date):
+        validate_academic_year_dates(db, year, data.start_date, data.end_date)
     if "is_active" in data.model_fields_set:
         if data.is_active:
             set_active_academic_year(db, year_id)
@@ -840,6 +893,8 @@ def read_group_terms(group_id: Optional[int] = None, academic_year_id: Optional[
 
 @app.post("/group-terms/", response_model=schemas.GroupTermOut)
 def create_group_term(data: schemas.GroupTermCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().execute(text("BEGIN IMMEDIATE"))
     group = db.query(models.Group).filter_by(id=data.group_id).first()
     if not group or data.end_date < data.start_date or data.term_number < 1:
         raise HTTPException(status_code=400, detail="Проверьте группу, даты и номер семестра")
@@ -866,6 +921,8 @@ def create_group_term(data: schemas.GroupTermCreate, _: models.User = Depends(re
 
 @app.put("/group-terms/{term_id}", response_model=schemas.GroupTermOut)
 def update_group_term(term_id: int, data: schemas.GroupTermCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().execute(text("BEGIN IMMEDIATE"))
     term = db.query(models.GroupTerm).filter_by(id=term_id).first()
     if not term:
         raise HTTPException(status_code=404, detail="Семестр не найден")
@@ -875,8 +932,11 @@ def update_group_term(term_id: int, data: schemas.GroupTermCreate, _: models.Use
         raise HTTPException(status_code=400, detail="Семестр принадлежит другой группе или учебному году")
     year = term.academic_year
     dates_changed = (data.start_date, data.end_date) != (term.start_date, term.end_date)
-    if dates_changed and not year.start_date <= data.start_date <= data.end_date <= year.end_date:
-        raise HTTPException(status_code=400, detail="Семестр должен находиться внутри учебного года")
+    if dates_changed:
+        if not year.start_date <= data.start_date <= data.end_date <= year.end_date:
+            raise HTTPException(status_code=400, detail="Семестр должен находиться внутри учебного года")
+        lessons = db.query(models.ScheduleEntry).filter_by(term_id=term.id)
+        ensure_lessons_fit_calendar(lessons, year, data.start_date, data.end_date, "семестра")
     calculated_end = data.end_date
     overlaps = db.query(models.GroupTerm).filter(
         models.GroupTerm.id != term.id,

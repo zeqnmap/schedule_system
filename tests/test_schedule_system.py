@@ -926,6 +926,94 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(self.client.put(f"/group-terms/{item.term.id}", json=payload).status_code, 409)
         self.assertEqual(self.client.delete(f"/group-terms/{item.term.id}").status_code, 409)
 
+    def test_term_dates_must_keep_dated_and_legacy_lessons_inside(self):
+        item = self.fixture()
+        for day, when in ((2, date(2026, 9, 1)), (3, None)):
+            self.db.add(models.ScheduleEntry(
+                group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+                week_number=1, day_of_week=day, schedule_date=when, time_slot=1,
+                subject_name=item.plan.subject_name, room_name=item.room.name,
+            ))
+        self.db.commit()
+        schedule = models.ScheduleEntry.__table__
+        previous = self.db.execute(schedule.select().order_by(schedule.c.id)).all()
+        endpoint = f"/group-terms/{item.term.id}"
+        payload = dict(group_id=item.group.id, academic_year_id=item.year.id, term_number=1, name=item.term.name)
+        for start, end, lesson_date in (
+            ("2026-09-02", "2026-09-07", "01.09.2026"),
+            ("2026-09-01", "2026-09-01", "02.09.2026"),
+        ):
+            with self.subTest(start=start, end=end):
+                response = self.client.put(endpoint, json=dict(payload, start_date=start, end_date=end))
+                self.assertEqual(response.status_code, 409, response.text)
+                self.assertIn(lesson_date, response.json()["detail"])
+                self.db.refresh(item.term)
+                self.assertEqual((item.term.start_date, item.term.end_date), (date(2026, 9, 1), date(2026, 9, 7)))
+        response = self.client.put(endpoint, json=dict(payload, start_date="2026-09-01", end_date="2026-09-04"))
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["weeks"], 1)
+        self.assertEqual(self.db.execute(schedule.select().order_by(schedule.c.id)).all(), previous)
+
+    def test_year_dates_cannot_exclude_lessons_or_terms_or_shift_saved_weeks(self):
+        item = self.fixture()
+        lesson = models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, week_number=1, day_of_week=2,
+            time_slot=1, subject_name=item.plan.subject_name, room_name=item.room.name,
+            schedule_date=date(2026, 9, 1),
+        )
+        self.db.add(lesson)
+        self.db.commit()
+        year_endpoint = f"/academic-years/{item.year.id}"
+        schedule = models.ScheduleEntry.__table__
+        previous = self.db.execute(schedule.select()).all()
+        for start, end, conflict in (
+            ("2026-08-24", "2027-08-31", "нумерацию недель"),
+            ("2026-09-02", "2027-08-31", "01.09.2026"),
+            ("2026-09-01", "2026-09-05", "семестр"),
+        ):
+            with self.subTest(start=start, end=end):
+                response = self.client.put(year_endpoint, json=dict(name=item.year.name, start_date=start, end_date=end))
+                self.assertEqual(response.status_code, 409, response.text)
+                self.assertIn(conflict, response.json()["detail"].casefold())
+                self.db.refresh(item.year)
+                self.assertEqual((item.year.start_date, item.year.end_date), (date(2026, 9, 1), date(2027, 8, 31)))
+
+        response = self.client.put(year_endpoint, json=dict(
+            name=item.year.name, start_date="2026-08-31", end_date="2027-08-31",
+        ))
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["start_date"], "2026-08-31")
+        self.assertEqual(self.db.execute(schedule.select()).all(), previous)
+
+    def test_year_recalculates_empty_period_weeks_but_protects_archived_weeks(self):
+        item = self.fixture(with_plan=False)
+        archived = models.ArchivedWeek(
+            academic_year_id=item.year.id, group_id=item.group.id, week_number=1, is_archived=True,
+        )
+        self.db.add(archived)
+        self.db.commit()
+        endpoint = f"/academic-years/{item.year.id}"
+        payload = dict(name=item.year.name, start_date="2026-08-24", end_date="2027-08-31")
+        response = self.client.put(endpoint, json=payload)
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertIn("архив", response.json()["detail"])
+        self.db.refresh(item.term)
+        self.assertEqual(item.term.start_week, 1)
+
+        archived.week_number = 3
+        self.db.commit()
+        shortened = self.client.put(endpoint, json=dict(payload, start_date="2026-09-01", end_date="2026-09-07"))
+        self.assertEqual(shortened.status_code, 409, shortened.text)
+        self.assertIn("Архивная неделя №3", shortened.json()["detail"])
+
+        archived.is_archived = False
+        self.db.commit()
+        response = self.client.put(endpoint, json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.db.refresh(item.term)
+        self.assertEqual((item.term.start_week, item.term.weeks), (2, 2))
+        self.assertEqual((item.term.start_date, item.term.end_date), (date(2026, 9, 1), date(2026, 9, 7)))
+
     def test_group_break_day_create_delete_and_common_day_exclusion(self):
         item = self.fixture()
         common = self.client.post("/academic-days-off/", json={

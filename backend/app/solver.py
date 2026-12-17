@@ -948,8 +948,8 @@ def trigger_global_generation(
     end_date: date | None = None,
     group_ids: list[int] | None = None,
 ):
-    if (start_date is not None or end_date is not None) and db.get_bind().dialect.name == "sqlite":
-        # Check for manual edits and replace generated rows in one write transaction.
+    if db.get_bind().dialect.name == "sqlite":
+        # Read the calendar and replace generated rows in one write transaction.
         db.connection().execute(text("BEGIN IMMEDIATE"))
     year = generation_year(db, academic_year_id)
     if year is None:

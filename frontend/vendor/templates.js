@@ -5,7 +5,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, vModelText: _vModelText, withDirectives: _withDirectives, withModifiers: _withModifiers, renderList: _renderList, Fragment: _Fragment, openBlock: _openBlock, createElementBlock: _createElementBlock, vModelSelect: _vModelSelect, createCommentVNode: _createCommentVNode } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, vModelText: _vModelText, withDirectives: _withDirectives, withModifiers: _withModifiers, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect } = _Vue
 
     return (_openBlock(), _createElementBlock(_Fragment, null, [
       _createElementVNode("header", { class: "page-hero" }, [
@@ -44,7 +44,15 @@ return function render(_ctx, _cache) {
             [_vModelText, form.end_date]
           ]),
           _createElementVNode("button", { class: "btn-emerald rounded-2xl px-6 font-extrabold" }, _toDisplayString(editingId ? 'Сохранить' : 'Добавить'), 1 /* TEXT */)
-        ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"])
+        ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"]),
+        yearError
+          ? (_openBlock(), _createElementBlock("p", {
+              key: 0,
+              id: "year-date-error",
+              role: "alert",
+              class: "mt-3 text-sm font-bold text-rose-600"
+            }, _toDisplayString(yearError), 1 /* TEXT */))
+          : _createCommentVNode("v-if", true)
       ]),
       _createElementVNode("section", { class: "bento-card p-8 mb-8" }, [
         _createElementVNode("h2", { class: "text-2xl font-extrabold" }, "Семестры групп"),
@@ -113,9 +121,17 @@ return function render(_ctx, _cache) {
                 class: "btn-emerald rounded-2xl px-5 font-extrabold"
               }, "Сохранить даты", 8 /* PROPS */, ["onClick"]))
         ]),
-        termWeeks
+        termError
           ? (_openBlock(), _createElementBlock("p", {
               key: 0,
+              id: "term-date-error",
+              role: "alert",
+              class: "mt-3 text-sm font-bold text-rose-600"
+            }, _toDisplayString(termError), 1 /* TEXT */))
+          : _createCommentVNode("v-if", true),
+        termWeeks
+          ? (_openBlock(), _createElementBlock("p", {
+              key: 1,
               class: "mt-3 text-sm font-bold text-slate-500"
             }, "Длительность периода: " + _toDisplayString(termWeeks) + " нед.", 1 /* TEXT */))
           : _createCommentVNode("v-if", true),
