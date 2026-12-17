@@ -2,15 +2,35 @@
 
 from __future__ import annotations
 
+import json
+import logging
 from datetime import date, timedelta
-from typing import Callable, Optional
+from typing import Annotated, Callable, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from .. import database, models
 from ..contracts import PublicationPeriod
 from ..security import require_user
+from ..services.publication_service import PublicationNotSent
+
+
+logger = logging.getLogger(__name__)
+PUBLICATION_PATH = "/telegram/broadcast-schedule"
+UNCONFIRMED = (
+    "Приём расписания ещё не подтверждён сайтом. Проверьте рассылку в Telegram. "
+    "Повтор этой операции не отправит второй экземпляр."
+)
+
+
+def replay_publication(record: models.TelegramPublicationRequest, scope: str) -> dict:
+    if record.scope != scope:
+        raise HTTPException(status_code=409, detail="Ключ уже использован для другой публикации")
+    if record.result is None:
+        raise HTTPException(status_code=409, detail=UNCONFIRMED)
+    return record.result
 
 
 def create_publication_router(*, build_schedule_pdf: Callable, build_teachers_schedule_pdf: Callable,
@@ -18,8 +38,9 @@ def create_publication_router(*, build_schedule_pdf: Callable, build_teachers_sc
                               resolved_export_schedule_date: Callable, write_audit: Callable) -> APIRouter:
     router = APIRouter()
 
-    @router.post("/telegram/broadcast-schedule")
+    @router.post(PUBLICATION_PATH)
     def broadcast_schedule_to_telegram(
+        request_key: Annotated[str, Header(alias="Idempotency-Key", pattern=r"^[0-9a-f]{32}$")],
         week_number: int = 1,
         day: Optional[int] = None,
         schedule_date: Optional[date] = None,
@@ -32,6 +53,13 @@ def create_publication_router(*, build_schedule_pdf: Callable, build_teachers_sc
     ):
         if audience not in {"student", "teacher"}:
             raise HTTPException(status_code=400, detail="Выберите студентов или преподавателей")
+        user_id = current.id
+        key = (user_id, request_key)
+        scope = json.dumps([audience, academic_year_id, week_number, day, schedule_date, start_date, end_date], default=str)
+        receipt = db.get(models.TelegramPublicationRequest, key)
+        if receipt is not None:
+            return replay_publication(receipt, scope)
+
         if not (start_date and end_date):
             schedule_date = resolved_export_schedule_date(db, week_number, day, academic_year_id, schedule_date)
         year = db.query(models.AcademicYear).filter_by(id=academic_year_id).first() if academic_year_id else db.query(models.AcademicYear).filter_by(is_active=True).first()
@@ -55,21 +83,54 @@ def create_publication_router(*, build_schedule_pdf: Callable, build_teachers_sc
                 group.number: build_schedule_pdf(db, week_number, day, schedule_date, academic_year_id, start_date, end_date, group.number)
                 for group in groups
             }
-            result = publish_student_package(
-                pdf,
-                group_pdfs,
-                filename,
-                caption,
-                academic_year_id=year.id if year else academic_year_id,
-                period=PublicationPeriod(start_date=start_date, end_date=end_date, week_number=week_number, day_of_week=day),
-            )
-            publication_id = result["publication_id"]
-            write_audit(db, current.id, "publish_schedule", "POST", "/telegram/broadcast-schedule", 200, "publication", publication_id, caption)
-            db.commit()
-            return {**result, "publication_id": publication_id}
-        result = publish_pdf(pdf, audience, filename, caption)
-        write_audit(db, current.id, "publish_schedule", "POST", "/telegram/broadcast-schedule", 200, "broadcast", str(result.get("job_id", "")), caption)
+            period = PublicationPeriod(start_date=start_date, end_date=end_date, week_number=week_number, day_of_week=day)
+        year_id = year.id if year else academic_year_id
+
+        # Reserve the operation durably before starting the external side effect.
+        claim = db.execute(insert(models.TelegramPublicationRequest).values(
+            user_id=user_id, request_key=request_key, scope=scope,
+        ).on_conflict_do_nothing())
         db.commit()
+        if claim.rowcount == 0:
+            receipt = db.get(models.TelegramPublicationRequest, key)
+            if receipt is None:
+                # The competing request could not connect and released its claim.
+                raise HTTPException(status_code=409, detail="Повторите запрос публикации")
+            return replay_publication(receipt, scope)
+
+        try:
+            if audience == "student":
+                result = publish_student_package(
+                    pdf, group_pdfs, filename, caption, academic_year_id=year_id, period=period,
+                )
+                entity_type, entity_id = "publication", result["publication_id"]
+            else:
+                result = publish_pdf(pdf, audience, filename, caption)
+                entity_type, entity_id = "broadcast", str(result.get("job_id", ""))
+            if not isinstance(result, dict) or not result:
+                raise ValueError("Empty or invalid Telegram publication response")
+        except PublicationNotSent:
+            db.delete(db.get(models.TelegramPublicationRequest, key))
+            db.commit()
+            raise
+        except Exception as exc:
+            logger.exception("Could not confirm Telegram publication %s", request_key)
+            raise HTTPException(status_code=503, detail=UNCONFIRMED) from exc
+
+        # The bot accepted the request. Report that result even if the local
+        # receipt or audit cannot be saved. The claim still prevents re-sending.
+        try:
+            with database.SessionLocal() as receipt_db:
+                receipt_db.get(models.TelegramPublicationRequest, key).result = result
+                receipt_db.commit()
+        except Exception:
+            logger.exception("Could not save Telegram publication receipt %s", request_key)
+        try:
+            with database.SessionLocal() as audit_db:
+                write_audit(audit_db, user_id, "publish_schedule", "POST", PUBLICATION_PATH, 200, entity_type, entity_id, caption)
+                audit_db.commit()
+        except Exception:
+            logger.exception("Could not audit Telegram publication %s", request_key)
         return result
 
     return router

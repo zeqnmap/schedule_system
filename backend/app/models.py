@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, Date, ForeignKey, DateTime, Text
+from sqlalchemy import JSON, Column, Integer, String, Boolean, Date, ForeignKey, DateTime, Text
 from sqlalchemy.orm import relationship
 from .database import Base
 
@@ -250,6 +250,14 @@ class GenerationJob(Base):
     created_at = Column(DateTime, nullable=False)
     started_at = Column(DateTime, nullable=True)
     finished_at = Column(DateTime, nullable=True)
+
+
+class TelegramPublicationRequest(Base):
+    __tablename__ = "telegram_publication_requests"
+    user_id = Column(Integer, primary_key=True)
+    request_key = Column(String(32), primary_key=True)
+    scope = Column(Text, nullable=False)
+    result = Column(JSON, nullable=True)
 
 
 class AuditLog(Base):

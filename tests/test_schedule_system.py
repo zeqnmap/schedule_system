@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from collections import Counter
+from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -158,6 +159,152 @@ class ScheduleSystemTests(unittest.TestCase):
         token = main.make_session(user_id, self.db)
         self.db.commit()
         return token
+
+    def test_telegram_publication_survives_audit_failure_without_sending_twice(self):
+        self.fixture()
+        requests = []
+        with self.fake_telegram_bot(requests) as bot_url, patch.dict(os.environ, {
+            "BOT_BROADCAST_URL": bot_url, "BOT_SHARED_SECRET": "test-bot-secret",
+        }):
+            with self.engine.begin() as connection:
+                connection.exec_driver_sql(
+                    "CREATE TRIGGER reject_publication_audit BEFORE INSERT ON audit_logs "
+                    "WHEN NEW.action = 'publish_schedule' BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END"
+                )
+            with CsrfTestClient(main.app, cookies=self.client.cookies, raise_server_exceptions=False) as client:
+                for audience in ("student", "teacher"):
+                    with self.subTest(audience=audience):
+                        headers = {"Idempotency-Key": ("a" if audience == "student" else "b") * 32}
+                        params = {"audience": audience}
+                        first = client.post("/telegram/broadcast-schedule", params=params, headers=headers)
+                        self.assertEqual(first.status_code, 200, first.text)
+                        retry = client.post("/telegram/broadcast-schedule", params=params, headers=headers)
+                        self.assertEqual(retry.status_code, 200, retry.text)
+                        self.assertEqual(retry.json(), first.json())
+                        self.assertEqual(first.json()["queued"], 3)
+            self.assertEqual(requests, ["/internal/publish-student-package", "/internal/publish-pdf"])
+
+    def test_telegram_retry_does_not_send_again_when_bot_response_is_lost(self):
+        self.fixture()
+        requests = []
+        headers = {"Idempotency-Key": "c" * 32}
+        with self.fake_telegram_bot(requests, drop_response=True) as bot_url, patch.dict(os.environ, {
+            "BOT_BROADCAST_URL": bot_url, "BOT_SHARED_SECRET": "test-bot-secret",
+        }):
+            first = self.client.post("/telegram/broadcast-schedule", headers=headers)
+            self.assertEqual(first.status_code, 503)
+            retry = self.client.post("/telegram/broadcast-schedule", headers=headers)
+            self.assertEqual(retry.status_code, 409)
+            self.assertEqual(retry.json(), first.json())
+            conflict = self.client.post("/telegram/broadcast-schedule", params={"audience": "teacher"}, headers=headers)
+            self.assertEqual(conflict.status_code, 409)
+            self.assertIn("другой публикации", conflict.json()["detail"])
+        self.assertEqual(requests, ["/internal/publish-student-package"])
+
+    def test_telegram_receipt_write_failure_keeps_acceptance_and_blocks_retry(self):
+        self.fixture()
+        requests = []
+        headers = {"Idempotency-Key": "d" * 32}
+        with self.engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE TRIGGER reject_receipt BEFORE UPDATE ON telegram_publication_requests "
+                "BEGIN SELECT RAISE(ABORT, 'receipt unavailable'); END"
+            )
+        with self.fake_telegram_bot(requests) as bot_url, patch.dict(os.environ, {
+            "BOT_BROADCAST_URL": bot_url, "BOT_SHARED_SECRET": "test-bot-secret",
+        }):
+            accepted = self.client.post("/telegram/broadcast-schedule", headers=headers)
+            self.assertEqual(accepted.status_code, 200, accepted.text)
+            self.assertEqual(accepted.json()["publication_id"], "student-publication")
+            retry = self.client.post("/telegram/broadcast-schedule", headers=headers)
+            self.assertEqual(retry.status_code, 409)
+        self.assertEqual(requests, ["/internal/publish-student-package"])
+
+    def test_telegram_retry_can_send_when_first_attempt_never_contacted_a_bot(self):
+        self.fixture()
+        requests = []
+        headers = {"Idempotency-Key": "e" * 32}
+        with patch.dict(os.environ, {"BOT_BROADCAST_URL": ""}):
+            unavailable = self.client.post("/telegram/broadcast-schedule", headers=headers)
+            self.assertEqual(unavailable.status_code, 503)
+            self.assertIn("ещё не настроен", unavailable.json()["detail"])
+        with self.fake_telegram_bot(requests) as bot_url, patch.dict(os.environ, {
+            "BOT_BROADCAST_URL": bot_url, "BOT_SHARED_SECRET": "test-bot-secret",
+        }):
+            accepted = self.client.post("/telegram/broadcast-schedule", headers=headers)
+            self.assertEqual(accepted.status_code, 200, accepted.text)
+            self.assertEqual(self.client.post("/telegram/broadcast-schedule", headers=headers).json(), accepted.json())
+        self.assertEqual(requests, ["/internal/publish-student-package"])
+
+    def test_telegram_concurrent_retries_only_start_one_publication(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        self.fixture()
+        reached_bot, allow_reply = Event(), Event()
+        requests = []
+        headers = {"Idempotency-Key": "f" * 32}
+
+        def wait_to_reply():
+            reached_bot.set()
+            allow_reply.wait(timeout=5)
+
+        with self.fake_telegram_bot(requests, before_response=wait_to_reply) as bot_url, patch.dict(os.environ, {
+            "BOT_BROADCAST_URL": bot_url, "BOT_SHARED_SECRET": "test-bot-secret",
+        }), CsrfTestClient(main.app, cookies=self.client.cookies) as duplicate, ThreadPoolExecutor() as pool:
+            original = pool.submit(self.client.post, "/telegram/broadcast-schedule", headers=headers)
+            try:
+                self.assertTrue(reached_bot.wait(timeout=5))
+                retry = duplicate.post("/telegram/broadcast-schedule", headers=headers)
+                self.assertEqual(retry.status_code, 409, retry.text)
+            finally:
+                allow_reply.set()
+            accepted = original.result(timeout=5)
+            self.assertEqual(accepted.status_code, 200, accepted.text)
+            self.assertEqual(duplicate.post("/telegram/broadcast-schedule", headers=headers).json(), accepted.json())
+        self.assertEqual(requests, ["/internal/publish-student-package"])
+
+    @staticmethod
+    @contextmanager
+    def fake_telegram_bot(requests, *, drop_response=False, before_response=None):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from threading import Thread
+        from urllib.parse import urlsplit
+
+        class FakeBot(BaseHTTPRequestHandler):
+            def do_POST(self):
+                if self.headers.get("X-Bot-Secret") != "test-bot-secret":
+                    self.send_error(403)
+                    return
+                self.rfile.read(int(self.headers["Content-Length"]))
+                path = urlsplit(self.path).path
+                requests.append(path)
+                if before_response is not None:
+                    before_response()
+                if drop_response:
+                    self.close_connection = True
+                    return
+                payload = {"job_id": len(requests), "queued": 3}
+                if path == "/internal/publish-student-package":
+                    payload["publication_id"] = "student-publication"
+                body = json.dumps(payload).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), FakeBot) as server:
+            worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
+            worker.start()
+            try:
+                yield f"http://127.0.0.1:{server.server_port}"
+            finally:
+                server.shutdown()
+                worker.join()
 
     def test_application_pages_send_strict_script_policy(self):
         for path in ("/html/login.html", "/html/index.html", "/groups/", "/missing-path"):

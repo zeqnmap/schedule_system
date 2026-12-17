@@ -654,9 +654,10 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
         window.open(`${endpoint}?${params}`, '_blank', 'noopener');
         scheduleAction.value = null;
     };
+    let sendingSchedule = false;
     const broadcastScheduleAction = async () => {
         const action = scheduleAction.value;
-        if (!scheduleExportParams.value) return;
+        if (sendingSchedule || !scheduleExportParams.value) return;
         const target = action.audience === 'student' ? 'учащимся' : 'преподавателям';
         const period = {
             day: formatDayDate(action.day),
@@ -666,15 +667,39 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
         if (!confirm(`Отправить PDF расписания ${target} за ${period}?`)) return;
         const params = new URLSearchParams(scheduleExportParams.value);
         params.set('audience', action.audience);
-        scheduleAction.value = null;
-        const response = await fetch(`/telegram/broadcast-schedule?${params}`, { method: 'POST' });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) { errorMessage.value = data.detail || 'Не удалось отправить PDF в Telegram'; return; }
-        const queued = Number(data.queued ?? data.pending ?? 0);
-        if (data.job_id && queued === 0) {
-            alert('Рассылка не отправлена: нет подписчиков с выбранной ролью. Попросите пользователей выбрать роль через /role в боте.');
-        } else {
-            alert(data.job_id ? `PDF поставлен в очередь для ${queued} подписчиков. Номер рассылки: ${data.job_id}.` : `Рассылка завершена: отправлено ${data.delivered}, ошибок ${data.failed}.`);
+        const storageKey = `elunavi-telegram-pending:${params}`;
+        sendingSchedule = true;
+        errorMessage.value = '';
+        try {
+            let requestKey = localStorage.getItem(storageKey);
+            if (!requestKey) {
+                requestKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+                localStorage.setItem(storageKey, requestKey);
+            }
+            scheduleAction.value = null;
+            const response = await fetch(`/telegram/broadcast-schedule?${params}`, {
+                method: 'POST', headers: { 'Idempotency-Key': requestKey },
+            });
+            const data = await response.json();
+            if (!response.ok) {
+                errorMessage.value = typeof data.detail === 'string' ? data.detail : 'Не удалось подтвердить публикацию в Telegram';
+                return;
+            }
+            if (localStorage.getItem(storageKey) === requestKey) localStorage.removeItem(storageKey);
+            const queued = Number(data.queued ?? data.pending ?? 0);
+            if (data.job_id && queued === 0) {
+                alert('Рассылка не отправлена: нет подписчиков с выбранной ролью. Попросите пользователей выбрать роль через /role в боте.');
+            } else if (data.job_id) {
+                alert(`PDF поставлен в очередь для ${queued} подписчиков. Номер рассылки: ${data.job_id}.`);
+            } else if (data.publication_id) {
+                alert(`Расписание принято ботом. Номер публикации: ${data.publication_id}.`);
+            } else {
+                alert(`Рассылка завершена: отправлено ${data.delivered}, ошибок ${data.failed}.`);
+            }
+        } catch {
+            errorMessage.value = 'Не удалось подтвердить публикацию в Telegram. Повторите запрос с тем же периодом и получателями.';
+        } finally {
+            sendingSchedule = false;
         }
     };
     return { groups, teachers, rooms, plans, schedule, allSchedule, curatorHours, curatorOverrides, daysOff, groupBreakDays, terms, academicYears, selectedAcademicYearId, academicYearLoading, selectAcademicYear, selectedGroupId, selectedTermId, selectedWeek, selectedDate, isArchived, isArchivedAll, isGenerating, generationProgress, generationCompleted, generationTotal, generationNotice, generationPreflight, preflightLoading, generationJobId, cancellationPending, cancellationError, cancelGeneration, modalMode, form, selectedPlanId, selectedPlan, isOverlapPlan, overlapTeacherIds, lessonError, slotOptionsLoading, activeCardId, curatorEdit, generationScope, eligibleGenerationSettings, generationGroupMode, generationGroupIds, generationGroupSearch, matchingGenerationGroups, generationGroupLabel, setGenerationGroupMode, toggleGenerationGroup, scheduleAction, scheduleAudiences, schedulePeriods, scheduleRangeError, scheduleExportParams, currentAcademicYear, groupPlans, errorMessage, currentGroupTerms, currentTermWeeks, currentTerm, selectTerm, availableTimeSlots, availableTeachers, availableTeachers2, availableRooms, availableRooms2, getDayName, getTeacherName, getTeacherNames, getRoomNames, getEntries, hasActiveEntry, curatorHourAt, hiddenCuratorHourAt, curatorTeacherName, curatorRoomName, curatorCardId, openCuratorEdit, saveCuratorEdit, removeCuratorHourFromGroup, removeCuratorHourForAllGroups, restoreCuratorHourForGroup, onPlanChange, updateRoomFromTeacher, openCreateModal, openEditModal, toggleCardActions, deleteCardEntry, saveEntry, deleteEntry, toggleArchive, toggleArchiveAll, currentGroupNumber, currentGroupWeeklyHours, currentWeekActualHours, currentGroupSemesterWeeks, showSaturday, changeWeeklyHoursPrompt, generationTerms, generationDates, setGenerationDate, generationLabel, openGenerationDialog, selectGenerationScope, generateScheduleAll, openScheduleActions, downloadScheduleAction, broadcastScheduleAction, formatDayDate, isBeforeTermStart };

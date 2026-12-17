@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import socket
 import zipfile
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -15,6 +16,10 @@ from urllib.request import Request, urlopen
 from fastapi import HTTPException
 
 from ..contracts import PublicationFile, PublicationManifest, PublicationPeriod
+
+
+class PublicationNotSent(HTTPException):
+    """The request did not reach a bot, so the same publication can be retried."""
 
 
 def _bot_candidates() -> list[str]:
@@ -31,13 +36,13 @@ def _credentials() -> tuple[list[str], str]:
     candidates = _bot_candidates()
     secret = os.getenv("BOT_SHARED_SECRET", "")
     if not candidates or not secret:
-        raise HTTPException(status_code=503, detail="Telegram-бот ещё не настроен")
+        raise PublicationNotSent(status_code=503, detail="Telegram-бот ещё не настроен")
     return candidates, secret
 
 
 def _post(path: str, body: bytes, *, query: dict[str, Any] | None = None,
           content_type: str, timeout: int, error_detail: str,
-          expect_json: bool = True) -> dict | None:
+          expect_json: bool = True, publication: bool = False) -> dict | None:
     candidates, secret = _credentials()
     encoded_query = f"?{urlencode(query)}" if query else ""
     last_network_error: Exception | None = None
@@ -56,7 +61,14 @@ def _post(path: str, body: bytes, *, query: dict[str, Any] | None = None,
         except HTTPError as exc:
             raise HTTPException(status_code=502, detail=error_detail) from exc
         except (URLError, TimeoutError) as exc:
+            if publication and not (
+                isinstance(exc, URLError) and isinstance(exc.reason, (ConnectionRefusedError, socket.gaierror))
+            ):
+                # After a lost response, even trying a second URL can send twice.
+                raise
             last_network_error = exc
+    if publication:
+        raise PublicationNotSent(status_code=503, detail="Нет связи с Telegram-ботом") from last_network_error
     raise HTTPException(status_code=503, detail="Нет связи с Telegram-ботом") from last_network_error
 
 
@@ -72,7 +84,7 @@ def publish_pdf(pdf: io.BytesIO, audience: str, filename: str, caption: str) -> 
     return _post(
         "/internal/publish-pdf", pdf.getvalue(),
         query={"audience": audience, "filename": filename, "caption": caption},
-        content_type="application/pdf", timeout=30, error_detail="Бот не принял публикацию",
+        content_type="application/pdf", timeout=30, error_detail="Бот не принял публикацию", publication=True,
     ) or {}
 
 
@@ -126,7 +138,7 @@ def publish_student_package(
     return _post(
         "/internal/publish-student-package", payload.getvalue(),
         content_type="application/zip", timeout=120,
-        error_detail="Бот не принял пакет публикации",
+        error_detail="Бот не принял пакет публикации", publication=True,
     ) or {}
 
 
