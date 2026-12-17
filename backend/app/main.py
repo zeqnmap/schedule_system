@@ -28,6 +28,8 @@ from sqlalchemy import or_, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import models, schemas, database, solver
+from .container_start import is_bootstrap_password_configured
+from .services.database_backup import backup_lifespan
 from .services.pdf_service import PdfService
 from .services.schedule_validation import entry_room_names
 from .services.teacher_workload import summarize_workload, scheduled_week_workload
@@ -90,7 +92,6 @@ def validate_security_configuration() -> None:
         return
     insecure = {
         "SESSION_SECRET": {"", "change-this-session-secret"},
-        "ADMIN_PASSWORD": {"", "change-me-now"},
         "BOT_SHARED_SECRET": {""},
     }
     invalid = [name for name, rejected in insecure.items() if os.getenv(name, "") in rejected]
@@ -108,7 +109,7 @@ configure_security(os.getenv("SESSION_SECRET", "change-this-session-secret"))
 
 require_current()
 
-app = FastAPI(title="Schedule System API")
+app = FastAPI(title="Schedule System API", lifespan=backup_lifespan)
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -192,7 +193,13 @@ async def protect_site(request: Request, call_next):
         finally:
             db.close()
     response = await call_next(request)
-    if audit_user_id and request.method not in {"GET", "HEAD", "OPTIONS"} and request.url.path not in {"/auth/logout"}:
+    path = request.url.path
+    generation_request = path == "/generate_schedule/stream" or (
+        path.startswith("/generation-jobs/") and path.endswith("/cancel")
+    )
+    # The generation thread records its progress itself. Request auditing must
+    # not compete for SQLite's write lock before a stream or cancellation replies.
+    if audit_user_id and request.method not in {"GET", "HEAD", "OPTIONS"} and path != "/auth/logout" and not generation_request:
         audit_db = database.SessionLocal()
         try:
             write_audit(audit_db, audit_user_id, "request", request.method, request.url.path, response.status_code)
@@ -227,9 +234,12 @@ def bootstrap_admin():
     db = database.SessionLocal()
     try:
         if db.query(models.User).count() == 0:
+            password = os.getenv("ADMIN_PASSWORD", "")
+            if not is_bootstrap_password_configured(password):
+                raise RuntimeError("Для создания первого владельца задайте собственный ADMIN_PASSWORD.")
             db.add(models.User(
                 login=os.getenv("ADMIN_LOGIN", "admin").strip(),
-                password_hash=hash_password(os.getenv("ADMIN_PASSWORD", "change-me-now")),
+                password_hash=hash_password(password),
                 role=OWNER_ROLE,
                 is_admin=True,
             ))
@@ -507,6 +517,61 @@ def read_academic_years(db: Session = Depends(database.get_db)):
     return db.query(models.AcademicYear).order_by(models.AcademicYear.start_date.desc(), models.AcademicYear.id.desc()).all()
 
 
+def set_active_academic_year(db: Session, year_id: int) -> None:
+    db.query(models.AcademicYear).filter(
+        or_(models.AcademicYear.id == year_id, models.AcademicYear.is_active.is_(True)),
+    ).update({models.AcademicYear.is_active: models.AcademicYear.id == year_id}, synchronize_session=False)
+
+
+def ensure_lessons_fit_calendar(lessons, year, start_date: date, end_date: date, scope: str) -> None:
+    for lesson in lessons.yield_per(500):
+        lesson_date = lesson.schedule_date
+        if lesson_date is None and lesson.week_number and lesson.day_of_week:
+            lesson_date = solver.calendar_date_for_slot(year, lesson.week_number, lesson.day_of_week - 1)
+        if lesson_date is None:
+            raise HTTPException(status_code=409, detail=f"Не удалось определить дату занятия №{lesson.id}. Проверьте расписание перед изменением дат.")
+        if not start_date <= lesson_date <= end_date:
+            group = lesson.group.number if lesson.group else lesson.group_id
+            raise HTTPException(
+                status_code=409,
+                detail=f"Занятие №{lesson.id} группы {group} от {lesson_date:%d.%m.%Y} окажется за пределами {scope}.",
+            )
+
+
+def validate_academic_year_dates(db: Session, year: models.AcademicYear, start_date: date, end_date: date) -> None:
+    terms_query = db.query(models.GroupTerm).filter_by(academic_year_id=year.id)
+    lessons = db.query(models.ScheduleEntry).filter(or_(
+        models.ScheduleEntry.academic_year_id == year.id,
+        models.ScheduleEntry.term_id.in_(terms_query.with_entities(models.GroupTerm.id)),
+    ))
+    archives = db.query(models.ArchivedWeek).filter_by(academic_year_id=year.id, is_archived=True)
+    week_start_changed = start_date - timedelta(days=start_date.weekday()) != solver.calendar_date_for_slot(year, 1, 0)
+    if week_start_changed and (
+        lessons.with_entities(models.ScheduleEntry.id).first() or archives.with_entities(models.ArchivedWeek.id).first()
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Новое начало учебного года изменит нумерацию недель. В году есть занятия или архивные недели, поэтому требуется отдельный пересчёт расписания.",
+        )
+    ensure_lessons_fit_calendar(lessons, year, start_date, end_date, "учебного года")
+
+    last_week = calendar_week_for_date(start_date, end_date)
+    outside_archive = archives.filter(models.ArchivedWeek.week_number > last_week).first()
+    if outside_archive:
+        raise HTTPException(status_code=409, detail=f"Архивная неделя №{outside_archive.week_number} окажется за пределами учебного года.")
+
+    for term in terms_query:
+        term_start = term.start_date or max(year.start_date, solver.calendar_date_for_slot(year, term.start_week, 0))
+        term_end = term.end_date or min(year.end_date, solver.calendar_date_for_slot(year, term.start_week + term.weeks - 1, 6))
+        if not start_date <= term_start <= term_end <= end_date:
+            group = term.group.number if term.group else term.group_id
+            raise HTTPException(status_code=409, detail=f"Семестр «{term.name}» группы {group} окажется за пределами учебного года.")
+        if week_start_changed:
+            term.start_week = calendar_week_for_date(start_date, term_start)
+            term.weeks = calendar_week_for_date(start_date, term_end) - term.start_week + 1
+            term.start_date, term.end_date = term_start, term_end
+
+
 @app.post("/academic-years/", response_model=schemas.AcademicYearOut)
 def create_academic_year(data: schemas.AcademicYearCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     name = data.name.strip()
@@ -523,16 +588,21 @@ def create_academic_year(data: schemas.AcademicYearCreate, _: models.User = Depe
 
 @app.put("/academic-years/{year_id}", response_model=schemas.AcademicYearOut)
 def update_academic_year(year_id: int, data: schemas.AcademicYearCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().execute(text("BEGIN IMMEDIATE"))
     year = db.query(models.AcademicYear).filter_by(id=year_id).first()
     if not year: raise HTTPException(status_code=404, detail="Учебный год не найден")
     if data.end_date < data.start_date: raise HTTPException(status_code=400, detail="Дата окончания раньше даты начала")
     duplicate = db.query(models.AcademicYear).filter(models.AcademicYear.name == data.name.strip(), models.AcademicYear.id != year_id).first()
     if duplicate: raise HTTPException(status_code=409, detail="Такой учебный год уже существует")
-    if data.is_active:
-        db.query(models.AcademicYear).filter(models.AcademicYear.id != year_id).update(
-            {models.AcademicYear.is_active: False}, synchronize_session=False,
-        )
-    year.name, year.start_date, year.end_date, year.is_active = data.name.strip(), data.start_date, data.end_date, data.is_active
+    if (data.start_date, data.end_date) != (year.start_date, year.end_date):
+        validate_academic_year_dates(db, year, data.start_date, data.end_date)
+    if "is_active" in data.model_fields_set:
+        if data.is_active:
+            set_active_academic_year(db, year_id)
+        else:
+            year.is_active = False
+    year.name, year.start_date, year.end_date = data.name.strip(), data.start_date, data.end_date
     db.commit(); db.refresh(year); return year
 
 
@@ -540,8 +610,8 @@ def update_academic_year(year_id: int, data: schemas.AcademicYearCreate, _: mode
 def activate_academic_year(year_id: int, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     year = db.query(models.AcademicYear).filter_by(id=year_id).first()
     if not year: raise HTTPException(status_code=404, detail="Учебный год не найден")
-    db.query(models.AcademicYear).update({models.AcademicYear.is_active: False}, synchronize_session=False)
-    year.is_active = True; db.commit(); db.refresh(year); return year
+    set_active_academic_year(db, year_id)
+    db.commit(); db.refresh(year); return year
 
 
 @app.get("/academic-days-off/", response_model=List[schemas.AcademicDayOffOut])
@@ -829,6 +899,8 @@ def read_group_terms(group_id: Optional[int] = None, academic_year_id: Optional[
 
 @app.post("/group-terms/", response_model=schemas.GroupTermOut)
 def create_group_term(data: schemas.GroupTermCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().execute(text("BEGIN IMMEDIATE"))
     group = db.query(models.Group).filter_by(id=data.group_id).first()
     if not group or data.end_date < data.start_date or data.term_number < 1:
         raise HTTPException(status_code=400, detail="Проверьте группу, даты и номер семестра")
@@ -855,6 +927,8 @@ def create_group_term(data: schemas.GroupTermCreate, _: models.User = Depends(re
 
 @app.put("/group-terms/{term_id}", response_model=schemas.GroupTermOut)
 def update_group_term(term_id: int, data: schemas.GroupTermCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().execute(text("BEGIN IMMEDIATE"))
     term = db.query(models.GroupTerm).filter_by(id=term_id).first()
     if not term:
         raise HTTPException(status_code=404, detail="Семестр не найден")
@@ -864,8 +938,11 @@ def update_group_term(term_id: int, data: schemas.GroupTermCreate, _: models.Use
         raise HTTPException(status_code=400, detail="Семестр принадлежит другой группе или учебному году")
     year = term.academic_year
     dates_changed = (data.start_date, data.end_date) != (term.start_date, term.end_date)
-    if dates_changed and not year.start_date <= data.start_date <= data.end_date <= year.end_date:
-        raise HTTPException(status_code=400, detail="Семестр должен находиться внутри учебного года")
+    if dates_changed:
+        if not year.start_date <= data.start_date <= data.end_date <= year.end_date:
+            raise HTTPException(status_code=400, detail="Семестр должен находиться внутри учебного года")
+        lessons = db.query(models.ScheduleEntry).filter_by(term_id=term.id)
+        ensure_lessons_fit_calendar(lessons, year, data.start_date, data.end_date, "семестра")
     calculated_end = data.end_date
     overlaps = db.query(models.GroupTerm).filter(
         models.GroupTerm.id != term.id,
@@ -1309,6 +1386,7 @@ def toggle_archive_all(data: schemas.ArchivedWeekAllToggle, _: models.User = Dep
     return {"is_archived": target_state, "archived_count": len(group_ids) if target_state else 0, "total_groups": len(group_ids)}
 
 generation_lock = threading.Lock()
+generation_controls: dict[int, tuple[int, solver.GenerationControl]] = {}
 
 
 def create_generation_job(db: Session, term_number: Optional[int], user_id: Optional[int]) -> models.GenerationJob:
@@ -1326,43 +1404,15 @@ def create_generation_job(db: Session, term_number: Optional[int], user_id: Opti
 def generation_preflight(term_number: Optional[int] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, group_ids: Annotated[list[int] | None, Query()] = None, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     if term_number is not None and term_number < 1:
         raise HTTPException(status_code=400, detail="Укажите положительный номер семестра")
-    groups = db.query(models.Group).all()
-    year = solver.generation_year(db, academic_year_id)
     try:
-        date_range = solver.generation_date_range(year, start_date, end_date)
+        prepared = solver.prepare_generation(db, term_number, academic_year_id, start_date, end_date, group_ids)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
-    terms = solver.generation_terms(db, year, term_number, date_range, group_ids)
-    plans = db.query(models.CoursePlan).filter(models.CoursePlan.term_id.in_([term.id for term in terms])).all() if terms else []
-    rules = db.query(models.AlgorithmRule).filter_by(is_active=True).all()
-    errors = solver.validate_rules(groups, terms, plans, rules) if terms else []
-    group_error = solver.generation_group_error(group_ids, groups, terms, plans)
-    checks = [
-        {"key": "year", "ok": year is not None, "label": "Учебный год",
-         "detail": year.name if year else "Выберите или создайте учебный год."},
-        {"key": "groups", "ok": bool(groups) and group_error is None, "label": "Учебные группы",
-         "detail": group_error or (f"Выбрано групп: {len(set(group_ids))}" if group_ids is not None
-                                   else f"Найдено групп: {len(groups)}" if groups else "Нет учебных групп.")},
-        {"key": "terms", "ok": bool(terms) and all(term.start_date and term.end_date and term.start_date <= term.end_date for term in terms),
-         "label": "Открытые семестры", "detail": f"Найдено семестров: {len(terms)}. У каждого должны быть корректные даты." if terms else "Нет подходящих открытых семестров."},
-        {"key": "plans", "ok": bool(plans), "label": "Учебные планы", "detail": f"Назначений: {len(plans)}" if plans else "В выбранных семестрах нет учебных планов."},
-        {"key": "rules", "ok": not errors, "label": "Правила алгоритма", "detail": "Ошибок не найдено." if not errors else "\n".join(errors[:8])},
-    ]
-    if date_range and terms:
-        archived = solver.archived_generation_weeks(db, year)
-        planned_terms = solver.terms_with_auto_plans(terms, plans)
-        open_days = solver.range_has_open_days(db, year, planned_terms, groups, date_range, archived)
-        entries = solver.generation_range_entries(db, year, planned_terms, date_range, archived)
-        conflict = solver.manual_generation_conflict(entries, groups)
-        checks.extend([
-            {"key": "open_days", "ok": open_days, "label": "Учебные дни",
-             "detail": "Есть открытые учебные дни с планами для автогенерации." if open_days
-             else "В диапазоне нет открытых учебных дней с планами для автогенерации."},
-            {"key": "manual_entries", "ok": conflict is None, "label": "Ручные занятия",
-             "detail": conflict or "Выбранные открытые даты свободны от ручных занятий."},
-        ])
-    return {"ready": all(item["ok"] for item in checks), "checks": checks,
-            "max_daily_lessons": solver.MAX_LESSONS_PER_DAY}
+    return {
+        "ready": prepared.ready, "can_force": prepared.can_force, "checks": prepared.checks,
+        "max_daily_lessons": solver.MAX_LESSONS_PER_DAY,
+        "eligible_group_ids": sorted({term.group_id for term in prepared.terms}),
+    }
 
 
 @app.get("/generation-jobs")
@@ -1382,7 +1432,7 @@ def read_audit_logs(limit: int = 100, _: models.User = Depends(require_admin), d
 
 
 @app.post("/generate_schedule/", response_model=schemas.GenerateResponse)
-def trigger_generation(approve_adjustments: bool = False, term_number: Optional[int] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, group_ids: Annotated[list[int] | None, Query()] = None, current: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+def trigger_generation(approve_adjustments: bool = False, force: bool = False, term_number: Optional[int] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, group_ids: Annotated[list[int] | None, Query()] = None, current: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     if term_number is not None and term_number < 1:
         raise HTTPException(status_code=400, detail="Укажите положительный номер семестра")
     if not generation_lock.acquire(blocking=False):
@@ -1392,7 +1442,7 @@ def trigger_generation(approve_adjustments: bool = False, term_number: Optional[
     try:
         job = create_generation_job(db, term_number, current.id)
         job.status = "running"; job.started_at = utc_now(); db.commit()
-        success, msg = solver.trigger_global_generation(db, approve_adjustments=approve_adjustments, term_number=term_number, academic_year_id=academic_year_id, start_date=start_date, end_date=end_date, group_ids=group_ids)
+        success, msg = solver.trigger_global_generation(db, approve_adjustments=approve_adjustments, term_number=term_number, academic_year_id=academic_year_id, start_date=start_date, end_date=end_date, group_ids=group_ids, force=force)
         if not success:
             db.rollback()
         job = db.query(models.GenerationJob).filter_by(id=job.id).first()
@@ -1417,59 +1467,104 @@ def trigger_generation(approve_adjustments: bool = False, term_number: Optional[
         generation_lock.release()
 
 
+@app.post("/generation-jobs/{job_id}/cancel")
+def cancel_generation(job_id: int, current: models.User = Depends(require_admin)):
+    active = generation_controls.get(job_id)
+    if active is None:
+        raise HTTPException(status_code=409, detail="Эта генерация уже завершилась или недоступна для отмены.")
+    owner_id, control = active
+    if current.id != owner_id and not is_owner(current):
+        raise HTTPException(status_code=403, detail="Отменить расчёт может его автор или владелец сайта.")
+    if not control.request_cancel():
+        raise HTTPException(status_code=409, detail="Расчёт уже завершился.")
+    return {"cancel_requested": True}
+
+
 @app.post("/generate_schedule/stream")
-def stream_generation(term_number: Optional[int] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, group_ids: Annotated[list[int] | None, Query()] = None, current: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+def stream_generation(
+    term_number: Optional[int] = None, academic_year_id: Optional[int] = None,
+    start_date: Optional[date] = None, end_date: Optional[date] = None,
+    group_ids: Annotated[list[int] | None, Query()] = None, force: bool = False,
+    settings: list[schemas.GroupScheduleSetting] | None = None,
+    current: models.User = Depends(require_admin), db: Session = Depends(database.get_db),
+):
     if term_number is not None and term_number < 1:
         raise HTTPException(status_code=400, detail="Укажите положительный номер семестра")
+    if settings:
+        ids = {setting.group_id for setting in settings}
+        if len(ids) != len(settings):
+            raise HTTPException(status_code=400, detail="Группа указана несколько раз")
+        if start_date is not None or end_date is not None:
+            raise HTTPException(status_code=400, detail="При генерации по датам настройки групп не меняются.")
     if not generation_lock.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="Генерация уже выполняется")
     try:
-        job = create_generation_job(db, term_number, current.id)
+        owner_id = current.id
+        job = create_generation_job(db, term_number, owner_id)
+        job_id = job.id
     except Exception:
         try:
             db.rollback()
         finally:
             generation_lock.release()
         raise
+
+    control = solver.GenerationControl()
+    generation_controls[job_id] = (owner_id, control)
     updates = queue.Queue()
     progress_state = [0, 0]
 
     def run_generation():
-        db = None
+        worker_db = None
+        result = {"type": "result", "ok": False, "message": "Ошибка генерации расписания"}
         try:
-            db = database.SessionLocal()
-            row = db.query(models.GenerationJob).filter_by(id=job.id).first()
-            row.status = "running"; row.started_at = utc_now(); db.commit()
+            worker_db = database.SessionLocal()
+            row = worker_db.get(models.GenerationJob, job_id)
+            row.status = "running"
+            row.started_at = utc_now()
+            write_audit(worker_db, owner_id, "request", "POST", "/generate_schedule/stream", 200)
+            worker_db.commit()
+
             def report(completed, total):
                 progress_state[:] = [completed, total]
                 updates.put({"type": "progress", "completed": completed, "total": total})
 
-            success, message = solver.trigger_global_generation(db, term_number=term_number, progress=report, academic_year_id=academic_year_id, start_date=start_date, end_date=end_date, group_ids=group_ids)
+            success, message = solver.trigger_global_generation(
+                worker_db, term_number=term_number, progress=report, academic_year_id=academic_year_id,
+                start_date=start_date, end_date=end_date, group_ids=group_ids, force=force,
+                control=control, group_settings=settings,
+            )
+            cancelled = control.finish()
+            if cancelled:
+                success, message = False, solver.CANCELLED_GENERATION
             if not success:
-                db.rollback()
-            row = db.query(models.GenerationJob).filter_by(id=job.id).first()
-            row.status = "completed" if success else "failed"
+                worker_db.rollback()
+            row = worker_db.get(models.GenerationJob, job_id)
+            row.status = "cancelled" if cancelled else "completed" if success else "failed"
             row.completed, row.total = progress_state
-            row.message = message; row.finished_at = utc_now()
-            db.commit()
-            updates.put({"type": "result", "ok": success, "message": message})
+            row.message, row.finished_at = message, utc_now()
+            worker_db.commit()
+            result = {"type": "result", "ok": success, "cancelled": cancelled, "message": message}
         except Exception:
             logging.exception("Schedule generation failed")
-            if db is not None:
+            if worker_db is not None:
                 try:
-                    db.rollback()
-                    row = db.query(models.GenerationJob).filter_by(id=job.id).first()
+                    worker_db.rollback()
+                    row = worker_db.get(models.GenerationJob, job_id)
                     if row:
-                        row.status = "failed"; row.message = "Ошибка генерации расписания"; row.finished_at = utc_now(); db.commit()
+                        row.status = "failed"
+                        row.message, row.finished_at = result["message"], utc_now()
+                        worker_db.commit()
                 except Exception:
                     logging.exception("Failed to record schedule generation failure")
-            updates.put({"type": "result", "ok": False, "message": "Ошибка генерации расписания"})
         finally:
             try:
-                if db is not None:
-                    db.close()
+                if worker_db is not None:
+                    worker_db.close()
             finally:
+                generation_controls.pop(job_id, None)
                 generation_lock.release()
+                updates.put(result)
 
     def events():
         while True:
@@ -1478,16 +1573,18 @@ def stream_generation(term_number: Optional[int] = None, academic_year_id: Optio
             if update["type"] == "result":
                 break
 
-    updates.put({"type": "job", "job_id": job.id})
+    updates.put({"type": "job", "job_id": job_id})
     try:
         threading.Thread(target=run_generation, name="elunavi-generation", daemon=True).start()
     except Exception:
         try:
-            job.status = "failed"; job.message = "Не удалось запустить генерацию"; job.finished_at = utc_now()
+            job.status = "failed"
+            job.message, job.finished_at = "Не удалось запустить генерацию", utc_now()
             db.commit()
         except Exception:
             logging.exception("Failed to record schedule generation startup failure")
         finally:
+            generation_controls.pop(job_id, None)
             generation_lock.release()
         raise
     return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -2328,13 +2425,23 @@ def is_teacher_on_date_vacation(teacher_id: int, academic_year_id: Optional[int]
     ).first() is not None
 
 
-def validate_schedule_conflicts(data: schemas.ScheduleEntryCreate, db: Session, exclude_entry_id: Optional[int] = None):
-    target_date = entry_calendar_date(data, db)
-    if data.term_id and target_date:
+def validate_schedule_entry(data: schemas.ScheduleEntryCreate, db: Session, exclude_entry_id: Optional[int] = None):
+    term = None
+    if data.term_id is not None:
         term = db.query(models.GroupTerm).filter_by(id=data.term_id, group_id=data.group_id).first()
-        if term and (target_date < term.start_date or target_date > term.end_date):
+        if term is None:
+            raise HTTPException(status_code=400, detail="Выбранный семестр не принадлежит этой группе")
+        if data.academic_year_id not in (None, term.academic_year_id):
+            raise HTTPException(status_code=400, detail="Выбранный семестр относится к другому учебному году")
+        data.academic_year_id = term.academic_year_id
+
+    ensure_week_editable(data.group_id, data.week_number, data.academic_year_id, db)
+    target_date = entry_calendar_date(data, db)
+    data.schedule_date = target_date
+    if term and target_date:
+        if target_date < term.start_date or target_date > term.end_date:
             raise HTTPException(status_code=409, detail="Дата занятия находится за пределами выбранного семестра")
-        if term and term.weekly_hours_limit is not None:
+        if term.weekly_hours_limit is not None:
             lessons = db.query(models.ScheduleEntry).filter_by(
                 term_id=term.id, group_id=term.group_id, week_number=data.week_number,
             )
@@ -2442,12 +2549,7 @@ def validate_schedule_conflicts(data: schemas.ScheduleEntryCreate, db: Session, 
 def create_schedule_entry(entry_data: schemas.ScheduleEntryCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     if db.get_bind().dialect.name == "sqlite":
         db.connection().execute(text("BEGIN IMMEDIATE"))
-    if entry_data.term_id:
-        term = db.query(models.GroupTerm).filter_by(id=entry_data.term_id, group_id=entry_data.group_id).first()
-        if term: entry_data.academic_year_id = term.academic_year_id
-    ensure_week_editable(entry_data.group_id, entry_data.week_number, entry_data.academic_year_id, db)
-    entry_data.schedule_date = entry_calendar_date(entry_data, db)
-    validate_schedule_conflicts(entry_data, db)
+    validate_schedule_entry(entry_data, db)
     new_entry = models.ScheduleEntry(**entry_data.model_dump())
     db.add(new_entry)
     db.commit()
@@ -2462,12 +2564,7 @@ def update_schedule_entry(entry_id: int, update_data: schemas.ScheduleEntryUpdat
     if not entry:
         raise HTTPException(status_code=404, detail="Занятие не найдено")
     ensure_week_editable(entry.group_id, entry.week_number, entry.academic_year_id, db)
-    if update_data.term_id:
-        term = db.query(models.GroupTerm).filter_by(id=update_data.term_id, group_id=update_data.group_id).first()
-        if term: update_data.academic_year_id = term.academic_year_id
-    ensure_week_editable(update_data.group_id, update_data.week_number, update_data.academic_year_id, db)
-    update_data.schedule_date = entry_calendar_date(update_data, db)
-    validate_schedule_conflicts(update_data, db, exclude_entry_id=entry_id)
+    validate_schedule_entry(update_data, db, exclude_entry_id=entry_id)
     for key, value in update_data.model_dump().items(): setattr(entry, key, value)
     entry.is_generated = False
     db.commit()

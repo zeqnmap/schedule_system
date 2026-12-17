@@ -1,0 +1,129 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { JSDOM } = require('jsdom');
+
+const yearKey = 'elunavi-academic-year-id';
+const years = [
+  { id: 8, name: '2026–2027', is_active: true, start_date: '2026-09-01', end_date: '2027-08-31' },
+  { id: 7, name: '2025–2026', is_active: false, start_date: '2025-09-01', end_date: '2026-08-31' },
+];
+const wait = () => new Promise(resolve => setImmediate(resolve));
+const respond = data => ({ ok: true, json: async () => data });
+
+function mountPage(t, page, fetch, setup = () => {}) {
+  const dom = new JSDOM(fs.readFileSync(`frontend/html/${page}.html`, 'utf8'), {
+    url: `http://localhost/html/${page}.html`, runScripts: 'outside-only',
+  });
+  t.after(() => dom.window.close());
+  const { window } = dom;
+  window.fetch = fetch;
+  setup(window);
+  const assets = ['vendor/vue.runtime.global.prod.js', 'vendor/templates.js', 'js/searchable-select.js', `js/${page}.js`];
+  window.eval(assets.map(path => fs.readFileSync(`frontend/${path}`, 'utf8')).join('\n;\n'));
+  return window;
+}
+
+test('calendar loads the selected year locally and leaves the server default untouched', async t => {
+  const requests = [];
+  const fetch = async (url, options) => {
+    requests.push({ url, method: options?.method || 'GET' });
+    if (url === '/academic-years/') return respond(years);
+    if (url === '/groups/') return respond([{ id: 11, number: 345 }]);
+    if (url.startsWith('/group-terms/?academic_year_id=')) {
+      const year = years.find(item => url.endsWith(`=${item.id}`));
+      return respond([{ id: year.id + 10, group_id: 11, term_number: 1, name: year.name,
+        start_week: 1, weeks: 8, start_date: year.start_date, end_date: year.end_date }]);
+    }
+    return respond([]);
+  };
+  const current = mountPage(t, 'index', fetch);
+  const other = mountPage(t, 'index', fetch);
+  const yearSelect = window => window.document.querySelector('#schedule-academic-year');
+  await wait();
+  assert.equal(yearSelect(current).value, '8');
+
+  const select = yearSelect(current);
+  select.value = '7';
+  select.dispatchEvent(new current.Event('change', { bubbles: true }));
+  await wait();
+
+  assert.equal(select.value, '7');
+  assert.equal(current.document.querySelector('input[type="date"]').value, '2025-09-01');
+  assert.equal(current.localStorage.getItem(yearKey), '7');
+  assert.equal(yearSelect(other).value, '8');
+  assert.equal(other.localStorage.getItem(yearKey), null);
+  assert.ok(requests.some(req => req.url === '/course_plans/?academic_year_id=7'));
+  assert.ok(requests.some(req => req.url === '/schedule/?week_number=1&academic_year_id=7'));
+  assert.ok(requests.every(req => req.method === 'GET'));
+
+  const reopened = mountPage(t, 'index', fetch, window => window.localStorage.setItem(yearKey, '7'));
+  await wait();
+  assert.equal(yearSelect(reopened).value, '7');
+});
+
+test('editing a year keeps its active status and activation is a separate confirmed action', async t => {
+  const requests = [];
+  const confirmations = [];
+  let confirmed = false;
+  const window = mountPage(t, 'academic_years', async (url, options) => {
+    if (options?.method) requests.push({ url, method: options.method, body: options.body });
+    return respond(url === '/academic-years/' ? years : []);
+  }, window => {
+    window.confirm = message => {
+      confirmations.push(message);
+      return confirmed;
+    };
+    window.localStorage.setItem(yearKey, '8');
+  });
+  await wait();
+  const oldYear = Array.from(window.document.querySelectorAll('article')).find(card => card.textContent.includes(years[1].name));
+  const button = label => Array.from(oldYear.querySelectorAll('button')).find(item => item.textContent === label);
+  button('Изменить').click();
+  await wait();
+  window.document.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  await wait();
+  assert.equal(requests[0].method, 'PUT');
+  assert.equal(requests[0].url, '/academic-years/7');
+  assert.equal(Object.hasOwn(JSON.parse(requests[0].body), 'is_active'), false);
+
+  button('Сделать активным').click();
+  assert.equal(requests.length, 1);
+  confirmed = true;
+  button('Сделать активным').click();
+  await wait();
+  assert.match(confirmations[0], /для всех/);
+  assert.deepEqual(requests[1], { url: '/academic-years/7/activate', method: 'POST', body: undefined });
+  assert.equal(window.localStorage.getItem(yearKey), '8');
+});
+
+test('calendar conflicts appear next to the year and semester forms', async t => {
+  const yearConflict = 'Новое начало учебного года изменит нумерацию недель.';
+  const termConflict = 'Занятие №1 группы 345 от 01.09.2026 окажется за пределами семестра.';
+  const reject = detail => ({ ok: false, status: 409, json: async () => ({ detail }) });
+  const window = mountPage(t, 'academic_years', async (url, options) => {
+    if (url === '/academic-years/') return respond(years);
+    if (url === '/groups/') return respond([{ id: 11, number: 345 }]);
+    if (url === '/group-terms/?academic_year_id=8') {
+      return respond([{ id: 18, group_id: 11, academic_year_id: 8, term_number: 1, name: 'Осенний семестр',
+        start_date: '2026-09-01', end_date: '2026-12-30', weeks: 18 }]);
+    }
+    if (options?.method === 'PUT') return reject(url === '/academic-years/8' ? yearConflict : termConflict);
+    return respond([]);
+  });
+
+  await wait();
+  const edit = text => Array.from(window.document.querySelectorAll('article'))
+    .find(card => card.textContent.includes(text)).querySelector('button').click();
+  edit(years[0].name);
+  await wait();
+  window.document.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  await wait();
+  assert.equal(window.document.querySelector('form + [role="alert"]').textContent, yearConflict);
+
+  edit('Осенний семестр');
+  await wait();
+  Array.from(window.document.querySelectorAll('button')).find(button => button.textContent === 'Сохранить даты').click();
+  await wait();
+  assert.equal(window.document.querySelector('#term-date-error[role="alert"]').textContent, termConflict);
+});

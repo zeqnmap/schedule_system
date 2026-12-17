@@ -2,7 +2,6 @@ services:
   api:
     build:
       context: .
-      network: host
     ports:
       - "${ELUNAVI_BIND_ADDRESS:-0.0.0.0}:${ELUNAVI_PORT:-80}:8000"
     volumes:
@@ -10,12 +9,13 @@ services:
         source: ${ELUNAVI_DATA_DIR:-./data}
         target: /app/data
         bind:
-          create_host_path: false
+          create_host_path: ${ELUNAVI_DEMO:-false}
     environment:
       SCHEDULE_DATABASE_URL: sqlite:////app/data/schedule.db
       APP_ENV: production
       ADMIN_LOGIN: ${ADMIN_LOGIN:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ELUNAVI_DEMO: ${ELUNAVI_DEMO:-false}
       SESSION_SECRET: ${SESSION_SECRET:-}
       BOT_SHARED_SECRET: ${BOT_SHARED_SECRET:-}
       BOT_BROADCAST_URL: ${BOT_BROADCAST_URL:-}
