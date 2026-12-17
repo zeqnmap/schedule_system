@@ -8,6 +8,7 @@ from hashlib import sha256
 import secrets
 import threading
 from collections import Counter, defaultdict
+from contextlib import ExitStack, asynccontextmanager
 from datetime import date, timedelta, datetime, timezone
 from pathlib import Path
 from typing import Annotated, List, Optional
@@ -116,7 +117,19 @@ configure_security(os.getenv("SESSION_SECRET", "change-this-session-secret"))
 
 require_current()
 
-app = FastAPI(title="Schedule System API", lifespan=backup_lifespan)
+@asynccontextmanager
+async def application_lifespan(app: FastAPI):
+    with database.SessionLocal() as db:
+        lock = acquire_generation_lock(db)
+        if lock is not None:
+            with lock:
+                interrupt_unfinished_generation_jobs(db)
+                db.commit()
+    async with backup_lifespan(app):
+        yield
+
+
+app = FastAPI(title="Schedule System API", lifespan=application_lifespan)
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -1415,7 +1428,42 @@ generation_lock = threading.Lock()
 generation_controls: dict[int, tuple[int, solver.GenerationControl]] = {}
 
 
+def acquire_generation_lock(db: Session) -> ExitStack | None:
+    with ExitStack() as stack:
+        if not generation_lock.acquire(blocking=False):
+            return None
+        stack.callback(generation_lock.release)
+
+        url = db.get_bind().url
+        if url.get_backend_name() == "sqlite" and url.database not in (None, "", ":memory:"):
+            import fcntl
+
+            # The file descriptor stays locked from job creation through the
+            # final commit, even if another API process starts in that window.
+            database_path = Path(url.database).resolve()
+            lock_path = database_path.with_name(f".{database_path.name}.generation.lock")
+            lock = stack.enter_context(lock_path.open("ab"))
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return None
+        return stack.pop_all()
+
+
+def interrupt_unfinished_generation_jobs(db: Session) -> None:
+    """Reconcile the job history only while holding the generation lock."""
+    db.query(models.GenerationJob).filter(models.GenerationJob.status.in_(("queued", "running"))).update(
+        {
+            "status": "interrupted",
+            "message": "Генерация прервана до завершения.",
+            "finished_at": utc_now(),
+        },
+        synchronize_session=False,
+    )
+
+
 def create_generation_job(db: Session, term_number: Optional[int], user_id: Optional[int]) -> models.GenerationJob:
+    interrupt_unfinished_generation_jobs(db)
     job = models.GenerationJob(
         term_number=term_number, status="queued", created_by=user_id,
         created_at=utc_now(), completed=0, total=0,
@@ -1467,7 +1515,8 @@ def read_audit_logs(limit: int = 100, _: models.User = Depends(require_admin), d
 def trigger_generation(approve_adjustments: bool = False, force: bool = False, term_number: Optional[int] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, group_ids: Annotated[list[int] | None, Query()] = None, current: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     if term_number is not None and term_number < 1:
         raise HTTPException(status_code=400, detail="Укажите положительный номер семестра")
-    if not generation_lock.acquire(blocking=False):
+    lock = acquire_generation_lock(db)
+    if lock is None:
         raise HTTPException(status_code=409, detail="Генерация уже выполняется")
     job = None
     result_recorded = False
@@ -1496,7 +1545,7 @@ def trigger_generation(approve_adjustments: bool = False, force: bool = False, t
                 logging.exception("Failed to record schedule generation failure")
         raise
     finally:
-        generation_lock.release()
+        lock.close()
 
 
 @app.post("/generation-jobs/{job_id}/cancel")
@@ -1528,7 +1577,8 @@ def stream_generation(
             raise HTTPException(status_code=400, detail="Группа указана несколько раз")
         if start_date is not None or end_date is not None:
             raise HTTPException(status_code=400, detail="При генерации по датам настройки групп не меняются.")
-    if not generation_lock.acquire(blocking=False):
+    lock = acquire_generation_lock(db)
+    if lock is None:
         raise HTTPException(status_code=409, detail="Генерация уже выполняется")
     try:
         owner_id = current.id
@@ -1538,7 +1588,7 @@ def stream_generation(
         try:
             db.rollback()
         finally:
-            generation_lock.release()
+            lock.close()
         raise
 
     control = solver.GenerationControl()
@@ -1599,7 +1649,7 @@ def stream_generation(
                     worker_db.close()
             finally:
                 generation_controls.pop(job_id, None)
-                generation_lock.release()
+                lock.close()
                 updates.put(result)
 
     def events():
@@ -1621,7 +1671,7 @@ def stream_generation(
             logging.exception("Failed to record schedule generation startup failure")
         finally:
             generation_controls.pop(job_id, None)
-            generation_lock.release()
+            lock.close()
         raise
     return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 

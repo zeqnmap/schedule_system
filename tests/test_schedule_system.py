@@ -814,6 +814,63 @@ class ScheduleSystemTests(unittest.TestCase):
                 else:
                     self.assertEqual(retry.json()['status'], 'success')
 
+    def test_startup_marks_unfinished_generation_jobs_as_interrupted(self):
+        item = self.fixture()
+        self.db.add(models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            subject_name="Сохранённое расписание", week_number=1, day_of_week=2, time_slot=1,
+        ))
+        begun = main.utc_now()
+        for status in ("queued", "running", "completed", "failed", "cancelled"):
+            self.db.add(models.GenerationJob(
+                status=status, created_at=begun, started_at=begun if status == "running" else None,
+                finished_at=begun if status in {"completed", "failed", "cancelled"} else None,
+                completed=1, total=3, message=status,
+            ))
+        self.db.commit()
+        schedule = models.ScheduleEntry.__table__
+        previous_rows = self.db.execute(schedule.select()).all()
+
+        with patch.dict(os.environ, {"APP_ENV": ""}):
+            with TestClient(main.app):
+                pass
+        self.db.expire_all()
+        jobs = self.db.query(models.GenerationJob).order_by(models.GenerationJob.id).all()
+        self.assertEqual([job.status for job in jobs], ["interrupted", "interrupted", "completed", "failed", "cancelled"])
+        self.assertTrue(all(job.finished_at >= begun for job in jobs[:2]))
+        self.assertEqual((jobs[1].started_at, jobs[1].completed, jobs[1].total), (begun, 1, 3))
+        self.assertEqual([(job.message, job.finished_at) for job in jobs[2:]], [(job.status, begun) for job in jobs[2:]])
+        previous_finish = jobs[0].finished_at
+        with patch.dict(os.environ, {"APP_ENV": ""}):
+            with TestClient(main.app):
+                pass
+        self.db.refresh(jobs[0])
+        self.assertEqual(jobs[0].finished_at, previous_finish)
+        self.assertEqual(self.db.execute(schedule.select()).all(), previous_rows)
+
+    def test_startup_preserves_jobs_while_another_worker_holds_the_generation_lock(self):
+        import fcntl
+
+        self.db.add(models.GenerationJob(status="running", created_at=main.utc_now()))
+        self.db.commit()
+        database_path = Path(self.engine.url.database)
+        with database_path.with_name(f".{database_path.name}.generation.lock").open("ab") as other_worker:
+            fcntl.flock(other_worker, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with patch.dict(os.environ, {"APP_ENV": ""}):
+                with TestClient(main.app):
+                    pass
+            self.assertEqual(self.client.post("/generate_schedule/").status_code, 409)
+            self.assertEqual(self.client.post("/generate_schedule/stream").status_code, 409)
+            self.assertEqual(self.db.query(models.GenerationJob).one().status, "running")
+
+        item = self.fixture()
+        item.plan.max_weekly_hours = 2
+        self.db.commit()
+        response = self.client.post("/generate_schedule/")
+        self.assertEqual(response.status_code, 200, response.text)
+        jobs = self.db.query(models.GenerationJob).order_by(models.GenerationJob.id).all()
+        self.assertEqual([job.status for job in jobs], ["interrupted", "completed"])
+
     def test_stream_generation_lock_released_when_thread_cannot_start(self):
         with patch.object(main.threading.Thread, "start", side_effect=RuntimeError("thread failure")):
             with self.assertRaisesRegex(RuntimeError, "thread failure"):
