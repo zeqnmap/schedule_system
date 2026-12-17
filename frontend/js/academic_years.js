@@ -14,8 +14,25 @@ createApp({ render: window.elunaviRenders["academic_years.html"], setup() {
     const loadDaysOff=async()=>{if(!activeYearId.value)return;const r=await fetch(`/academic-days-off/?academic_year_id=${activeYearId.value}`);if(r.ok)daysOff.value=await r.json()};
     const load=async()=>{const [a,b]=await Promise.all([fetch('/academic-years/'),fetch('/groups/')]);if(a.ok)years.value=await a.json();if(b.ok){groups.value=await b.json();if(!selectedGroupId.value)selectedGroupId.value=groups.value[0]?.id||null}if(!calendarMonth.value&&activeYear.value)calendarMonth.value=activeYear.value.start_date.slice(0,7);await Promise.all([loadTerms(),loadDaysOff()])};
     const failed=async r=>{const d=await r.json().catch(()=>({}));errorMessage.value=d.detail||'Не удалось сохранить изменения'};
-    const save=async()=>{const r=await fetch(editingId.value?`/academic-years/${editingId.value}`:'/academic-years/',{method:editingId.value?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form.value,is_active:true})});if(!r.ok)return failed(r);const y=await r.json();localStorage.setItem('elunavi-academic-year-id',String(y.id));reset();await load()};
-    const activate=async y=>{const r=await fetch(`/academic-years/${y.id}/activate`,{method:'POST'});if(r.ok){localStorage.setItem('elunavi-academic-year-id',String(y.id));calendarMonth.value=y.start_date.slice(0,7);await load()}};
+    const save = async () => {
+        const yearId = editingId.value;
+        const data = yearId ? form.value : { ...form.value, is_active: years.value.length === 0 };
+        const response = await fetch(yearId ? `/academic-years/${yearId}` : '/academic-years/', {
+            method: yearId ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data),
+        });
+        if (!response.ok) return failed(response);
+        reset();
+        await load();
+    };
+    const activate = async year => {
+        if (!confirm(`Сделать «${year.name}» активным учебным годом для всех?`)) return;
+        errorMessage.value = '';
+        const response = await fetch(`/academic-years/${year.id}/activate`, { method: 'POST' });
+        if (!response.ok) return failed(response);
+        calendarMonth.value = year.start_date.slice(0, 7);
+        await load();
+    };
     const addTerm=async()=>{const n=Math.max(0,...groupTerms.value.map(term=>term.term_number))+1;if(!selectedGroupId.value||!termForm.value.start_date||!termForm.value.end_date||!activeYearId.value)return;const r=await fetch('/group-terms/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({group_id:selectedGroupId.value,academic_year_id:activeYearId.value,term_number:n,name:`${n} семестр`,...termForm.value,weekly_hours_limit:termForm.value.weekly_hours_limit || null})});if(!r.ok)return failed(r);termForm.value={start_date:'',end_date:'',weekly_hours_limit:null};await loadTerms()};
     const lockTerm=async t=>{if(!confirm(`Завершить ${t.name}?`))return;const r=await fetch(`/group-terms/${t.id}/lock`,{method:'POST'});if(r.ok)await loadTerms()};
     const editTerm=t=>{termForm.value={start_date:t.start_date,end_date:t.end_date,weekly_hours_limit:t.weekly_hours_limit};editingTermId.value=t.id};

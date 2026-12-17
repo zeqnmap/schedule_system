@@ -2,6 +2,7 @@ const { createApp, ref, computed, onMounted, watch, nextTick } = Vue;
 createApp({ render: window.elunaviRenders["index.html"], setup() {
     const groups = ref([]), teachers = ref([]), rooms = ref([]), plans = ref([]), schedule = ref([]), allSchedule = ref([]), curatorHours = ref([]), curatorOverrides = ref([]), daysOff = ref([]), groupBreakDays = ref([]), terms = ref([]), academicYears = ref([]);
     const selectedAcademicYearId = ref(Number(localStorage.getItem('elunavi-academic-year-id')) || null);
+    const academicYearLoading = ref(true);
     const selectedGroupId = ref(null), selectedTermId = ref(null), selectedWeek = ref(1), selectedDate = ref(''), isArchived = ref(false), isArchivedAll = ref(false), isGenerating = ref(false);
     const generationProgress = ref(0), generationCompleted = ref(0), generationTotal = ref(0), generationNotice = ref(null), generationPreflight = ref(null), preflightLoading = ref(false);
     watch(isGenerating, active => document.body.classList.toggle('generation-active', active));
@@ -74,46 +75,115 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
     const overlapTeacherIds = computed(() => slotOptions.value.overlap_plans?.[selectedPlanId.value] || []);
     const loadCuratorOverrides = async () => { if (!selectedGroupId.value) { curatorOverrides.value = []; return; } const response = await fetch(`/group-curator-hour-overrides/?group_id=${selectedGroupId.value}`); curatorOverrides.value = response.ok ? await response.json() : []; };
     const loadCalendarBlocks = async () => {
-        if (!selectedAcademicYearId.value || !selectedGroupId.value) { daysOff.value = []; groupBreakDays.value = []; return; }
+        const yearId = selectedAcademicYearId.value, groupId = selectedGroupId.value;
+        if (!yearId || !groupId) { daysOff.value = []; groupBreakDays.value = []; return; }
         const [daysResponse, breaksResponse] = await Promise.all([
-            fetch(`/academic-days-off/?academic_year_id=${selectedAcademicYearId.value}`),
-            fetch(`/group-break-days/?group_id=${selectedGroupId.value}&academic_year_id=${selectedAcademicYearId.value}`),
+            fetch(`/academic-days-off/?academic_year_id=${yearId}`),
+            fetch(`/group-break-days/?group_id=${groupId}&academic_year_id=${yearId}`),
         ]);
-        daysOff.value = daysResponse.ok ? await daysResponse.json() : [];
-        groupBreakDays.value = breaksResponse.ok ? await breaksResponse.json() : [];
+        const [yearDaysOff, groupDaysOff] = await Promise.all([
+            daysResponse.ok ? daysResponse.json() : [], breaksResponse.ok ? breaksResponse.json() : [],
+        ]);
+        if (yearId !== selectedAcademicYearId.value || groupId !== selectedGroupId.value) return;
+        daysOff.value = yearDaysOff;
+        groupBreakDays.value = groupDaysOff;
     };
-    const fetchData = async () => { const yRes = await fetch('/academic-years/'); if (yRes.ok) { academicYears.value = await yRes.json(); if (!academicYears.value.some(y => Number(y.id) === Number(selectedAcademicYearId.value))) selectedAcademicYearId.value = academicYears.value.find(y => y.is_active)?.id || academicYears.value[0]?.id || null; } const yearParam = selectedAcademicYearId.value ? `?academic_year_id=${selectedAcademicYearId.value}` : ''; const [gRes, tRes, rRes, pRes, cRes, termRes] = await Promise.all([fetch('/groups/'), fetch('/teachers/'), fetch('/rooms/'), fetch(`/course_plans/${yearParam}`), fetch('/curator-hours/'), fetch(`/group-terms/${yearParam}`)]); if (gRes.ok) { groups.value = await gRes.json(); if (groups.value.length && !selectedGroupId.value) selectedGroupId.value = groups.value[0].id; } if (tRes.ok) teachers.value = await tRes.json(); if (rRes.ok) rooms.value = await rRes.json(); if (pRes.ok) plans.value = await pRes.json(); if (cRes.ok) curatorHours.value = await cRes.json(); if (termRes.ok) terms.value = await termRes.json(); selectedTermId.value = currentGroupTerms.value[0]?.id || null; await Promise.all([loadCuratorOverrides(), loadCalendarBlocks()]); };
-    const selectAcademicYear = async id => { if (!id || Number(id) === Number(selectedAcademicYearId.value)) return; const res = await fetch(`/academic-years/${id}/activate`, { method: 'POST' }); if (!res.ok) return; selectedAcademicYearId.value = Number(id); localStorage.setItem('elunavi-academic-year-id', String(id)); selectedTermId.value = null; await fetchData(); await fetchSchedule(); await fetchArchiveStatus(); };
+    const fetchYearData = async (yearId) => {
+        const yearParam = yearId ? `?academic_year_id=${yearId}` : '';
+        const [plansResponse, termsResponse] = await Promise.all([
+            fetch(`/course_plans/${yearParam}`), fetch(`/group-terms/${yearParam}`),
+        ]);
+        if (!plansResponse.ok || !termsResponse.ok) throw new Error('Не удалось загрузить учебный год.');
+        return Promise.all([plansResponse.json(), termsResponse.json()]);
+    };
+    const fetchData = async () => {
+        const yearResponse = await fetch('/academic-years/');
+        if (!yearResponse.ok) throw new Error('Не удалось загрузить список учебных годов.');
+        academicYears.value = await yearResponse.json();
+        if (!currentAcademicYear.value) {
+            selectedAcademicYearId.value = academicYears.value.find(year => year.is_active)?.id || academicYears.value[0]?.id || null;
+        }
+        const [gRes, tRes, rRes, cRes, [yearPlans, yearTerms]] = await Promise.all([
+            fetch('/groups/'), fetch('/teachers/'), fetch('/rooms/'), fetch('/curator-hours/'),
+            fetchYearData(selectedAcademicYearId.value),
+        ]);
+        if (gRes.ok) {
+            groups.value = await gRes.json();
+            if (groups.value.length && !selectedGroupId.value) selectedGroupId.value = groups.value[0].id;
+        }
+        if (tRes.ok) teachers.value = await tRes.json();
+        if (rRes.ok) rooms.value = await rRes.json();
+        if (cRes.ok) curatorHours.value = await cRes.json();
+        plans.value = yearPlans;
+        terms.value = yearTerms;
+        selectedTermId.value = currentGroupTerms.value[0]?.id || null;
+        await Promise.all([loadCuratorOverrides(), loadCalendarBlocks()]);
+    };
+    const selectAcademicYear = async event => {
+        const select = event.currentTarget;
+        const yearId = Number(select.value);
+        if (academicYearLoading.value || yearId === Number(selectedAcademicYearId.value)
+            || !academicYears.value.some(year => Number(year.id) === yearId)) return;
+
+        academicYearLoading.value = true;
+        errorMessage.value = '';
+        try {
+            const [yearPlans, yearTerms] = await fetchYearData(yearId);
+            selectedAcademicYearId.value = yearId;
+            localStorage.setItem('elunavi-academic-year-id', String(yearId));
+            plans.value = yearPlans;
+            terms.value = yearTerms;
+            const term = currentGroupTerms.value[0];
+            selectedTermId.value = term?.id || null;
+            selectedWeek.value = term?.start_week || 1;
+            selectedDate.value = term?.start_date || '';
+            modalMode.value = null;
+            schedule.value = [];
+            allSchedule.value = [];
+            daysOff.value = [];
+            groupBreakDays.value = [];
+            isArchived.value = false;
+            isArchivedAll.value = false;
+            await Promise.all([loadCalendarBlocks(), fetchSchedule(), fetchArchiveStatus()]);
+        } catch (error) {
+            select.value = String(selectedAcademicYearId.value || '');
+            errorMessage.value = error.message || 'Не удалось загрузить учебный год.';
+        } finally {
+            academicYearLoading.value = false;
+        }
+    };
     const fetchSchedule = async () => {
         const groupId = Number(selectedGroupId.value), termId = Number(selectedTermId.value), week = Number(selectedWeek.value);
+        const yearId = selectedAcademicYearId.value;
         const requestId = ++scheduleRequestId;
         if (!groupId || !termId) { schedule.value = []; allSchedule.value = []; return; }
         const [res, allRes] = await Promise.all([
             fetch(`/schedule/?group_id=${groupId}&week_number=${week}&term_id=${termId}`),
-            fetch(`/schedule/?week_number=${week}&academic_year_id=${selectedAcademicYearId.value || ''}`),
+            fetch(`/schedule/?week_number=${week}&academic_year_id=${yearId || ''}`),
         ]);
         const [termSchedule, weekSchedule] = await Promise.all([
             res.ok ? res.json() : [],
             allRes.ok ? allRes.json() : [],
         ]);
         // Пользователь мог уже выбрать другой семестр или дату, пока шёл запрос.
-        if (requestId !== scheduleRequestId || groupId !== Number(selectedGroupId.value) || termId !== Number(selectedTermId.value) || week !== Number(selectedWeek.value)) return;
+        if (requestId !== scheduleRequestId || yearId !== selectedAcademicYearId.value || groupId !== Number(selectedGroupId.value) || termId !== Number(selectedTermId.value) || week !== Number(selectedWeek.value)) return;
         schedule.value = termSchedule;
         allSchedule.value = weekSchedule;
     };
     const fetchArchiveStatus = async () => {
         const groupId = Number(selectedGroupId.value), week = Number(selectedWeek.value);
+        const yearId = selectedAcademicYearId.value;
         const requestId = ++archiveRequestId;
-        if (!groupId) { isArchived.value = false; isArchivedAll.value = false; return; }
+        if (!groupId || !yearId) { isArchived.value = false; isArchivedAll.value = false; return; }
         const [res, allRes] = await Promise.all([
-            fetch(`/archived-weeks/status?group_id=${groupId}&week_number=${week}&academic_year_id=${selectedAcademicYearId.value}`),
-            fetch(`/archived-weeks/status-all?week_number=${week}&academic_year_id=${selectedAcademicYearId.value}`),
+            fetch(`/archived-weeks/status?group_id=${groupId}&week_number=${week}&academic_year_id=${yearId}`),
+            fetch(`/archived-weeks/status-all?week_number=${week}&academic_year_id=${yearId}`),
         ]);
         const [groupStatus, allStatus] = await Promise.all([
             res.ok ? res.json() : null,
             allRes.ok ? allRes.json() : null,
         ]);
-        if (requestId !== archiveRequestId || groupId !== Number(selectedGroupId.value) || week !== Number(selectedWeek.value)) return;
+        if (requestId !== archiveRequestId || yearId !== selectedAcademicYearId.value || groupId !== Number(selectedGroupId.value) || week !== Number(selectedWeek.value)) return;
         isArchived.value = Boolean(groupStatus?.is_archived);
         isArchivedAll.value = Boolean(allStatus?.is_archived);
     };
@@ -153,7 +223,16 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
     });
     watch(selectedDate, value => { if (!value) return; const week = weekForDate(value); if (currentTermWeeks.value.includes(week)) selectedWeek.value = week; });
     watch(selectedWeek, () => { fetchSchedule(); fetchArchiveStatus(); });
-    onMounted(async () => { await fetchData(); await fetchSchedule(); await fetchArchiveStatus(); });
+    onMounted(async () => {
+        try {
+            await fetchData();
+            await Promise.all([fetchSchedule(), fetchArchiveStatus()]);
+        } catch (error) {
+            errorMessage.value = error.message || 'Не удалось загрузить расписание.';
+        } finally {
+            academicYearLoading.value = false;
+        }
+    });
     const getDayName = dayNum => ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'][dayNum - 1];
     const getTeacherName = id => teachers.value.find(t => t.id === id)?.name || `Преп. ${id}`;
     const getTeacherNames = entry => [entry.teacher_id, entry.teacher2_id].filter(Boolean).map(getTeacherName).join(' / ');
@@ -566,5 +645,5 @@ createApp({ render: window.elunaviRenders["index.html"], setup() {
             alert(data.job_id ? `PDF поставлен в очередь для ${queued} подписчиков. Номер рассылки: ${data.job_id}.` : `Рассылка завершена: отправлено ${data.delivered}, ошибок ${data.failed}.`);
         }
     };
-    return { groups, teachers, rooms, plans, schedule, allSchedule, curatorHours, curatorOverrides, daysOff, groupBreakDays, terms, academicYears, selectedAcademicYearId, selectAcademicYear, selectedGroupId, selectedTermId, selectedWeek, selectedDate, isArchived, isArchivedAll, isGenerating, generationProgress, generationCompleted, generationTotal, generationNotice, generationPreflight, preflightLoading, modalMode, form, selectedPlanId, selectedPlan, isOverlapPlan, overlapTeacherIds, lessonError, slotOptionsLoading, activeCardId, curatorEdit, generationScope, scopedGenerationSettings, generationGroupMode, generationGroupIds, generationGroupSearch, matchingGenerationGroups, generationGroupLabel, setGenerationGroupMode, toggleGenerationGroup, scheduleAction, scheduleAudiences, schedulePeriods, scheduleRangeError, scheduleExportParams, currentAcademicYear, groupPlans, errorMessage, currentGroupTerms, currentTermWeeks, currentTerm, selectTerm, availableTimeSlots, availableTeachers, availableTeachers2, availableRooms, availableRooms2, getDayName, getTeacherName, getTeacherNames, getRoomNames, getEntries, hasActiveEntry, curatorHourAt, hiddenCuratorHourAt, curatorTeacherName, curatorRoomName, curatorCardId, openCuratorEdit, saveCuratorEdit, removeCuratorHourFromGroup, removeCuratorHourForAllGroups, restoreCuratorHourForGroup, onPlanChange, updateRoomFromTeacher, openCreateModal, openEditModal, toggleCardActions, deleteCardEntry, saveEntry, deleteEntry, toggleArchive, toggleArchiveAll, currentGroupNumber, currentGroupWeeklyHours, currentWeekActualHours, currentGroupSemesterWeeks, showSaturday, changeWeeklyHoursPrompt, generationTerms, generationDates, setGenerationDate, generationLabel, openGenerationDialog, selectGenerationScope, generateScheduleAll, openScheduleActions, downloadScheduleAction, broadcastScheduleAction, formatDayDate, isBeforeTermStart };
+    return { groups, teachers, rooms, plans, schedule, allSchedule, curatorHours, curatorOverrides, daysOff, groupBreakDays, terms, academicYears, selectedAcademicYearId, academicYearLoading, selectAcademicYear, selectedGroupId, selectedTermId, selectedWeek, selectedDate, isArchived, isArchivedAll, isGenerating, generationProgress, generationCompleted, generationTotal, generationNotice, generationPreflight, preflightLoading, modalMode, form, selectedPlanId, selectedPlan, isOverlapPlan, overlapTeacherIds, lessonError, slotOptionsLoading, activeCardId, curatorEdit, generationScope, scopedGenerationSettings, generationGroupMode, generationGroupIds, generationGroupSearch, matchingGenerationGroups, generationGroupLabel, setGenerationGroupMode, toggleGenerationGroup, scheduleAction, scheduleAudiences, schedulePeriods, scheduleRangeError, scheduleExportParams, currentAcademicYear, groupPlans, errorMessage, currentGroupTerms, currentTermWeeks, currentTerm, selectTerm, availableTimeSlots, availableTeachers, availableTeachers2, availableRooms, availableRooms2, getDayName, getTeacherName, getTeacherNames, getRoomNames, getEntries, hasActiveEntry, curatorHourAt, hiddenCuratorHourAt, curatorTeacherName, curatorRoomName, curatorCardId, openCuratorEdit, saveCuratorEdit, removeCuratorHourFromGroup, removeCuratorHourForAllGroups, restoreCuratorHourForGroup, onPlanChange, updateRoomFromTeacher, openCreateModal, openEditModal, toggleCardActions, deleteCardEntry, saveEntry, deleteEntry, toggleArchive, toggleArchiveAll, currentGroupNumber, currentGroupWeeklyHours, currentWeekActualHours, currentGroupSemesterWeeks, showSaturday, changeWeeklyHoursPrompt, generationTerms, generationDates, setGenerationDate, generationLabel, openGenerationDialog, selectGenerationScope, generateScheduleAll, openScheduleActions, downloadScheduleAction, broadcastScheduleAction, formatDayDate, isBeforeTermStart };
 } }).component('searchable-select', SearchableSelect).mount('#app');

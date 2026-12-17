@@ -70,6 +70,40 @@ def test_demo_requires_password_before_creating_database(tmp_path, monkeypatch):
     assert not list(tmp_path.iterdir())
 
 
+def test_demo_rejects_placeholder_before_creating_database(tmp_path, monkeypatch):
+    monkeypatch.setenv('ELUNAVI_DEMO', 'true')
+    monkeypatch.setenv('ADMIN_PASSWORD', ' Change_Me ')
+    with pytest.raises(SystemExit, match='ADMIN_PASSWORD'):
+        container_start.prepare(tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
+def test_prepared_database_without_users_rejects_placeholder(tmp_path, monkeypatch):
+    path = tmp_path / 'schedule.db'
+    make_db(path)
+    with sqlite3.connect(path) as db:
+        db.execute('DELETE FROM users')
+    original = path.read_bytes()
+    monkeypatch.setenv('ADMIN_PASSWORD', 'CHANGE_ME')
+    with pytest.raises(SystemExit, match='ADMIN_PASSWORD'):
+        container_start.prepare(tmp_path)
+    assert path.read_bytes() == original
+    assert not (tmp_path / '.elunavi-session-secret').exists()
+
+
+def test_existing_users_can_start_with_stale_bootstrap_placeholder(tmp_path, monkeypatch):
+    path = tmp_path / 'schedule.db'
+    make_db(path)
+    original = path.read_bytes()
+    monkeypatch.setenv('ADMIN_PASSWORD', 'CHANGE_ME')
+    monkeypatch.setenv('SESSION_SECRET', 's' * 40)
+    monkeypatch.setenv('BOT_SHARED_SECRET', 'b' * 40)
+
+    container_start.prepare(tmp_path)
+
+    assert path.read_bytes() == original
+
+
 def test_failed_demo_seed_does_not_publish_database(tmp_path, monkeypatch):
     from backend.app import demo_data
 

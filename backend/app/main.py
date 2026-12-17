@@ -28,6 +28,8 @@ from sqlalchemy import or_, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import models, schemas, database, solver
+from .container_start import is_bootstrap_password_configured
+from .services.database_backup import backup_lifespan
 from .services.pdf_service import PdfService
 from .services.schedule_validation import entry_room_names
 from .services.teacher_workload import summarize_workload, scheduled_week_workload
@@ -90,7 +92,6 @@ def validate_security_configuration() -> None:
         return
     insecure = {
         "SESSION_SECRET": {"", "change-this-session-secret"},
-        "ADMIN_PASSWORD": {"", "change-me-now"},
         "BOT_SHARED_SECRET": {""},
     }
     invalid = [name for name, rejected in insecure.items() if os.getenv(name, "") in rejected]
@@ -108,7 +109,7 @@ configure_security(os.getenv("SESSION_SECRET", "change-this-session-secret"))
 
 require_current()
 
-app = FastAPI(title="Schedule System API")
+app = FastAPI(title="Schedule System API", lifespan=backup_lifespan)
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -227,9 +228,12 @@ def bootstrap_admin():
     db = database.SessionLocal()
     try:
         if db.query(models.User).count() == 0:
+            password = os.getenv("ADMIN_PASSWORD", "")
+            if not is_bootstrap_password_configured(password):
+                raise RuntimeError("Для создания первого владельца задайте собственный ADMIN_PASSWORD.")
             db.add(models.User(
                 login=os.getenv("ADMIN_LOGIN", "admin").strip(),
-                password_hash=hash_password(os.getenv("ADMIN_PASSWORD", "change-me-now")),
+                password_hash=hash_password(password),
                 role=OWNER_ROLE,
                 is_admin=True,
             ))
@@ -507,6 +511,12 @@ def read_academic_years(db: Session = Depends(database.get_db)):
     return db.query(models.AcademicYear).order_by(models.AcademicYear.start_date.desc(), models.AcademicYear.id.desc()).all()
 
 
+def set_active_academic_year(db: Session, year_id: int) -> None:
+    db.query(models.AcademicYear).filter(
+        or_(models.AcademicYear.id == year_id, models.AcademicYear.is_active.is_(True)),
+    ).update({models.AcademicYear.is_active: models.AcademicYear.id == year_id}, synchronize_session=False)
+
+
 @app.post("/academic-years/", response_model=schemas.AcademicYearOut)
 def create_academic_year(data: schemas.AcademicYearCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     name = data.name.strip()
@@ -528,11 +538,12 @@ def update_academic_year(year_id: int, data: schemas.AcademicYearCreate, _: mode
     if data.end_date < data.start_date: raise HTTPException(status_code=400, detail="Дата окончания раньше даты начала")
     duplicate = db.query(models.AcademicYear).filter(models.AcademicYear.name == data.name.strip(), models.AcademicYear.id != year_id).first()
     if duplicate: raise HTTPException(status_code=409, detail="Такой учебный год уже существует")
-    if data.is_active:
-        db.query(models.AcademicYear).filter(models.AcademicYear.id != year_id).update(
-            {models.AcademicYear.is_active: False}, synchronize_session=False,
-        )
-    year.name, year.start_date, year.end_date, year.is_active = data.name.strip(), data.start_date, data.end_date, data.is_active
+    if "is_active" in data.model_fields_set:
+        if data.is_active:
+            set_active_academic_year(db, year_id)
+        else:
+            year.is_active = False
+    year.name, year.start_date, year.end_date = data.name.strip(), data.start_date, data.end_date
     db.commit(); db.refresh(year); return year
 
 
@@ -540,8 +551,8 @@ def update_academic_year(year_id: int, data: schemas.AcademicYearCreate, _: mode
 def activate_academic_year(year_id: int, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     year = db.query(models.AcademicYear).filter_by(id=year_id).first()
     if not year: raise HTTPException(status_code=404, detail="Учебный год не найден")
-    db.query(models.AcademicYear).update({models.AcademicYear.is_active: False}, synchronize_session=False)
-    year.is_active = True; db.commit(); db.refresh(year); return year
+    set_active_academic_year(db, year_id)
+    db.commit(); db.refresh(year); return year
 
 
 @app.get("/academic-days-off/", response_model=List[schemas.AcademicDayOffOut])

@@ -9,17 +9,22 @@ import sqlite3
 import sys
 
 
+def is_bootstrap_password_configured(password: str) -> bool:
+    return password.strip().casefold() not in {'', 'change_me', 'change-me-now'}
+
+
 def fail(message: str) -> None:
     raise SystemExit(f"elunavi: {message}")
 
 
 def prepare(data: Path = Path('/app/data')) -> None:
     db_path = data / 'schedule.db'
+    admin_password = os.getenv('ADMIN_PASSWORD', '')
     if not db_path.is_file():
         if os.environ.get('ELUNAVI_DEMO') != 'true' or db_path.exists() or db_path.is_symlink():
             fail('База data/schedule.db не найдена. Поместите подготовленную базу в папку data.')
-        if not os.environ.get('ADMIN_PASSWORD'):
-            fail('Для первого запуска демо задайте ADMIN_PASSWORD в .env.')
+        if not is_bootstrap_password_configured(admin_password):
+            fail('Для первого запуска демо задайте собственный ADMIN_PASSWORD в .env.')
         from .demo_data import create_demo_database
 
         create_demo_database(db_path)
@@ -32,6 +37,9 @@ def prepare(data: Path = Path('/app/data')) -> None:
             ).fetchone())
     except sqlite3.Error as exc:
         fail(f'Не удалось прочитать базу: {exc}')
+
+    if not user_count and not is_bootstrap_password_configured(admin_password):
+        fail('В базе нет пользователей: задайте собственный ADMIN_PASSWORD в .env для первого входа.')
 
     secret_path = data / '.elunavi-session-secret'
     if not os.environ.get('SESSION_SECRET'):
@@ -54,10 +62,6 @@ def prepare(data: Path = Path('/app/data')) -> None:
             fail('Сохранённый секрет сессии повреждён; восстановите его из резервной копии.')
         os.environ['SESSION_SECRET'] = session_secret
 
-    if not os.environ.get('ADMIN_PASSWORD'):
-        if not user_count:
-            fail('В базе нет пользователей: задайте ADMIN_PASSWORD в .env для первого входа.')
-        os.environ['ADMIN_PASSWORD'] = secrets.token_hex(32)
     if not os.environ.get('BOT_SHARED_SECRET'):
         os.environ['BOT_SHARED_SECRET'] = secrets.token_hex(32)
 

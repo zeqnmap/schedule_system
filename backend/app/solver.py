@@ -995,10 +995,11 @@ def trigger_global_generation(
         for entry, _ in entries:
             db.delete(entry)
     else:
-        for entry in db.query(models.ScheduleEntry).filter(
+        generated_entries = db.query(models.ScheduleEntry).filter(
             models.ScheduleEntry.term_id.in_([term.id for term in unlocked_terms]),
             models.ScheduleEntry.is_generated.is_(True),
-        ):
+        )
+        for entry in generated_entries:
             if (entry.group_id, entry.week_number) not in archived:
                 db.delete(entry)
     db.flush()
@@ -1045,6 +1046,20 @@ def trigger_global_generation(
         if progress:
             progress(completed, total_steps)
 
+    if date_range:
+        start, end = date_range
+        count = sum(row.is_generated for row, _ in generation_range_entries(db, year, unlocked_terms, date_range, archived))
+        if not count:
+            return False, "На выбранные даты не удалось поставить занятия. Проверьте остаток часов, правила и доступность преподавателей. Расписание не изменено."
+        result = f"С {start:%d.%m.%Y} по {end:%d.%m.%Y} размещено занятий: {count}. Архивные недели пропущены."
+    else:
+        # Only newly generated rows can remain outside the archive after replacement.
+        generated_weeks = generated_entries.with_entities(models.ScheduleEntry.group_id, models.ScheduleEntry.week_number)
+        if not any((group_id, week) not in archived for group_id, week in generated_weeks):
+            return False, "В выбранных семестрах не удалось поставить ни одного занятия. Проверьте остаток часов, правила и доступность преподавателей. Расписание не изменено."
+        selected = f"{term_number}-го семестра" if term_number else "всех открытых семестров"
+        result = f"Расписание создано для {selected} учебного года «{year.name}» до {max(week_buckets)}-й календарной недели."
+
     shortages = []
     consumed = consumed_hours_by_plan(db)
     for plan in course_plans:
@@ -1055,14 +1070,6 @@ def trigger_global_generation(
             group = next((item for item in groups if item.id == plan.group_id), None)
             shortages.append(f"Гр. {group.number if group else plan.group_id}, {plan.subject_name}: не доставлено {missing} ч.")
 
-    selected = f"{term_number}-го семестра" if term_number else "всех открытых семестров"
-    result = f"Расписание создано для {selected} учебного года «{year.name}» до {max(week_buckets)}-й календарной недели."
-    if date_range:
-        start, end = date_range
-        count = sum(row.is_generated for row, _ in generation_range_entries(db, year, unlocked_terms, date_range, archived))
-        if not count:
-            return False, "На выбранные даты не удалось поставить занятия. Проверьте остаток часов, правила и доступность преподавателей. Расписание не изменено."
-        result = f"С {start:%d.%m.%Y} по {end:%d.%m.%Y} размещено занятий: {count}. Архивные недели пропущены."
     if group_ids is not None:
         numbers = ", ".join(map(str, sorted(group.number or group.id for group in groups if group.id in group_ids)))
         result += f" Группы: {numbers}."

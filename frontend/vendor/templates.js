@@ -169,12 +169,12 @@ return function render(_ctx, _cache) {
                 ? (_openBlock(), _createElementBlock("span", {
                     key: 0,
                     class: "bg-emerald-50 text-emerald-700 px-3 py-2 rounded-xl text-xs font-black"
-                  }, "Текущий"))
+                  }, "Активный для всех"))
                 : (_openBlock(), _createElementBlock("button", {
                     key: 1,
                     onClick: $event => (activate(year)),
                     class: "bg-slate-100 px-3 py-2 rounded-xl text-xs font-bold"
-                  }, "Выбрать", 8 /* PROPS */, ["onClick"])),
+                  }, "Сделать активным", 8 /* PROPS */, ["onClick"])),
               _createElementVNode("button", {
                 onClick: $event => (edit(year)),
                 class: "bg-slate-100 px-3 py-2 rounded-xl text-xs font-bold"
@@ -1797,11 +1797,36 @@ return function render(_ctx, _cache) {
           _createElementVNode("p", { class: "page-subtitle" }, "Расписание, замены и управление занятиями")
         ]),
         _createElementVNode("div", { class: "flex flex-col items-stretch gap-2 mt-6 lg:mt-0" }, [
+          (academicYears.length)
+            ? (_openBlock(), _createElementBlock("label", {
+                key: 0,
+                for: "schedule-academic-year",
+                class: "text-sm font-bold text-slate-700"
+              }, "Учебный год для просмотра"))
+            : _createCommentVNode("v-if", true),
+          (academicYears.length)
+            ? (_openBlock(), _createElementBlock("select", {
+                key: 1,
+                id: "schedule-academic-year",
+                value: selectedAcademicYearId,
+                disabled: academicYearLoading,
+                onChange: selectAcademicYear,
+                class: "input-modern px-4 py-3 font-bold"
+              }, [
+                (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(academicYears, (year) => {
+                  return (_openBlock(), _createElementBlock("option", {
+                    key: year.id,
+                    value: year.id
+                  }, _toDisplayString(year.name) + _toDisplayString(year.is_active ? ' · активный' : ''), 9 /* TEXT, PROPS */, ["value"]))
+                }), 128 /* KEYED_FRAGMENT */))
+              ], 40 /* PROPS, NEED_HYDRATION */, ["value", "disabled", "onChange"]))
+            : _createCommentVNode("v-if", true),
           _createElementVNode("button", {
             id: "open-generation-dialog",
             type: "button",
             onClick: openGenerationDialog,
-            class: "bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-base px-8 py-4 rounded-2xl flex items-center gap-3 shadow-[0_8px_24px_-6px_rgba(79,70,229,0.5)] transition-all"
+            disabled: academicYearLoading || !selectedAcademicYearId,
+            class: "bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-base px-8 py-4 rounded-2xl flex items-center gap-3 shadow-[0_8px_24px_-6px_rgba(79,70,229,0.5)] transition-all disabled:opacity-50"
           }, [
             (_openBlock(), _createElementBlock("svg", {
               class: "w-5 h-5 animate-pulse",
@@ -1817,7 +1842,7 @@ return function render(_ctx, _cache) {
               })
             ])),
             _createElementVNode("span", null, "Сгенерировать расписание")
-          ], 8 /* PROPS */, ["onClick"])
+          ], 8 /* PROPS */, ["onClick", "disabled"])
         ])
       ]),
       _createVNode(_Transition, { name: "fade" }, {
