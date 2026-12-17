@@ -57,7 +57,7 @@ def seed_demo(db: Session) -> None:
         for name, teacher, room in resources:
             db.add(models.CoursePlan(
                 group=group, term=term, academic_year_id=year.id, teacher=teacher,
-                room_name=room.name, subject_name=name, total_hours=40,
+                room_name=room.name, subject_name=name, total_hours=40, max_weekly_hours=8,
             ))
     db.commit()
 

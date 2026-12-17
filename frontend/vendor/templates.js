@@ -1287,7 +1287,7 @@ return function render(_ctx, _cache) {
         _createElementVNode("div", { class: "flex items-center justify-between border-b border-slate-100 px-6 py-5" }, [
           _createElementVNode("div", null, [
             _createElementVNode("h2", { class: "text-xl font-black" }, "Активные правила"),
-            _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "Они имеют приоритет при генерации расписания.")
+            _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "Они имеют приоритет при генерации в пределах лимита учебного плана.")
           ]),
           _createElementVNode("button", {
             onClick: load,

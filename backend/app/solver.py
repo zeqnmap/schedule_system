@@ -5,7 +5,7 @@ hour from a course plan; a pair is two consecutive rows. Curator hours,
 teacher collisions, group collisions and room collisions are hard rules.
 """
 
-from collections import Counter
+from collections import Counter, defaultdict
 from functools import lru_cache
 from os import getenv
 from typing import Callable, List
@@ -94,13 +94,14 @@ def term_calendar_weeks(year, term, date_range=None):
 
 
 class SubjectDemand:
-    def __init__(self, plan, weekly_limit: int | None, mode: str, remaining: int):
+    def __init__(self, plan, weekly_limit: int | None, mode: str, remaining: int, *, required: bool = False):
         self.plan = plan
         self.id = plan.id
         self.group_id = plan.group_id
         self.weekly_limit = weekly_limit
         self.mode = mode if mode in LESSON_MODES else "auto"
         self.remaining = max(0, int(remaining))
+        self.required = required
 
     @property
     def scheduled_total(self) -> int:
@@ -148,6 +149,11 @@ def planned_lessons(plan) -> int:
     return max(allocations) if allocations else int(plan.total_hours or 0)
 
 
+def plan_weekly_limit(plan) -> int | None:
+    limit = plan.max_weekly_hours
+    return limit if limit and limit > 0 else None
+
+
 def consumed_hours_by_plan(db: Session):
     rows = db.query(
         models.ScheduleEntry.group_id,
@@ -180,11 +186,15 @@ def build_subject_demands(db, groups, course_plans, rules, week, terms_by_group,
         if not group or not term or plan.term_id != term.id:
             continue
         rule = find_rule_for_plan(plan, group, rules, term.term_number)
-        limit = rule.weekly_hours if rule else None
+        limit = plan_weekly_limit(plan)
+        if rule:
+            limit = min(limit, rule.weekly_hours) if limit is not None else rule.weekly_hours
         used = consumed.get((plan.group_id, plan.subject_name, plan.term_id), 0)
         remaining = max(0, planned_lessons(plan) - used)
         if remaining:
-            demands.append(SubjectDemand(plan, limit, rule.lesson_mode if rule else DEFAULT_LESSON_MODE, remaining))
+            demands.append(SubjectDemand(
+                plan, limit, rule.lesson_mode if rule else DEFAULT_LESSON_MODE, remaining, required=rule is not None,
+            ))
     return demands
 
 
@@ -226,7 +236,7 @@ def validate_rules(groups, terms, course_plans, rules):
     return errors
 
 
-def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by_group, supplement=False, date_range=None):
+def make_model(db, week, groups, teachers, rooms, demands, course_plans, strict_load, terms_by_group, supplement=False, date_range=None):
     group_demands = {group.id: [item for item in demands if item.group_id == group.id] for group in groups}
     days_by_group = {}
     for group in groups:
@@ -372,12 +382,28 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
     reserved = fixed_group_slots | blocked
     slot_limit = GENERATED_SLOTS_PER_DAY if strict_load else MAX_LESSONS_PER_DAY
 
+    plan_caps = {}
+    for plan in course_plans:
+        if plan.auto_schedule and planned_lessons(plan) > 0:
+            key = (plan.group_id, plan.term_id, plan.subject_name)
+            cap = plan_weekly_limit(plan)
+            if cap is not None:
+                plan_caps[key] = min(plan_caps.get(key) or cap, cap)
+            else:
+                plan_caps.setdefault(key, None)
+
+    subject_limits = {key: cap for key, cap in plan_caps.items() if cap is not None}
+    for demand in demands:
+        if demand.weekly_limit is not None:
+            key = (demand.group_id, demand.plan.term_id, demand.plan.subject_name)
+            subject_limits[key] = min(subject_limits.get(key, demand.weekly_limit), demand.weekly_limit)
+    subject_headroom = {key: max(0, limit - fixed_subject_hours[key]) for key, limit in subject_limits.items()}
+
     weekly_subject_hours, formats_by_demand = {}, {}
+    capacity_by_subject = defaultdict(Counter)
     for demand in demands:
         subject_key = (demand.group_id, demand.plan.term_id, demand.plan.subject_name)
-        available = demand.remaining
-        if demand.weekly_limit is not None:
-            available = min(available, max(0, demand.weekly_limit - fixed_subject_hours[subject_key]))
+        available = min(demand.remaining, subject_headroom.get(subject_key, demand.remaining))
         max_pairs, max_singles = mode_limits(demand, available)
         if (supplement or date_range) and demand.mode == "pair_and_lesson":
             already = generated_by_subject[subject_key]
@@ -385,13 +411,20 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
             max_pairs = min(max_pairs, int(already < 2))
             max_singles = min(max_singles, int(already in (0, 2)))
         weekly_subject_hours[demand.id] = min(available, 2 * max_pairs + max_singles)
+        capacity_by_subject[demand.group_id][subject_key] += weekly_subject_hours[demand.id]
         formats_by_demand[demand.id] = (max_pairs, max_singles)
 
     targets, max_targets, weekly_headroom = {}, {}, {}
     group_open_days, daily_caps, daily_preferences = {}, {}, {}
+    weekly_plan_capacity = Counter()
+    for key, cap in plan_caps.items():
+        weekly_plan_capacity[key[1]] += cap or MIN_LESSONS_ON_STARTED_DAY
+    daily_minima = {}
     for group in groups:
         demands_for_group = group_demands[group.id]
-        available = sum(weekly_subject_hours[item.id] for item in demands_for_group)
+        available = sum(
+            min(hours, subject_headroom.get(key, hours)) for key, hours in capacity_by_subject[group.id].items()
+        )
         can_place_pairs = any(formats_by_demand[item.id][0] for item in demands_for_group)
         reserved_slots = {
             (day, slot)
@@ -402,6 +435,11 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
             if date_available(group, day)
             and (date_range is None or date_range[0] <= calendar_date_for_slot(year_by_group[group.id], week, day) <= date_range[1])]
         term = terms_by_group[group.id]
+        # A week limited by the plans to fewer hours than the usual daily minimum
+        # can still be scheduled. A temporary lack of resources does not lower it.
+        daily_minima[group.id] = (
+            1 if 0 < weekly_plan_capacity[term.id] < MIN_LESSONS_ON_STARTED_DAY else MIN_LESSONS_ON_STARTED_DAY
+        )
         term_limit = getattr(term, "weekly_hours_limit", None)
         fixed_classes = sum(
             (group.id, day, slot) in fixed_group_slots
@@ -445,6 +483,7 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
         days_with_load = max(1, min(day_count, load // MIN_LESSONS_ON_STARTED_DAY))
         daily_preferences[group.id] = min(daily_cap, max(MIN_LESSONS_ON_STARTED_DAY, load // days_with_load))
 
+    subject_totals = defaultdict(list)
     for group in groups:
         days = days_by_group[group.id]
         year = year_by_group[group.id]
@@ -513,7 +552,9 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
             total = sum(lesson[group.id, day, slot, demand.id] for day in range(days) for slot in range(SLOTS_PER_DAY))
             upper = weekly_subject_hours[demand.id]
             model.Add(total <= upper)
-            if demand.weekly_limit is not None:
+            if subject_key in subject_limits:
+                subject_totals[subject_key].append(total)
+            if demand.required:
                 if strict_load:
                     model.Add(total == upper)
                 elif upper:
@@ -551,6 +592,10 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
                         (SLOTS_PER_DAY - slot) * EARLY_SLOT_WEIGHT
                         * lesson[group.id, day, slot, demand.id]
                     )
+
+    for subject_key, totals in subject_totals.items():
+        if len(totals) > 1:
+            model.Add(sum(totals) <= subject_headroom[subject_key])
 
     days_to_open = {group.id: [] for group in groups}
     for group in groups:
@@ -605,7 +650,7 @@ def make_model(db, week, groups, teachers, rooms, demands, strict_load, terms_by
 
             # Prefer an additional teaching day to extra lessons on a day
             # that already has classes. The same minimum applies in every pass.
-            min_added = MIN_LESSONS_ON_STARTED_DAY - fixed_lessons
+            min_added = daily_minima[group.id] - fixed_lessons
             if min_added > 0:
                 day_active = model.NewBoolVar(f"active_g{group.id}_d{day}")
                 model.Add(generated_daily >= min_added * day_active)
@@ -743,6 +788,7 @@ def solve_global_week(db: Session, week: int, groups, teachers, rooms, course_pl
     model, lesson, group_demands, room_by_teacher, required_total, secondary_objective = make_model(
         db, week, active_groups, teachers, rooms,
         [item for item in demands if item.group_id in {group.id for group in active_groups}],
+        course_plans,
         strict_load, terms_by_group, supplement=supplement, date_range=date_range,
     )
     cp_solver = cp_model.CpSolver()

@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -469,7 +470,7 @@ class ScheduleSystemTests(unittest.TestCase):
         plan = None
         if with_plan:
             plan = models.CoursePlan(
-                subject_name="Математика", total_hours=2, max_weekly_hours=2,
+                subject_name="Математика", total_hours=2, max_weekly_hours=4,
                 group_id=group.id, teacher_id=teacher.id, room_name=room.name,
                 term_id=term.id, academic_year_id=year.id,
             )
@@ -837,6 +838,28 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(updated.json()["time_slot"], 2)
         self.assertEqual(self.client.delete(f"/schedule/{created.json()['id']}").status_code, 200)
         self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
+
+    def test_manual_lessons_can_exceed_plan_and_teacher_limits(self):
+        item = self.fixture()
+        item.plan.max_weekly_hours = 2
+        item.teacher.max_hours_per_week = 1
+        self.db.commit()
+        payload = {
+            "week_number": 1, "day_of_week": 2, "room_name": item.room.name,
+            "teacher_id": item.teacher.id, "group_id": item.group.id,
+            "subject_name": item.plan.subject_name, "term_id": item.term.id,
+        }
+        for slot in (1, 2, 3):
+            response = self.client.post("/schedule/", json=dict(payload, time_slot=slot))
+            self.assertEqual(response.status_code, 200, response.text)
+        options = self.client.get("/schedule/available-options", params=dict(payload, time_slot=4))
+        self.assertIn(item.plan.id, options.json()["plans"])
+        self.assertIn(item.teacher.id, options.json()["teachers"])
+        updated = self.client.put(f"/schedule/{response.json()['id']}", json=dict(payload, time_slot=4))
+        self.assertEqual(updated.status_code, 200, updated.text)
+        rows = self.db.query(models.ScheduleEntry).order_by(models.ScheduleEntry.time_slot).all()
+        self.assertEqual([row.time_slot for row in rows], [1, 2, 4])
+        self.assertTrue(all(not row.is_generated for row in rows))
 
     def test_schedule_rejects_mismatched_term_group_or_year_without_changing_rows(self):
         item = self.fixture()
@@ -1209,6 +1232,7 @@ class ScheduleSystemTests(unittest.TestCase):
                     self.db.query(models.ScheduleEntry).delete()
                     item.group.weekly_hours = norm
                     item.plan.total_hours = plan_hours
+                    item.plan.max_weekly_hours = plan_hours
                     item.term.weekly_hours_limit = term_limit
                     self.db.flush()
                     success, message = solver.solve_global_week(
@@ -1227,6 +1251,7 @@ class ScheduleSystemTests(unittest.TestCase):
         item = self.fixture()
         item.group.weekly_hours = 9
         item.plan.total_hours = 9
+        item.plan.max_weekly_hours = 8
         item.term.end_date = item.term.start_date
         single = models.CoursePlan(
             subject_name="Отдельный урок", total_hours=1, group_id=item.group.id,
@@ -1572,11 +1597,82 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(self.db.query(models.ScheduleEntry).filter_by(term_id=item.term.id).count(), 4)
 
+    def test_semester_generation_spreads_ten_hours_across_five_weeks_at_two_per_week(self):
+        item = self.fixture()
+        item.plan.total_hours = 10
+        item.plan.max_weekly_hours = 2
+        item.group.weekly_hours = 12
+        item.term.end_date = date(2026, 10, 2)
+        item.term.weeks = 5
+        self.db.commit()
+
+        response = self.client.post("/generate_schedule/?term_number=1")
+
+        self.assertEqual(response.status_code, 200, response.text)
+        rows = self.db.query(models.ScheduleEntry).all()
+        self.assertEqual(Counter(row.week_number for row in rows), {week: 2 for week in range(1, 6)})
+        for week in range(1, 6):
+            pair = sorted((row.day_of_week, row.time_slot) for row in rows if row.week_number == week)
+            self.assertEqual(pair[0][0], pair[1][0])
+            self.assertEqual(pair[0][1] + 1, pair[1][1])
+
+    def test_plan_weekly_cap_is_hard_even_with_a_higher_required_rule(self):
+        item = self.fixture()
+        item.plan.total_hours = 10
+        item.plan.max_weekly_hours = 3
+        item.group.weekly_hours = 12
+        item.term.end_date = date(2026, 9, 4)
+        self.db.add(models.AlgorithmRule(
+            group_id=item.group.id, subject_name=item.plan.subject_name, weekly_hours=6, lesson_mode="pairs",
+        ))
+        self.db.commit()
+
+        response = self.client.post("/generate_schedule/stream?term_number=1")
+
+        self.assertEqual(response.status_code, 200, response.text)
+        result = json.loads(response.text.splitlines()[-1])
+        self.assertTrue(result["ok"], result)
+        self.assertIn("не доставлено 8 ч.", result["message"])
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 2)
+
+    def test_multiple_plans_for_one_subject_share_the_weekly_cap(self):
+        item = self.fixture()
+        item.plan.total_hours = 10
+        item.group.weekly_hours = 12
+        item.term.end_date = date(2026, 9, 4)
+        self.db.add(models.CoursePlan(
+            subject_name=item.plan.subject_name, total_hours=12, max_weekly_hours=6,
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            teacher_id=item.teacher.id, room_name=item.room.name,
+        ))
+        self.db.commit()
+
+        response = self.client.post("/generate_schedule/?term_number=1")
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 4)
+
+    def test_short_week_allows_separate_lessons_when_rule_calls_for_them(self):
+        item = self.fixture()
+        item.plan.total_hours = 9
+        item.plan.max_weekly_hours = 3
+        item.term.end_date = date(2026, 9, 4)
+        self.db.add(models.AlgorithmRule(
+            group_id=item.group.id, subject_name=item.plan.subject_name, weekly_hours=3, lesson_mode="lessons",
+        ))
+        self.db.commit()
+
+        response = self.client.post("/generate_schedule/?term_number=1")
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(sorted(Counter(row.day_of_week for row in self.db.query(models.ScheduleEntry)).values()), [1, 1, 1])
+
     def test_date_range_replaces_only_generated_lessons_and_counts_fixed_weekly_hours(self):
         item = self.fixture()
         item.term.end_date = date(2026, 9, 11)
-        item.term.weekly_hours_limit = 6
+        item.term.weekly_hours_limit = 8
         item.plan.total_hours = 12
+        item.plan.max_weekly_hours = 6
         self.db.add_all([
             models.AcademicDayOff(academic_year_id=item.year.id, day_date=date(2026, 9, 4)),
             models.ArchivedWeek(academic_year_id=item.year.id, group_id=item.group.id, week_number=2, is_archived=True),
