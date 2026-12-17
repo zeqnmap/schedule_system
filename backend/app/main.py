@@ -1426,6 +1426,12 @@ def create_generation_job(db: Session, term_number: Optional[int], user_id: Opti
     return job
 
 
+def finish_generation_job(job: models.GenerationJob, status: str, message: str) -> None:
+    job.status = status
+    job.message = message
+    job.finished_at = utc_now()
+
+
 @app.get("/generate_schedule/preflight")
 def generation_preflight(term_number: Optional[int] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, group_ids: Annotated[list[int] | None, Query()] = None, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     if term_number is not None and term_number < 1:
@@ -1471,8 +1477,8 @@ def trigger_generation(approve_adjustments: bool = False, force: bool = False, t
         success, msg = solver.trigger_global_generation(db, approve_adjustments=approve_adjustments, term_number=term_number, academic_year_id=academic_year_id, start_date=start_date, end_date=end_date, group_ids=group_ids, force=force)
         if not success:
             db.rollback()
-        job = db.query(models.GenerationJob).filter_by(id=job.id).first()
-        job.status = "completed" if success else "failed"; job.message = msg; job.finished_at = utc_now(); db.commit()
+        finish_generation_job(job, "completed" if success else "failed", msg)
+        db.commit()
         result_recorded = True
         if not success:
             raise HTTPException(status_code=400, detail=msg)
@@ -1483,7 +1489,7 @@ def trigger_generation(approve_adjustments: bool = False, force: bool = False, t
             try:
                 failed_job = db.query(models.GenerationJob).filter_by(id=job.id).first()
                 if failed_job:
-                    failed_job.status = "failed"; failed_job.message = "Ошибка генерации расписания"; failed_job.finished_at = utc_now()
+                    finish_generation_job(failed_job, "failed", "Ошибка генерации расписания")
                     db.commit()
             except Exception:
                 db.rollback()
@@ -1560,26 +1566,30 @@ def stream_generation(
                 start_date=start_date, end_date=end_date, group_ids=group_ids, force=force,
                 control=control, group_settings=settings,
             )
-            cancelled = control.finish()
-            if cancelled:
-                success, message = False, solver.CANCELLED_GENERATION
+            cancelled = False
+            if success:
+                # The job result and the generated lessons become visible together.
+                finish_generation_job(row, "completed", message)
+                row.completed, row.total = progress_state
+                success = control.commit(worker_db)
             if not success:
+                cancelled = control.finish()
+                if cancelled:
+                    message = solver.CANCELLED_GENERATION
                 worker_db.rollback()
-            row = worker_db.get(models.GenerationJob, job_id)
-            row.status = "cancelled" if cancelled else "completed" if success else "failed"
-            row.completed, row.total = progress_state
-            row.message, row.finished_at = message, utc_now()
-            worker_db.commit()
+                finish_generation_job(row, "cancelled" if cancelled else "failed", message)
+                row.completed, row.total = progress_state
+                worker_db.commit()
             result = {"type": "result", "ok": success, "cancelled": cancelled, "message": message}
         except Exception:
+            control.finish()
             logging.exception("Schedule generation failed")
             if worker_db is not None:
                 try:
                     worker_db.rollback()
                     row = worker_db.get(models.GenerationJob, job_id)
                     if row:
-                        row.status = "failed"
-                        row.message, row.finished_at = result["message"], utc_now()
+                        finish_generation_job(row, "failed", result["message"])
                         worker_db.commit()
                 except Exception:
                     logging.exception("Failed to record schedule generation failure")

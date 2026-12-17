@@ -66,3 +66,4 @@ def seed_demo(db: Session) -> None:
     )
     if not ok:
         raise SystemExit(f'elunavi: не удалось создать деморасписание. {message}')
+    db.commit()

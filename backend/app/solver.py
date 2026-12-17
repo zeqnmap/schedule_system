@@ -1144,6 +1144,7 @@ def trigger_global_generation(
     control: GenerationControl | None = None,
     group_settings: list[schemas.GroupScheduleSetting] | None = None,
 ):
+    """Stage schedule changes. The caller commits on success or rolls back."""
     if control and control.cancelled.is_set():
         return False, CANCELLED_GENERATION
     if db.get_bind().dialect.name == "sqlite":
@@ -1260,9 +1261,4 @@ def trigger_global_generation(
         result += "\n\nПропущены семестры или предметы с проблемами. Их расписание сохранено.\n" + "\n".join(skipped)
     if shortages:
         result += "\n\nНЕДОСТАВЛЕННЫЕ ЧАСЫ — измените планы вручную:\n" + "\n".join(shortages)
-    if control:
-        if not control.commit(db):
-            return False, CANCELLED_GENERATION
-    else:
-        db.commit()
     return True, result

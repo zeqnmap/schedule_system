@@ -551,6 +551,85 @@ class ScheduleSystemTests(unittest.TestCase):
                 self.assertEqual(job.status, "failed")
                 self.assertEqual(job.message, message)
 
+    def test_generation_rolls_back_schedule_if_completed_status_cannot_be_saved(self):
+        item = self.fixture()
+        item.plan.max_weekly_hours = 2
+        self.db.add(models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            week_number=1, day_of_week=2, time_slot=1,
+            subject_name="Старое расписание", is_generated=True,
+        ))
+        self.db.commit()
+        schedule = models.ScheduleEntry.__table__
+        previous_rows = self.db.execute(schedule.select().order_by(schedule.c.id)).all()
+        settings = [{"group_id": item.group.id, "weekly_hours": 6, "has_saturday": True}]
+
+        with self.engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE TRIGGER reject_generation_completion BEFORE UPDATE ON generation_jobs "
+                "WHEN NEW.status = 'completed' BEGIN SELECT RAISE(ABORT, 'completion unavailable'); END"
+            )
+
+        with CsrfTestClient(main.app, cookies=self.client.cookies, raise_server_exceptions=False) as client:
+            for endpoint in ("/generate_schedule/", "/generate_schedule/stream"):
+                with self.subTest(endpoint=endpoint):
+                    streaming = endpoint.endswith("/stream")
+                    response = client.post(endpoint, **({"json": settings} if streaming else {}))
+                    if streaming:
+                        self.assertEqual(response.status_code, 200, response.text)
+                        events = [json.loads(line) for line in response.text.splitlines()]
+                        self.assertTrue(any(event["type"] == "progress" and event["completed"] > 0 for event in events))
+                        self.assertFalse(events[-1]["ok"])
+                    else:
+                        self.assertEqual(response.status_code, 500, response.text)
+                    self.assertEqual(self.db.execute(schedule.select().order_by(schedule.c.id)).all(), previous_rows)
+                    self.db.refresh(item.group)
+                    self.assertEqual((item.group.weekly_hours, item.group.has_saturday), (4, False))
+                    job = self.db.query(models.GenerationJob).order_by(models.GenerationJob.id.desc()).first()
+                    self.assertEqual(job.status, "failed")
+
+            with self.engine.begin() as connection:
+                connection.exec_driver_sql("DROP TRIGGER reject_generation_completion")
+            retry = client.post("/generate_schedule/stream", json=settings)
+            self.assertEqual(retry.status_code, 200, retry.text)
+            events = [json.loads(line) for line in retry.text.splitlines()]
+            result = events[-1]
+            self.assertTrue(result["ok"], result["message"])
+            progress = [event for event in events if event["type"] == "progress"][-1]
+            job = self.db.query(models.GenerationJob).order_by(models.GenerationJob.id.desc()).first()
+            self.assertEqual((job.status, job.message), ("completed", result["message"]))
+            self.assertEqual((job.completed, job.total), (progress["completed"], progress["total"]))
+            self.assertEqual([row.subject_name for row in self.db.query(models.ScheduleEntry)], [item.plan.subject_name] * 2)
+            self.db.refresh(item.group)
+            self.assertEqual((item.group.weekly_hours, item.group.has_saturday), (6, True))
+
+    def test_stream_cancellation_at_commit_discards_schedule_settings_and_completed_status(self):
+        item = self.fixture()
+        item.plan.max_weekly_hours = 2
+        self.db.commit()
+        commit = solver.GenerationControl.commit
+
+        def cancel_before_commit(control, db):
+            self.assertEqual(db.query(models.ScheduleEntry).count(), 2)
+            self.assertEqual(db.query(models.GenerationJob).one().status, "completed")
+            self.assertTrue(control.request_cancel())
+            return commit(control, db)
+
+        with patch.object(solver.GenerationControl, "commit", autospec=True, side_effect=cancel_before_commit):
+            response = self.client.post("/generate_schedule/stream", json=[
+                {"group_id": item.group.id, "weekly_hours": 6, "has_saturday": True},
+            ])
+
+        self.assertEqual(response.status_code, 200, response.text)
+        result = json.loads(response.text.splitlines()[-1])
+        self.assertTrue(result["cancelled"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
+        self.db.refresh(item.group)
+        self.assertEqual((item.group.weekly_hours, item.group.has_saturday), (4, False))
+        job = self.db.query(models.GenerationJob).one()
+        self.assertEqual((job.status, job.message), ("cancelled", result["message"]))
+
     def test_partial_semester_generation_still_saves_new_lessons(self):
         item = self.fixture()
         item.teacher.working_days = "2"
