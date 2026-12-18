@@ -170,6 +170,123 @@ test('generation reports a failed result and refreshes the schedule after a succ
   assert.ok(scheduleReads > initialReads);
 });
 
+test('generation checks the same job after a stream interruption', async t => {
+  for (const scenario of [
+    { name: 'connection drops after commit', statuses: ['completed'], readError: true },
+    { name: 'stream ends while the job is running', statuses: ['running', 'completed'] },
+    { name: 'connection drops before the first event', statuses: ['completed'], headerOnly: true },
+    { name: 'job fails after the stream ends', statuses: ['failed'] },
+    { name: 'job is cancelled after the stream ends', statuses: ['cancelled'] },
+    { name: 'job was interrupted by a restart', statuses: ['interrupted'] },
+    { name: 'status check briefly loses the connection', statuses: ['offline', 'completed'], readError: true },
+    { name: 'connection stays offline', statuses: Array(6).fill('offline'), readError: true },
+    { name: 'both the stream and job ID are lost', statuses: [], noJobId: true },
+  ]) {
+    await t.test(scenario.name, async t => {
+      const dom = new JSDOM(fs.readFileSync('frontend/html/index.html', 'utf8'), {
+        url: 'http://localhost/html/index.html', runScripts: 'outside-only', pretendToBeVisual: true,
+      });
+      t.after(() => dom.window.close());
+      const { window } = dom;
+      const wait = () => new Promise(resolve => setImmediate(resolve));
+      const reply = json => ({ ok: true, json: async () => json });
+      const requests = [];
+      const remainingStatuses = [...scenario.statuses];
+      let scheduleReads = 0;
+      let resolveNextCheck;
+      window.TextDecoder = TextDecoder;
+      window.confirm = () => true;
+      const setTimeout = window.setTimeout.bind(window);
+      window.setTimeout = (handler, ms, ...args) => {
+        if (ms === 1500) {
+          resolveNextCheck = handler;
+          return 0;
+        }
+        return setTimeout(handler, ms, ...args);
+      };
+      window.fetch = async (url, options) => {
+        if (url === '/academic-years/') return reply([{ id: 8, is_active: true }]);
+        if (url === '/groups/') return reply([{ id: 11, number: 345 }]);
+        if (url === '/group-terms/?academic_year_id=8') {
+          return reply([{ id: 21, group_id: 11, term_number: 1, start_week: 1, weeks: 1 }]);
+        }
+        if (url.startsWith('/schedule/?')) scheduleReads++;
+        if (url.startsWith('/generate_schedule/preflight')) return reply({ ready: true, checks: [] });
+        if (url.startsWith('/generate_schedule/stream')) {
+          requests.push([options.method, url]);
+          const value = new TextEncoder().encode('{"type":"job","job_id":17}\n');
+          let first = !scenario.headerOnly && !scenario.noJobId;
+          return {
+            ok: true,
+            headers: new Headers(scenario.headerOnly ? { 'X-Generation-Job-Id': '17' } : {}),
+            body: { getReader: () => ({
+              read: async () => {
+                if (first) {
+                  first = false;
+                  return { value, done: false };
+                }
+                if (scenario.readError) throw new TypeError('Network error');
+                return { done: true };
+              },
+            }) },
+          };
+        }
+        if (url === '/generation-jobs/17') {
+          requests.push(['GET', url]);
+          assert.ok(remainingStatuses.length, 'unexpected extra status check');
+          const status = remainingStatuses.shift();
+          if (status === 'offline') throw new TypeError('Network error');
+          return reply({
+            id: 17, status, message: status === 'failed' ? 'Генератор остановился' : 'Итог из истории',
+          });
+        }
+        return reply([]);
+      };
+      loadSchedulePage(window);
+      const button = label => [...window.document.querySelectorAll('button')]
+        .find(item => item.textContent.trim() === label);
+      await wait();
+      button('Сгенерировать расписание').click();
+      await wait();
+      const initialReads = scheduleReads;
+      const { statuses } = scenario;
+      button('Сгенерировать').click();
+      await wait();
+
+      for (let attempt = 1; attempt < statuses.length; attempt++) {
+        assert.ok(resolveNextCheck, 'expected a retry for the same job');
+        assert.match(window.document.body.textContent, /Проверяем состояние расчёта/);
+        assert.equal(window.document.body.classList.contains('generation-active'), true);
+        assert.equal(scheduleReads, initialReads);
+        const resume = resolveNextCheck;
+        resolveNextCheck = null;
+        resume();
+        await wait();
+      }
+
+      assert.deepEqual(requests, [
+        ['POST', '/generate_schedule/stream?academic_year_id=8'],
+        ...statuses.map(() => ['GET', '/generation-jobs/17']),
+      ]);
+      assert.equal(window.document.body.classList.contains('generation-active'), false);
+      const result = window.document.querySelector('.generation-result');
+      const status = statuses.at(-1);
+      if (status === 'completed') {
+        assert.match(result.textContent, /Расписание создано полностью/);
+        assert.match(result.textContent, /Итог из истории/);
+        assert.ok(scheduleReads > initialReads);
+      } else {
+        assert.equal(scheduleReads, initialReads);
+        if (status === 'cancelled') assert.match(result.textContent, /Генерация отменена/);
+        if (status === 'failed') assert.match(window.document.body.textContent, /Генератор остановился/);
+        if (status === 'interrupted') assert.match(window.document.body.textContent, /Итог из истории/);
+        if (status === 'offline') assert.match(window.document.body.textContent, /Не удалось подтвердить результат генерации №17/);
+        if (scenario.noJobId) assert.match(window.document.body.textContent, /Связь прервалась до получения номера задания/);
+      }
+    });
+  }
+});
+
 test('force and cancellation are explicit actions in the generation dialog', async t => {
   const dom = new JSDOM(fs.readFileSync('frontend/html/index.html', 'utf8'), {
     url: 'http://localhost/html/index.html', runScripts: 'outside-only', pretendToBeVisual: true,

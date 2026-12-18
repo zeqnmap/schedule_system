@@ -726,7 +726,12 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertFalse(result["cancelled"])
         self.assertTrue(any(event["type"] == "progress" and event["completed"] > 0 for event in events))
         job = self.db.get(models.GenerationJob, events[0]["job_id"])
+        self.assertEqual(response.headers["X-Generation-Job-Id"], str(job.id))
         self.assertEqual((job.status, job.message), ("completed", result["message"]))
+        status = self.client.get(f"/generation-jobs/{job.id}")
+        self.assertEqual(status.status_code, 200, status.text)
+        self.assertEqual(status.headers["Cache-Control"], "no-store")
+        self.assertEqual(status.json(), self.client.get("/generation-jobs?limit=1").json()[0])
         self.assertIsNotNone(job.started_at)
         self.assertIsNotNone(job.finished_at)
         lessons = self.db.query(models.ScheduleEntry).all()
@@ -763,6 +768,18 @@ class ScheduleSystemTests(unittest.TestCase):
         job = self.db.get(models.GenerationJob, events[0]["job_id"])
         self.assertEqual((job.status, job.message), ("failed", events[-1]["message"]))
         self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
+
+    def test_generation_job_status_requires_admin_and_reports_missing_job(self):
+        self.db.add(models.GenerationJob(id=17, status="interrupted", created_at=utc_now()))
+        reader = models.User(login="schedule-reader", password_hash="unused", role="user", is_active=True)
+        self.db.add(reader)
+        self.db.commit()
+        with TestClient(main.app) as client:
+            self.assertEqual(client.get("/generation-jobs/17").status_code, 401)
+            client.cookies.set("schedule_session", self.session_token(reader.id))
+            self.assertEqual(client.get("/generation-jobs/17").status_code, 403)
+        self.assertEqual(self.client.get("/generation-jobs/18").status_code, 404)
+        self.assertEqual(self.client.get("/generation-jobs/17").json()["status"], "interrupted")
 
     def test_generation_rolls_back_schedule_if_completed_status_cannot_be_saved(self):
         item = self.fixture()
@@ -2509,7 +2526,8 @@ class ScheduleSystemTests(unittest.TestCase):
                 ])
                 try:
                     self.assertTrue(processing.wait(5))
-                    job = controller.get('/generation-jobs?limit=1').json()[0]
+                    job_id = controller.get('/generation-jobs?limit=1').json()[0]['id']
+                    job = controller.get(f'/generation-jobs/{job_id}').json()
                     self.assertEqual(job['status'], 'running')
                     response = controller.post(f"/generation-jobs/{job['id']}/cancel")
                     self.assertEqual(response.status_code, 200, response.text)
@@ -2519,7 +2537,7 @@ class ScheduleSystemTests(unittest.TestCase):
                 result = json.loads(inflight.result(timeout=10).text.splitlines()[-1])
         self.assertFalse(result['ok'], result)
         self.assertTrue(result['cancelled'])
-        self.assertEqual(self.client.get('/generation-jobs?limit=1').json()[0]['status'], 'cancelled')
+        self.assertEqual(self.client.get(f'/generation-jobs/{job_id}').json()['status'], 'cancelled')
         self.assertEqual(self.client.post(f"/generation-jobs/{job['id']}/cancel").status_code, 409)
         self.assertEqual(self.db.execute(entries.select()).all(), before)
         self.db.refresh(item.group)

@@ -151,7 +151,7 @@ function useScheduleCalendar({
             academicYearLoading.value = false;
         }
     };
-    const fetchSchedule = async () => {
+    const fetchSchedule = async ({ requireSuccess = false } = {}) => {
         const groupId = Number(selectedGroupId.value), termId = Number(selectedTermId.value), week = Number(selectedWeek.value);
         const yearId = selectedAcademicYearId.value;
         const requestId = ++scheduleRequestId;
@@ -160,6 +160,7 @@ function useScheduleCalendar({
             fetch(`/schedule/?group_id=${groupId}&week_number=${week}&term_id=${termId}`),
             fetch(`/schedule/?week_number=${week}&academic_year_id=${yearId || ''}`),
         ]);
+        if (requireSuccess && (!res.ok || !allRes.ok)) throw new Error('Не удалось обновить расписание');
         const [termSchedule, weekSchedule] = await Promise.all([
             res.ok ? res.json() : [],
             allRes.ok ? allRes.json() : [],

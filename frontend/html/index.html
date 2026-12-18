@@ -5,17 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Сетка расписания | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
     <link rel="stylesheet" href="/vendor/tailwind.css?v=20261217-generation-readiness">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261217-generation-readiness"></script>
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261218-generation-recovery"></script>
     <link rel="stylesheet" href="../css/app-shell.css?v=20261206-glow">
     <link rel="stylesheet" href="../css/index.css?v=20261215-lesson-dialog">
     <script src="../js/searchable-select.js?v=20261215-lesson-dialog"></script>
     <script src="../js/csrf.js?v=1" defer></script>
     <script src="../js/auth.js" defer></script>
     <script src="../js/app-nav.js?v=20261207-nav" defer></script>
-    <script src="../js/schedule-calendar.js?v=20261218-schedule-modules" defer></script>
+    <script src="../js/schedule-calendar.js?v=20261218-generation-recovery" defer></script>
     <script src="../js/schedule-curator-hours.js?v=20261218-schedule-modules" defer></script>
     <script src="../js/schedule-lesson-editor.js?v=20261218-schedule-modules" defer></script>
-    <script src="../js/schedule-generation.js?v=20261218-schedule-modules" defer></script>
+    <script src="../js/schedule-generation.js?v=20261218-generation-recovery" defer></script>
     <script src="../js/schedule-exports.js?v=20261218-schedule-modules" defer></script>
     <script src="../js/index.js?v=20261218-schedule-modules" defer></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -33,7 +33,7 @@
                 <div class="generation-progress" role="progressbar" :aria-valuenow="generationProgress" aria-valuemin="0" aria-valuemax="100" :aria-label="generationTotal ? `Выполнено ${generationCompleted} из ${generationTotal} шагов` : 'Подготовка генерации'">
                     <div class="generation-progress__fill" :style="{ width: generationProgress + '%' }"></div>
                 </div>
-                <p class="text-slate-300 font-medium text-sm mt-3" aria-live="polite">{{ generationTotal ? `Выполнено ${generationCompleted} из ${generationTotal} шагов` : 'Подготовка генерации...' }}</p>
+                <p class="text-slate-300 font-medium text-sm mt-3" aria-live="polite">{{ recoveringGeneration ? 'Связь прервалась. Проверяем состояние расчёта…' : generationTotal ? `Выполнено ${generationCompleted} из ${generationTotal} шагов` : 'Подготовка генерации...' }}</p>
                 <button type="button" @click="cancelGeneration" :disabled="!generationJobId || cancellationPending" class="mt-5 rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{{ cancellationPending ? 'Останавливаем после текущего шага…' : 'Отменить генерацию' }}</button>
                 <p v-if="cancellationError" role="alert" class="mt-3 text-sm text-rose-100">{{ cancellationError }}</p>
             </div>

@@ -7,7 +7,7 @@ import threading
 from datetime import date
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -43,7 +43,30 @@ def generation_preflight(term_number: Optional[int] = None, academic_year_id: Op
 def read_generation_jobs(limit: int = 20, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     limit = max(1, min(100, limit))
     rows = db.query(models.GenerationJob).order_by(models.GenerationJob.id.desc()).limit(limit).all()
-    return [{"id": row.id, "term_number": row.term_number, "status": row.status, "completed": row.completed, "total": row.total, "message": row.message, "created_at": row.created_at, "started_at": row.started_at, "finished_at": row.finished_at} for row in rows]
+    return [generation_job_status(row) for row in rows]
+
+
+def generation_job_status(job: models.GenerationJob) -> dict:
+    return {
+        "id": job.id,
+        "term_number": job.term_number,
+        "status": job.status,
+        "completed": job.completed,
+        "total": job.total,
+        "message": job.message,
+        "created_at": job.created_at,
+        "started_at": job.started_at,
+        "finished_at": job.finished_at,
+    }
+
+
+@router.get("/generation-jobs/{job_id}")
+def read_generation_job(job_id: int, response: Response, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    job = db.get(models.GenerationJob, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Задание генерации не найдено.")
+    response.headers["Cache-Control"] = "no-store"
+    return generation_job_status(job)
 
 
 @router.post("/generate_schedule/", response_model=schemas.GenerateResponse)
@@ -208,4 +231,8 @@ def stream_generation(
             generation_controls.pop(job_id, None)
             lock.close()
         raise
-    return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return StreamingResponse(events(), media_type="application/x-ndjson", headers={
+        "Cache-Control": "no-cache",
+        "X-Accel-Buffering": "no",
+        "X-Generation-Job-Id": str(job_id),
+    })

@@ -4,6 +4,7 @@ function useScheduleGeneration({
     const { ref, computed, watch, nextTick } = Vue;
 
     const isGenerating = ref(false);
+    const recoveringGeneration = ref(false);
     const generationScope = ref(null);
     const generationSettings = ref([]);
     const generationProgress = ref(0), generationCompleted = ref(0), generationTotal = ref(0), generationNotice = ref(null), generationPreflight = ref(null), preflightLoading = ref(false);
@@ -148,6 +149,68 @@ function useScheduleGeneration({
             }
         }
     };
+    const readGenerationResult = async response => {
+        const jobId = Number(response.headers?.get('X-Generation-Job-Id'));
+        if (jobId > 0) generationJobId.value = jobId;
+        if (!response.body) return null;
+
+        const reader = response.body.getReader(), decoder = new TextDecoder();
+        let buffer = '', result = null;
+        const handleLine = line => {
+            if (!line.trim()) return;
+            const update = JSON.parse(line);
+            if (update.type === 'job') generationJobId.value = update.job_id;
+            else if (update.type === 'progress') {
+                generationCompleted.value = update.completed;
+                generationTotal.value = update.total;
+                generationProgress.value = update.total ? Math.min(99, Math.round(update.completed / update.total * 100)) : 0;
+            } else if (update.type === 'result') result = update;
+        };
+        try {
+            while (true) {
+                const { value, done } = await reader.read();
+                buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+                const lines = buffer.split('\n');
+                buffer = lines.pop();
+                lines.forEach(handleLine);
+                if (done) break;
+            }
+            if (buffer) handleLine(buffer);
+        } catch {
+            // A broken stream can leave the job running or lose its final event.
+        }
+        return result;
+    };
+    const recoverGenerationResult = async jobId => {
+        recoveringGeneration.value = true;
+        let unavailable = 0;
+        while (unavailable < 6) {
+            try {
+                const response = await fetch(`/generation-jobs/${jobId}`, {
+                    cache: 'no-store', signal: AbortSignal.timeout(5000),
+                });
+                if ([401, 403, 404].includes(response.status)) break;
+                if (!response.ok) throw new Error('Статус задания недоступен');
+                const job = await response.json();
+                if (['completed', 'failed', 'cancelled', 'interrupted'].includes(job.status)) {
+                    return { ok: job.status === 'completed', cancelled: job.status === 'cancelled', message: job.message };
+                }
+                if (!['queued', 'running'].includes(job.status)) break;
+                unavailable = 0;
+            } catch {
+                unavailable++;
+            }
+            if (unavailable < 6) await new Promise(resolve => setTimeout(resolve, 1500));
+        }
+        throw new Error(`Не удалось подтвердить результат генерации №${jobId}. Проверьте расписание перед повторным запуском.`);
+    };
+    const startGenerationStream = async (url, options) => {
+        try {
+            return await fetch(url, options);
+        } catch {
+            throw new Error('Не удалось получить подтверждение запуска. Проверьте расписание перед повторным запуском.');
+        }
+    };
     const generateScheduleAll = async (force = false) => {
         if (preflightLoading.value || isGenerating.value || !(force ? generationPreflight.value?.can_force : generationPreflight.value?.ready)) return;
         const scope = generationScope.value || 'all';
@@ -176,56 +239,48 @@ function useScheduleGeneration({
             })));
         }
         try {
-            const res = await fetch(`/generate_schedule/stream${query}${forceQuery}`, options);
+            const res = await startGenerationStream(`/generate_schedule/stream${query}${forceQuery}`, options);
             if (!res.ok) {
                 const failure = await res.json().catch(() => ({}));
                 throw new Error(failure.detail || 'Не удалось запустить генерацию');
             }
-            if (!res.body) throw new Error('Браузер не поддерживает получение прогресса');
-            const reader = res.body.getReader(), decoder = new TextDecoder();
-            let buffer = '', result = null;
-            const handleLine = line => {
-                if (!line.trim()) return;
-                const update = JSON.parse(line);
-                if (update.type === 'job') generationJobId.value = update.job_id;
-                else if (update.type === 'progress') {
-                    generationCompleted.value = update.completed;
-                    generationTotal.value = update.total;
-                    generationProgress.value = update.total ? Math.min(99, Math.round(update.completed / update.total * 100)) : 0;
-                } else if (update.type === 'result') result = update;
-            };
-            while (true) {
-                const { value, done } = await reader.read();
-                buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-                const lines = buffer.split('\n');
-                buffer = lines.pop();
-                lines.forEach(handleLine);
-                if (done) break;
+            let result = await readGenerationResult(res);
+            if (!result) {
+                if (!generationJobId.value) {
+                    throw new Error('Связь прервалась до получения номера задания. Проверьте расписание перед повторным запуском.');
+                }
+                result = await recoverGenerationResult(generationJobId.value);
             }
-            if (buffer) handleLine(buffer);
-            if (!result) throw new Error('Соединение прервалось до завершения генерации');
             if (result.cancelled) {
                 generationScope.value = null;
                 generationNotice.value = { ...parseGenerationResult(result.message), cancelled: true };
                 return;
             }
-            if (!result.ok) throw new Error(result.message);
+            if (!result.ok) throw new Error(result.message || 'Ошибка генерации расписания');
             generationProgress.value = 100;
             generationScope.value = null;
             generationNotice.value = { ...parseGenerationResult(result.message), byDate, partial: force };
-            const groupsResponse = byDate ? null : await fetch('/groups/');
-            if (groupsResponse?.ok) groups.value = await groupsResponse.json();
-            await fetchSchedule();
+            try {
+                await fetchSchedule({ requireSuccess: true });
+                if (!byDate) {
+                    const response = await fetch('/groups/');
+                    if (!response.ok) throw new Error('Не удалось обновить настройки групп');
+                    groups.value = await response.json();
+                }
+            } catch {
+                errorMessage.value = 'Расписание сохранено. Не удалось обновить данные на экране. Перезагрузите страницу.';
+            }
         } catch (e) { errorMessage.value = e.message || 'Ошибка связи с сервером.'; }
         finally {
             isGenerating.value = false;
+            recoveringGeneration.value = false;
             generationJobId.value = null;
             cancellationPending.value = false;
         }
     };
 
     return {
-        isGenerating, generationProgress, generationCompleted, generationTotal, generationNotice,
+        isGenerating, recoveringGeneration, generationProgress, generationCompleted, generationTotal, generationNotice,
         generationPreflight, preflightLoading, generationJobId, cancellationPending,
         cancellationError, cancelGeneration, generationScope, eligibleGenerationSettings,
         generationGroupMode, generationGroupIds, generationGroupSearch, matchingGenerationGroups,

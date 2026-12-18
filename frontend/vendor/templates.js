@@ -1800,7 +1800,7 @@ return function render(_ctx, _cache) {
                 _createElementVNode("p", {
                   class: "text-slate-300 font-medium text-sm mt-3",
                   "aria-live": "polite"
-                }, _toDisplayString(generationTotal ? `Выполнено ${generationCompleted} из ${generationTotal} шагов` : 'Подготовка генерации...'), 1 /* TEXT */),
+                }, _toDisplayString(recoveringGeneration ? 'Связь прервалась. Проверяем состояние расчёта…' : generationTotal ? `Выполнено ${generationCompleted} из ${generationTotal} шагов` : 'Подготовка генерации...'), 1 /* TEXT */),
                 _createElementVNode("button", {
                   type: "button",
                   onClick: cancelGeneration,
