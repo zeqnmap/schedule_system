@@ -402,6 +402,8 @@ def make_model(db, week, groups, teachers, rooms, demands, course_plans, strict_
         for teacher in teachers
     }
     reserved = fixed_group_slots | blocked
+    fixed_by_day = Counter((group_id, day) for group_id, day, _ in fixed_group_slots)
+    reserved_by_day = Counter((group_id, day) for group_id, day, _ in reserved)
     slot_limit = GENERATED_SLOTS_PER_DAY if strict_load else MAX_LESSONS_PER_DAY
 
     plan_caps = {}
@@ -463,15 +465,9 @@ def make_model(db, week, groups, teachers, rooms, demands, course_plans, strict_
             1 if 0 < weekly_plan_capacity[term.id] < MIN_LESSONS_ON_STARTED_DAY else MIN_LESSONS_ON_STARTED_DAY
         )
         term_limit = getattr(term, "weekly_hours_limit", None)
-        fixed_classes = sum(
-            (group.id, day, slot) in fixed_group_slots
-            for day in range(days_by_group[group.id]) if date_available(group, day)
-            for slot in range(SLOTS_PER_DAY)
-        )
-        fixed_in_open_days = sum(
-            (group.id, day, slot) in fixed_group_slots
-            for day in open_days for slot in range(SLOTS_PER_DAY)
-        ) if date_range else fixed_classes
+        fixed_classes = sum(fixed_by_day[group.id, day]
+                            for day in range(days_by_group[group.id]) if date_available(group, day))
+        fixed_in_open_days = sum(fixed_by_day[group.id, day] for day in open_days) if date_range else fixed_classes
         headroom = int(group.weekly_hours or 0) - len(reserved_slots) if term_limit is None else term_limit - fixed_classes
         requested = max(0, headroom)
         # A group norm may be rounded up for a whole pair. An explicit term
@@ -487,8 +483,8 @@ def make_model(db, week, groups, teachers, rooms, demands, course_plans, strict_
         daily_cap = min(MAX_LESSONS_PER_DAY, max(PREFERRED_DAILY_MAX, pair_friendly_share))
         free_slots = 0
         for day in open_days:
-            reserved_count = sum((day, slot) in reserved_slots for slot in range(SLOTS_PER_DAY))
-            fixed_count = sum((group.id, day, slot) in fixed_group_slots for slot in range(SLOTS_PER_DAY))
+            reserved_count = reserved_by_day[group.id, day]
+            fixed_count = fixed_by_day[group.id, day]
             slots_in_window = sum((day, slot) not in reserved_slots for slot in range(MAX_LESSONS_PER_DAY))
             free_slots += max(0, min(daily_cap - fixed_count, MAX_LESSONS_PER_DAY - reserved_count, slots_in_window))
         # Fill as many lessons as this week's group norm and free capacity
@@ -661,11 +657,11 @@ def make_model(db, week, groups, teachers, rooms, demands, course_plans, strict_
             ]
             model.Add(sum(day_pairs) <= MAX_PAIRS_PER_DAY)
 
-            fixed_lessons = sum((group.id, day, slot) in fixed_group_slots for slot in fixed_slots)
+            fixed_lessons = fixed_by_day[group.id, day]
             generated_daily = sum(occupied) - len(fixed_slots)
             cap = daily_caps[group.id]
             model.Add(generated_daily <= max(0, min(
-                cap - fixed_lessons, MAX_LESSONS_PER_DAY - len(fixed_slots),
+                cap - fixed_lessons, MAX_LESSONS_PER_DAY - reserved_by_day[group.id, day],
             )))
             if day not in group_open_days[group.id] or not max_targets[group.id]:
                 continue
@@ -683,12 +679,13 @@ def make_model(db, week, groups, teachers, rooms, demands, course_plans, strict_
             # Balance total classes, including fixed entries, then apply
             # the subject and time-slot preferences.
             preferred = daily_preferences[group.id]
-            deviation = model.NewIntVar(0, SLOTS_PER_DAY, f"day_deviation_g{group.id}_d{day}")
+            max_deviation = max(SLOTS_PER_DAY, fixed_lessons)
+            deviation = model.NewIntVar(0, max_deviation, f"day_deviation_g{group.id}_d{day}")
             if min_added > 0:
                 model.AddAbsEquality(deviation, generated_daily - (preferred - fixed_lessons) * day_active)
             else:
                 model.AddAbsEquality(deviation, generated_daily + fixed_lessons - preferred)
-            larger_deviation = model.NewIntVar(0, SLOTS_PER_DAY - 1, f"day_excess_deviation_g{group.id}_d{day}")
+            larger_deviation = model.NewIntVar(0, max_deviation - 1, f"day_excess_deviation_g{group.id}_d{day}")
             model.AddMaxEquality(larger_deviation, [deviation - 1, 0])
             objective.append(-DAILY_DEVIATION_WEIGHT * (deviation + larger_deviation))
 

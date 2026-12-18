@@ -1,6 +1,41 @@
 const { createApp, ref, computed, onMounted, watch } = Vue;
 createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
     const subjects = ref([]), groups = ref([]), teachers = ref([]), rooms = ref([]), rules = ref([]), curatorHours = ref([]), years = ref([]), daysOff = ref([]), groupBreaks = ref([]), error = ref(''), notice = ref(''), curatorNotice = ref(''), curatorError = ref(''), scope = ref('course');
+    const defaultGridSlots = ref(DEFAULT_GRID_SLOTS);
+    const gridSettingsBusy = ref(true), gridSettingsLoaded = ref(false), gridSettingsMessage = ref(''), gridSettingsError = ref('');
+    const loadGridSettings = async () => {
+        try {
+            defaultGridSlots.value = await loadDefaultGridSlots();
+            gridSettingsLoaded.value = true;
+        } catch (error) {
+            gridSettingsError.value = error.message;
+        } finally {
+            gridSettingsBusy.value = false;
+        }
+    };
+    const saveGridSettings = async () => {
+        if (gridSettingsBusy.value || !gridSettingsLoaded.value) return;
+        gridSettingsError.value = '';
+        gridSettingsMessage.value = '';
+        if (!Number.isInteger(defaultGridSlots.value) || defaultGridSlots.value < 1 || defaultGridSlots.value > MAX_GRID_SLOTS) {
+            gridSettingsError.value = `Введите целое число от 1 до ${MAX_GRID_SLOTS}.`;
+            return;
+        }
+        gridSettingsBusy.value = true;
+        try {
+            const settings = await request('/schedule/grid-settings', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ default_slots: defaultGridSlots.value }),
+            });
+            defaultGridSlots.value = settings.default_slots;
+            gridSettingsMessage.value = 'Количество уроков сохранено.';
+        } catch (error) {
+            gridSettingsError.value = error.message;
+        } finally {
+            gridSettingsBusy.value = false;
+        }
+    };
     const generatedDeleteMode = ref('generated'), generatedDeletePassword = ref(''), generatedDeleteError = ref(''), generatedDeleteNotice = ref(''), generatedDeleteBusy = ref(false);
     const deleteYearId = ref(null);
     const deletePeriod = ref('range'), deleteStart = ref(''), deleteEnd = ref(''), deleteTermNumber = ref(null);
@@ -161,6 +196,9 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
         const current = curatorAssignments.value[groupId]?.[index]?.room_name;
         return rooms.value.filter(room => room.name === current || !selectedElsewhere.has(room.name));
     };
-    onMounted(load); return { subjects, groups, teachers, rooms, rules, curatorHours, curatorAssignments, days, daysOff, curatorCount, curatorForms, curatorForm: curatorForms.value[0], error, notice, curatorNotice, curatorError, scope, form, courses, termNumbers, calendarScope, calendarMonth, calendarTitle, calendarDays, groupBreaks, breakRangeStart, selectCalendarScope, toggleCalendarDay, formatBreakDate, load, createRule, removeRule, createCuratorHours, createCuratorHour, removeCuratorHour, previousMonth, nextMonth, scopeLabel, termLabel, modeLabel, availableCuratorRooms, generatedDeleteMode, generatedDeletePassword, generatedDeleteError, generatedDeleteNotice, generatedDeleteBusy, deleteYearId, deleteYear, years, deletePeriod, deleteStart, deleteEnd, deleteTermNumber, deleteTerms,
+    onMounted(load);
+    onMounted(loadGridSettings);
+    return { defaultGridSlots, maxGridSlots: MAX_GRID_SLOTS, gridSettingsBusy, gridSettingsLoaded, gridSettingsMessage, gridSettingsError, saveGridSettings,
+        subjects, groups, teachers, rooms, rules, curatorHours, curatorAssignments, days, daysOff, curatorCount, curatorForms, curatorForm: curatorForms.value[0], error, notice, curatorNotice, curatorError, scope, form, courses, termNumbers, calendarScope, calendarMonth, calendarTitle, calendarDays, groupBreaks, breakRangeStart, selectCalendarScope, toggleCalendarDay, formatBreakDate, load, createRule, removeRule, createCuratorHours, createCuratorHour, removeCuratorHour, previousMonth, nextMonth, scopeLabel, termLabel, modeLabel, availableCuratorRooms, generatedDeleteMode, generatedDeletePassword, generatedDeleteError, generatedDeleteNotice, generatedDeleteBusy, deleteYearId, deleteYear, years, deletePeriod, deleteStart, deleteEnd, deleteTermNumber, deleteTerms,
         deleteGroupMode, deleteGroupIds, deleteGroupSearch, deleteGroups, canDeleteSchedule, deleteGeneratedSchedule };
 } }).mount('#app');

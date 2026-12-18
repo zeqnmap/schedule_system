@@ -2,6 +2,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from typing import List, Literal, Optional
 from datetime import date
 
+from .schedule_slots import MAX_GRID_SLOTS
+
+
+class ScheduleGridSettingsBody(BaseModel):
+    default_slots: int = Field(strict=True, ge=1, le=MAX_GRID_SLOTS)
+
 
 class RoomBase(BaseModel):
     name: str
@@ -95,7 +101,7 @@ class CoursePlanOut(CoursePlanBase):
 class ScheduleEntryBase(BaseModel):
     week_number: int = Field(ge=1, le=53)
     day_of_week: int = Field(ge=1, le=6)
-    time_slot: int = Field(ge=1, le=12)
+    time_slot: int = Field(ge=1, le=MAX_GRID_SLOTS)
     room_name: str
     teacher_id: Optional[int] = None
     teacher2_id: Optional[int] = None

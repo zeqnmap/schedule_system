@@ -1,6 +1,6 @@
 function useScheduleLessonEditor({
     modalMode, activeCardId, plans, teachers, rooms, allSchedule,
-    selectedGroupId, selectedTermId, selectedWeek, isArchived, curatorHourAt, hasActiveEntry,
+    selectedGroupId, selectedTermId, selectedWeek, isArchived, curatorHourAt, hasActiveEntry, visibleSlotCount,
     fetchSchedule,
 }) {
     const { ref, computed, watch } = Vue;
@@ -24,7 +24,7 @@ function useScheduleLessonEditor({
     const availableTimeSlots = computed(() => {
         const day = Number(form.value.day_of_week);
         if (!day) return [];
-        return Array.from({ length: 12 }, (_, index) => index + 1).filter(slot => {
+        return Array.from({ length: visibleSlotCount.value }, (_, index) => index + 1).filter(slot => {
             if (modalMode.value === 'edit' && Number(form.value.time_slot) === slot) return true;
             return !hasActiveEntry(day, slot) && !curatorHourAt(day, slot);
         });

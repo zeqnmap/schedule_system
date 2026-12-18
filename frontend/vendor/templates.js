@@ -626,13 +626,64 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, renderList: _renderList, Fragment: _Fragment, openBlock: _openBlock, createElementBlock: _createElementBlock, vModelSelect: _vModelSelect, withDirectives: _withDirectives, createTextVNode: _createTextVNode, createCommentVNode: _createCommentVNode, vModelText: _vModelText, normalizeClass: _normalizeClass, withModifiers: _withModifiers, vModelRadio: _vModelRadio, vModelCheckbox: _vModelCheckbox } = _Vue
+    const { createElementVNode: _createElementVNode, vModelText: _vModelText, withDirectives: _withDirectives, createTextVNode: _createTextVNode, withModifiers: _withModifiers, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect, normalizeClass: _normalizeClass, vModelRadio: _vModelRadio, vModelCheckbox: _vModelCheckbox } = _Vue
 
     return (_openBlock(), _createElementBlock(_Fragment, null, [
       _createElementVNode("header", { class: "page-hero" }, [
         _createElementVNode("p", { class: "page-eyebrow" }, "Управление расписанием"),
         _createElementVNode("h1", { class: "page-title" }, "Прочие функции"),
         _createElementVNode("p", { class: "page-subtitle" }, "Календарь, общие часы и правила расписания.")
+      ]),
+      _createElementVNode("section", { class: "rule-card mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
+        _createElementVNode("h2", { class: "text-xl font-black" }, "Сетка расписания"),
+        _createElementVNode("form", {
+          onSubmit: _withModifiers(saveGridSettings, ["prevent"]),
+          class: "mt-4 flex flex-wrap items-end gap-3"
+        }, [
+          _createElementVNode("label", {
+            for: "default-grid-slots",
+            class: "text-sm font-bold text-slate-700"
+          }, [
+            _createTextVNode(" Уроков в день по умолчанию "),
+            _withDirectives(_createElementVNode("input", {
+              id: "default-grid-slots",
+              "onUpdate:modelValue": $event => ((defaultGridSlots) = $event),
+              type: "number",
+              min: "1",
+              max: maxGridSlots,
+              step: "1",
+              required: "",
+              disabled: gridSettingsBusy || !gridSettingsLoaded,
+              class: "mt-1 block w-28 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+            }, null, 8 /* PROPS */, ["onUpdate:modelValue", "max", "disabled"]), [
+              [
+                _vModelText,
+                defaultGridSlots,
+                void 0,
+                { number: true }
+              ]
+            ])
+          ]),
+          _createElementVNode("button", {
+            type: "submit",
+            disabled: gridSettingsBusy || !gridSettingsLoaded,
+            class: "rounded-xl bg-emerald-600 px-5 py-2 font-bold text-white disabled:opacity-50"
+          }, "Сохранить", 8 /* PROPS */, ["disabled"])
+        ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"]),
+        gridSettingsMessage
+          ? (_openBlock(), _createElementBlock("p", {
+              key: 0,
+              role: "status",
+              class: "mt-3 text-sm font-bold text-emerald-700"
+            }, _toDisplayString(gridSettingsMessage), 1 /* TEXT */))
+          : _createCommentVNode("v-if", true),
+        gridSettingsError
+          ? (_openBlock(), _createElementBlock("p", {
+              key: 1,
+              role: "alert",
+              class: "mt-3 text-sm font-bold text-rose-700"
+            }, _toDisplayString(gridSettingsError), 1 /* TEXT */))
+          : _createCommentVNode("v-if", true)
       ]),
       _createElementVNode("section", { class: "calendar-management-card rule-card mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
         _createElementVNode("div", { class: "flex flex-wrap items-start justify-between gap-4" }, [
@@ -2430,9 +2481,10 @@ return function render(_ctx, _cache) {
               }, "Скачать PDF", 8 /* PROPS */, ["onClick", "disabled", "aria-label"])
             ]),
             _createCommentVNode(" ГЛАВНЫЙ СЛОТ: Жесткая высота 130px. Все карточки внутри позиционируются абсолютно "),
-            (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(12, (slot) => {
+            (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(visibleSlotCount, (slot) => {
               return (_openBlock(), _createElementBlock("div", {
                 key: slot,
+                "data-slot": slot,
                 class: "group relative h-[130px] w-full perspective-1000"
               }, [
                 _createCommentVNode(" Если слот ПУСТОЙ "),
@@ -2556,11 +2608,25 @@ return function render(_ctx, _cache) {
                       class: "absolute bottom-3 right-3 z-30 bg-emerald-500 text-white rounded-xl px-3 py-1.5 text-xs font-black shadow-lg opacity-0 group-hover:opacity-100 transition-all hover:bg-emerald-600"
                     }, " ➕ ЗАМЕНА ", 8 /* PROPS */, ["onClick"]))
                   : _createCommentVNode("v-if", true)
-              ]))
+              ], 8 /* PROPS */, ["data-slot"]))
             }), 128 /* KEYED_FRAGMENT */))
           ]))
         }), 128 /* KEYED_FRAGMENT */))
       ], 2 /* CLASS */),
+      selectedTermId
+        ? (_openBlock(), _createElementBlock("div", {
+            key: 1,
+            class: "mt-6 flex justify-center"
+          }, [
+            _createElementVNode("button", {
+              type: "button",
+              id: "add-grid-slot",
+              onClick: addGridSlot,
+              disabled: !canAddGridSlot || isArchived,
+              class: "rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            }, _toDisplayString(visibleSlotCount === maxGridSlots ? `Достигнут предел в ${maxGridSlots} уроков` : `+ Добавить ${visibleSlotCount + 1}-й слот`), 9 /* TEXT, PROPS */, ["onClick", "disabled"])
+          ]))
+        : _createCommentVNode("v-if", true),
       (_openBlock(), _createBlock(_Teleport, { to: "body" }, [
         _createVNode(_Transition, { name: "fade" }, {
           default: _withCtx(() => [

@@ -8,11 +8,13 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import or_, text
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from .. import database, models, schemas, solver
 from ..data_access import group_has_classes_on_date, plan_scope, PlanAssignments
-from ..security import require_admin, verify_password
+from ..schedule_slots import DEFAULT_GRID_SLOTS, MAX_GRID_SLOTS
+from ..security import require_admin, require_user, verify_password
 from ..services.academic_calendar import ensure_week_editable
 from ..services.generation_jobs import generation_lock
 from ..services.schedule_entries import (
@@ -26,6 +28,28 @@ from ..services.schedule_entries import (
 from ..services.schedule_validation import entry_room_names
 
 router = APIRouter()
+
+
+@router.get("/schedule/grid-settings", response_model=schemas.ScheduleGridSettingsBody)
+def get_grid_settings(_: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
+    settings = db.get(models.ScheduleGridSettings, 1)
+    return {"default_slots": settings.default_slots if settings else DEFAULT_GRID_SLOTS}
+
+
+@router.put("/schedule/grid-settings", response_model=schemas.ScheduleGridSettingsBody)
+def update_grid_settings(
+    settings: schemas.ScheduleGridSettingsBody,
+    _: models.User = Depends(require_admin),
+    db: Session = Depends(database.get_db),
+):
+    table = models.ScheduleGridSettings.__table__
+    statement = insert(table).values(id=1, default_slots=settings.default_slots)
+    db.execute(statement.on_conflict_do_update(
+        index_elements=[table.c.id],
+        set_={"default_slots": statement.excluded.default_slots},
+    ))
+    db.commit()
+    return settings
 
 
 @router.get("/schedule/", response_model=List[schemas.ScheduleEntryOut])
@@ -174,7 +198,7 @@ def delete_generated_schedule(
 @router.get("/schedule/available-options")
 def get_schedule_available_options(group_id: int, term_id: int, week_number: int, day_of_week: int, time_slot: int, exclude_entry_id: Optional[int] = None, db: Session = Depends(database.get_db)):
     term = db.query(models.GroupTerm).filter_by(id=term_id, group_id=group_id).first()
-    if not term or not 1 <= day_of_week <= 6 or not 1 <= time_slot <= 12:
+    if not term or not 1 <= day_of_week <= 6 or not 1 <= time_slot <= MAX_GRID_SLOTS:
         raise HTTPException(status_code=400, detail="Укажите группу, семестр, день и урок")
     year = db.query(models.AcademicYear).filter_by(id=term.academic_year_id).first()
     if not year:

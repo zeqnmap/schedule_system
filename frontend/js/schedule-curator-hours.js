@@ -10,7 +10,9 @@ function useScheduleCuratorHours({
     const curatorHourForDate = (day, slot) => {
         const hour = curatorHours.value.filter(item => item.day_of_week === day && slot >= item.time_slot && slot < item.time_slot + item.duration)[0];
         if (!hour) return null;
-        const scheduleDate = localDate(calendarDateForDay(day));
+        const date = calendarDateForDay(day);
+        if (!date) return null;
+        const scheduleDate = localDate(date);
         if (daysOff.value.some(item => item.day_date === scheduleDate) || groupBreakDays.value.some(item => item.day_date === scheduleDate)) return null;
         const override = curatorOverrides.value.find(item => Number(item.curator_hour_id) === Number(hour.id) && item.schedule_date === scheduleDate);
         return {

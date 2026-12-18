@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Сетка расписания | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
-    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261217-generation-readiness">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261218-active-semester"></script>
+    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261218-grid-slots">
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261218-grid-slots"></script>
     <link rel="stylesheet" href="../css/app-shell.css?v=20261206-glow">
     <link rel="stylesheet" href="../css/index.css?v=20261215-lesson-dialog">
     <script src="../js/searchable-select.js?v=20261215-lesson-dialog"></script>
@@ -13,11 +13,12 @@
     <script src="../js/auth.js" defer></script>
     <script src="../js/app-nav.js?v=20261207-nav" defer></script>
     <script src="../js/schedule-calendar.js?v=20261218-active-semester" defer></script>
-    <script src="../js/schedule-curator-hours.js?v=20261218-schedule-modules" defer></script>
-    <script src="../js/schedule-lesson-editor.js?v=20261218-schedule-modules" defer></script>
+    <script src="../js/schedule-curator-hours.js?v=20261218-grid-slots" defer></script>
+    <script src="../js/schedule-grid.js?v=20261218-grid-slots" defer></script>
+    <script src="../js/schedule-lesson-editor.js?v=20261218-grid-slots" defer></script>
     <script src="../js/schedule-generation.js?v=20261218-generation-recovery" defer></script>
     <script src="../js/schedule-exports.js?v=20261218-schedule-modules" defer></script>
-    <script src="../js/index.js?v=20261218-schedule-modules" defer></script>
+    <script src="../js/index.js?v=20261218-grid-slots" defer></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 </head>
 <body class="page-schedule text-slate-800 antialiased min-h-screen">
@@ -219,7 +220,7 @@
                 </div>
 
                 <!-- ГЛАВНЫЙ СЛОТ: Жесткая высота 130px. Все карточки внутри позиционируются абсолютно -->
-                <div v-for="slot in 12" :key="slot" class="group relative h-[130px] w-full perspective-1000">
+                <div v-for="slot in visibleSlotCount" :key="slot" :data-slot="slot" class="group relative h-[130px] w-full perspective-1000">
 
                     <!-- Если слот ПУСТОЙ -->
                     <div v-if="curatorHourAt(day, slot)" class="lesson-action-shell" :class="{ 'lesson-action-shell--open': activeCardId === curatorCardId(curatorHourAt(day, slot)) }" @mouseleave="activeCardId = null">
@@ -285,6 +286,13 @@
                     </button>
                 </div>
             </div>
+        </div>
+
+        <div v-if="selectedTermId" class="mt-6 flex justify-center">
+            <button type="button" id="add-grid-slot" @click="addGridSlot" :disabled="!canAddGridSlot || isArchived"
+                class="rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                {{ visibleSlotCount === maxGridSlots ? `Достигнут предел в ${maxGridSlots} уроков` : `+ Добавить ${visibleSlotCount + 1}-й слот` }}
+            </button>
         </div>
 
         <Teleport to="body"><Transition name="fade">

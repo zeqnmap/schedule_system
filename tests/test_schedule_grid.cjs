@@ -1,0 +1,123 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { JSDOM } = require('jsdom');
+const { loadSchedulePage } = require('./schedule_page.cjs');
+
+const wait = () => new Promise(resolve => setImmediate(resolve));
+const reply = data => ({ ok: true, json: async () => data });
+
+function openPage(t, page, fetch, storage = {}) {
+  const dom = new JSDOM(fs.readFileSync(`frontend/html/${page}.html`, 'utf8'), {
+    url: `http://localhost/html/${page}.html`, runScripts: 'outside-only', pretendToBeVisual: true,
+  });
+  t.after(() => dom.window.close());
+  const { window } = dom;
+  for (const [key, value] of Object.entries(storage)) window.localStorage.setItem(key, value);
+  window.fetch = fetch;
+  loadSchedulePage(window);
+  return window;
+}
+
+function calendarResponses(defaultSlots, lessons = [], requests = []) {
+  return async url => {
+    requests.push(url);
+    if (url === '/schedule/grid-settings') return reply({ default_slots: defaultSlots });
+    if (url === '/academic-years/') return reply([
+      { id: 8, is_active: true, start_date: '2020-09-07', end_date: '2021-08-31' },
+    ]);
+    if (url === '/groups/') return reply([{ id: 11, number: 345 }]);
+    if (url.startsWith('/group-terms/')) return reply([
+      { id: 21, group_id: 11, name: 'Семестр', start_week: 1, weeks: 2, start_date: '2020-09-07', end_date: '2020-09-20' },
+    ]);
+    if (url.startsWith('/schedule/available-options')) return reply({ plans: [], teachers: [], rooms: [] });
+    if (url.startsWith('/schedule/?')) return reply(lessons);
+    return reply([]);
+  };
+}
+
+const firstDaySlots = window => [...window.document.querySelectorAll('.schedule-grid > div:first-child [data-slot]')];
+
+test('the main grid adds and remembers one editable slot at a time through slot 30', async t => {
+  const requests = [];
+  const window = openPage(t, 'index', calendarResponses(12, [], requests));
+  const { document } = window;
+  await wait();
+  const add = document.querySelector('#add-grid-slot');
+  assert.equal(firstDaySlots(window).length, 12);
+  assert.match(add.textContent, /13-й слот/);
+  add.click();
+  await wait();
+  assert.equal(firstDaySlots(window).length, 13);
+  document.querySelector('[data-slot="13"] > div').click();
+  await wait();
+  const slot = document.querySelector('#lesson-dialog-title').closest('[role="dialog"]')
+    .querySelector('option[value="13"]').parentElement;
+  assert.equal(slot.value, '13');
+  assert.ok(requests.some(url => url.startsWith('/schedule/available-options') && url.includes('time_slot=13')));
+  document.querySelector('#lesson-dialog-title').closest('[role="dialog"]').querySelector('button[aria-label="Закрыть"]').click();
+
+  const date = document.querySelector('input[type="date"]');
+  date.value = '2020-09-14';
+  date.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await wait();
+  assert.equal(firstDaySlots(window).length, 12);
+  date.value = '2020-09-07';
+  date.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await wait();
+  assert.equal(firstDaySlots(window).length, 13);
+
+  for (let count = 14; count <= 30; count++) {
+    add.click();
+    await window.Vue.nextTick();
+    assert.equal(firstDaySlots(window).length, count);
+  }
+  assert.equal(add.disabled, true);
+  add.click();
+  assert.equal(firstDaySlots(window).length, 30);
+  const reopened = openPage(t, 'index', calendarResponses(12), {
+    'elunavi-grid-slots:8:11:21:1': window.localStorage.getItem('elunavi-grid-slots:8:11:21:1'),
+  });
+  await wait();
+  assert.equal(firstDaySlots(reopened).length, 30);
+});
+
+test('the shared setting is edited in Other and a lower default keeps booked slots visible', async t => {
+  let defaultSlots = 12;
+  const writes = [];
+  const settings = openPage(t, 'algorithm_settings', async (url, options) => {
+    if (url !== '/schedule/grid-settings') return reply([]);
+    if (options?.method === 'PUT') {
+      defaultSlots = JSON.parse(options.body).default_slots;
+      writes.push(defaultSlots);
+    }
+    return reply({ default_slots: defaultSlots });
+  });
+  await wait();
+  const input = settings.document.querySelector('#default-grid-slots');
+  assert.equal(input.value, '12');
+  const setBase = async value => {
+    input.value = String(value);
+    input.dispatchEvent(new settings.Event('input', { bubbles: true }));
+    input.form.dispatchEvent(new settings.Event('submit', { bubbles: true, cancelable: true }));
+    await wait();
+  };
+  await setBase(15);
+  assert.equal(input.value, '15');
+  const calendar = openPage(t, 'index', calendarResponses(defaultSlots));
+  await wait();
+  assert.equal(firstDaySlots(calendar).length, 15);
+
+  await setBase(20);
+  assert.equal(input.value, '20');
+  await setBase(8);
+  assert.deepEqual(writes, [15, 20, 8]);
+  assert.match(input.closest('section').querySelector('[role="status"]').textContent, /сохранено/);
+  const lesson = { id: 1, group_id: 11, day_of_week: 1, time_slot: 17, subject_name: 'Позднее занятие' };
+  const lowerBase = openPage(t, 'index', calendarResponses(defaultSlots));
+  const withLesson = openPage(t, 'index', calendarResponses(defaultSlots, [lesson]));
+  await wait();
+  assert.equal(firstDaySlots(lowerBase).length, 8);
+  assert.equal(firstDaySlots(withLesson).length, 17);
+  assert.match(withLesson.document.querySelector('[data-slot="17"]').textContent, /Позднее занятие/);
+});

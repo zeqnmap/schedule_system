@@ -1,6 +1,17 @@
-from sqlalchemy import JSON, Column, Integer, String, Boolean, Date, ForeignKey, DateTime, Text
+from sqlalchemy import JSON, CheckConstraint, Column, Integer, String, Boolean, Date, ForeignKey, DateTime, Text
 from sqlalchemy.orm import relationship
 from .database import Base
+from .schedule_slots import MAX_GRID_SLOTS
+
+
+class ScheduleGridSettings(Base):
+    __tablename__ = "schedule_grid_settings"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="schedule_grid_settings_single_row"),
+        CheckConstraint(f"default_slots BETWEEN 1 AND {MAX_GRID_SLOTS}", name="schedule_grid_settings_slot_range"),
+    )
+    id = Column(Integer, primary_key=True)
+    default_slots = Column(Integer, nullable=False)
 
 class Room(Base):
     __tablename__ = "rooms"

@@ -14,6 +14,7 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, 
 from sqlalchemy.orm import Session
 
 from .. import models
+from ..schedule_slots import DEFAULT_GRID_SLOTS
 from ..data_access import common_curator_hour_filter, group_has_classes_on_date
 from .pdf_service import PdfService
 from .schedule_validation import entry_room_names
@@ -191,6 +192,42 @@ def build_schedule_pdf(db: Session, week_number: int, day: Optional[int] = None,
     return buffer
 
 
+def teacher_slots_table(rows_by_teacher, teachers, lesson_slots):
+    rows = [["Преподаватель"] + [str(slot) for slot in lesson_slots]]
+    ordered_teachers = sorted(rows_by_teacher, key=lambda teacher_id: teachers.get(teacher_id, "").casefold())
+    cell_style = ParagraphStyle("TeachersGridCell", fontName="ScheduleFont", fontSize=6.4, leading=7.4, alignment=1, textColor=colors.HexColor("#0f172a"))
+    for teacher_id in ordered_teachers:
+        row = [Paragraph(teachers.get(teacher_id, f"Преподаватель {teacher_id}"), ParagraphStyle("TeacherName", parent=cell_style, fontName="ScheduleFont-Bold", fontSize=7.3, leading=8.5, textColor=colors.HexColor("#0f766e")))]
+        for slot in lesson_slots:
+            item = rows_by_teacher[teacher_id].get(slot)
+            if not item:
+                row.append("")
+                continue
+            label = f"{item['subject']}<br/><font size=5.7>Гр. {item['group']} · каб. {item['room']}</font>"
+            row.append(Paragraph(label, cell_style))
+        rows.append(row)
+
+    page_width = landscape(A4)[0] - 16 * mm
+    teacher_width = min(48 * mm, max(36 * mm, page_width * 0.18))
+    slot_width = (page_width - teacher_width) / len(lesson_slots)
+    table = Table(rows, colWidths=[teacher_width] + [slot_width] * len(lesson_slots), repeatRows=1, hAlign="CENTER")
+    style = [
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, -1), "ScheduleFont"),
+        ("FONTSIZE", (0, 0), (-1, 0), 7),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]
+    for row_index in range(1, len(rows)):
+        style.append(("BACKGROUND", (0, row_index), (0, row_index), colors.HexColor("#e8f3f1") if row_index % 2 else colors.HexColor("#eef2f7")))
+    table.setStyle(TableStyle(style))
+    return table
+
+
 def build_teachers_schedule_pdf(db: Session, week_number: int, day: Optional[int] = None, schedule_date: Optional[date] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None):
     PdfService.register_schedule_fonts()
     group_records = {group.id: group for group in db.query(models.Group).all()}
@@ -281,40 +318,16 @@ def build_teachers_schedule_pdf(db: Session, week_number: int, day: Optional[int
                             "curator": True,
                         }
 
-        lesson_slots = list(range(1, max([entry.time_slot for entry in entries if entry.day_of_week == selected_day] + [item.time_slot + item.duration - 1 for item in curator_hours if item.day_of_week == selected_day] + [12]) + 1))
-        rows = [["Преподаватель"] + [str(slot) for slot in lesson_slots]]
-        ordered_teachers = sorted(rows_by_teacher, key=lambda teacher_id: teachers.get(teacher_id, "").casefold())
-        cell_style = ParagraphStyle("TeachersGridCell", fontName="ScheduleFont", fontSize=6.4, leading=7.4, alignment=1, textColor=colors.HexColor("#0f172a"))
-        for teacher_id in ordered_teachers:
-            row = [Paragraph(teachers.get(teacher_id, f"Преподаватель {teacher_id}"), ParagraphStyle("TeacherName", parent=cell_style, fontName="ScheduleFont-Bold", fontSize=7.3, leading=8.5, textColor=colors.HexColor("#0f766e")))]
-            for slot in lesson_slots:
-                item = rows_by_teacher[teacher_id].get(slot)
-                if not item:
-                    row.append("")
-                    continue
-                label = f"{item['subject']}<br/><font size=5.7>Гр. {item['group']} · каб. {item['room']}</font>"
-                row.append(Paragraph(label, cell_style))
-            rows.append(row)
-
-        page_width = landscape(A4)[0] - 16 * mm
-        teacher_width = min(48 * mm, max(36 * mm, page_width * 0.18))
-        slot_width = (page_width - teacher_width) / len(lesson_slots)
-        table = Table(rows, colWidths=[teacher_width] + [slot_width] * len(lesson_slots), repeatRows=1, hAlign="CENTER")
-        style = [
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, -1), "ScheduleFont"),
-            ("FONTSIZE", (0, 0), (-1, 0), 7),
-            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
-            ("TOPPADDING", (0, 0), (-1, -1), 3),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-        ]
-        for row_index in range(1, len(rows)):
-            style.append(("BACKGROUND", (0, row_index), (0, row_index), colors.HexColor("#e8f3f1") if row_index % 2 else colors.HexColor("#eef2f7")))
-        table.setStyle(TableStyle(style))
-        story.append(table)
+        last_slot = max(
+            [entry.time_slot for entry in entries if entry.day_of_week == selected_day]
+            + [item.time_slot + item.duration - 1 for item in curator_hours if item.day_of_week == selected_day]
+            + [DEFAULT_GRID_SLOTS]
+        )
+        for first_slot in range(1, last_slot + 1, DEFAULT_GRID_SLOTS):
+            if first_slot > 1:
+                story.append(Spacer(1, 5 * mm))
+            lesson_slots = range(first_slot, min(first_slot + DEFAULT_GRID_SLOTS, last_slot + 1))
+            story.append(teacher_slots_table(rows_by_teacher, teachers, lesson_slots))
         if index < len(render_days) - 1:
             story.append(PageBreak())
     document.build(story)

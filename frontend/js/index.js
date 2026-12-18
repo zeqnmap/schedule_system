@@ -12,8 +12,11 @@ createApp({
             closeLesson: () => { modalMode.value = null; },
         });
         const curatorHours = useScheduleCuratorHours({ ...calendar, activeCardId, errorMessage });
+        const grid = useScheduleGrid({
+            ...calendar, curatorHourAt: curatorHours.curatorHourAt, hiddenCuratorHourAt: curatorHours.hiddenCuratorHourAt,
+        });
         const lessonEditor = useScheduleLessonEditor({
-            ...calendar, modalMode, activeCardId, curatorHourAt: curatorHours.curatorHourAt,
+            ...calendar, visibleSlotCount: grid.visibleSlotCount, modalMode, activeCardId, curatorHourAt: curatorHours.curatorHourAt,
         });
         const generation = useScheduleGeneration({ ...calendar, errorMessage });
         const scheduleExports = useScheduleExports({ ...calendar, errorMessage });
@@ -21,6 +24,7 @@ createApp({
         return {
             ...calendar,
             ...curatorHours,
+            ...grid,
             ...lessonEditor,
             ...generation,
             ...scheduleExports,

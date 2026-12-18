@@ -1054,6 +1054,94 @@ class ScheduleSystemTests(unittest.TestCase):
         self.db.commit()
         return SimpleNamespace(room=room, teacher=teacher, group=group, year=year, term=term, plan=plan)
 
+    def test_grid_size_is_shared_and_only_admins_can_change_it(self):
+        path = "/schedule/grid-settings"
+        self.assertEqual(self.client.get(path).json(), {"default_slots": 12})
+        for value in (0, 31, 8.5, True):
+            self.assertEqual(self.client.put(path, json={"default_slots": value}).status_code, 422)
+        for value in (15, 20, 8, 30):
+            saved = self.client.put(path, json={"default_slots": value})
+            self.assertEqual(saved.status_code, 200, saved.text)
+            self.assertEqual(saved.json(), {"default_slots": value})
+        reader = models.User(login="grid-reader", password_hash="unused", role="user", is_active=True)
+        self.db.add(reader)
+        self.db.commit()
+        with CsrfTestClient(main.app) as client:
+            client.cookies.set("schedule_session", self.session_token(reader.id))
+            self.assertEqual(client.get(path).json(), {"default_slots": 30})
+            self.assertEqual(client.put(path, json={"default_slots": 15}).status_code, 403)
+        self.assertEqual(self.db.query(models.ScheduleGridSettings).one().default_slots, 30)
+
+    def test_lesson_slots_through_thirty_support_lookup_creation_edit_and_export(self):
+        item = self.fixture()
+        slot = {"group_id": item.group.id, "term_id": item.term.id,
+                "week_number": 1, "day_of_week": 2, "time_slot": 13}
+        options = self.client.get("/schedule/available-options", params=slot)
+        self.assertEqual(options.status_code, 200, options.text)
+        self.assertIn(item.plan.id, options.json()["plans"])
+        self.assertEqual(self.client.get("/schedule/available-options", params={**slot, "time_slot": 31}).status_code, 400)
+        data = {
+            **slot, "academic_year_id": item.year.id, "plan_id": item.plan.id,
+            "subject_name": item.plan.subject_name, "teacher_id": item.teacher.id, "room_name": item.room.name,
+        }
+        added = self.client.post("/schedule/", json=data)
+        self.assertEqual(added.status_code, 200, added.text)
+        self.assertEqual(self.client.post("/schedule/", json=data).status_code, 409)
+        self.assertEqual(self.client.post("/schedule/", json={**data, "time_slot": 31}).status_code, 422)
+        lesson_path = f"/schedule/{added.json()['id']}"
+        edited = self.client.put(lesson_path, json={**data, "time_slot": 30})
+        self.assertEqual(edited.status_code, 200, edited.text)
+        self.assertEqual(edited.json()["time_slot"], 30)
+        self.assertEqual(self.client.put(lesson_path, json={**data, "time_slot": 31}).status_code, 422)
+        self.assertEqual(self.client.put("/schedule/grid-settings", json={"default_slots": 8}).status_code, 200)
+        entries = self.client.get("/schedule/", params={"term_id": item.term.id}).json()
+        self.assertEqual([entry["time_slot"] for entry in entries], [30])
+        for path in ("/export/schedule.pdf", "/export/teachers.pdf"):
+            with self.subTest(path=path):
+                pdf = self.client.get(path, params={"academic_year_id": item.year.id, "day": 2})
+                self.assertEqual(pdf.status_code, 200)
+                text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf.content)).pages)
+                self.assertIn("30", text)
+                self.assertIn(item.plan.subject_name, text)
+
+    def test_generation_counts_manual_slots_above_twelve_against_term_limit(self):
+        item = self.fixture()
+        item.term.weekly_hours_limit = 4
+        item.plan.total_hours = 4
+        self.db.add_all([models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            week_number=1, day_of_week=2, time_slot=slot, schedule_date=date(2026, 9, 1),
+            subject_name="Ручное занятие", is_generated=False,
+        ) for slot in (29, 30)])
+        self.db.commit()
+
+        response = self.client.post("/generate_schedule/")
+        self.assertEqual(response.status_code, 200, response.text)
+        lessons = self.db.query(models.ScheduleEntry).all()
+        self.assertEqual(len(lessons), 4)
+        self.assertEqual(sorted(row.time_slot for row in lessons if not row.is_generated), [29, 30])
+        self.assertTrue(all(row.time_slot <= solver.SLOTS_PER_DAY for row in lessons if row.is_generated))
+
+    def test_grid_settings_migration_keeps_0009_schedule_entries(self):
+        item = self.fixture()
+        self.db.add(models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            week_number=1, day_of_week=2, time_slot=12, schedule_date=date(2026, 9, 1),
+            subject_name="Старое занятие",
+        ))
+        self.db.commit()
+        entries = models.ScheduleEntry.__table__
+        before = self.db.execute(entries.select()).all()
+        with self.engine.begin() as connection:
+            connection.exec_driver_sql("DROP TABLE schedule_grid_settings")
+            connection.exec_driver_sql("CREATE TABLE schema_migrations (version VARCHAR PRIMARY KEY, applied_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
+            connection.exec_driver_sql("INSERT INTO schema_migrations (version) VALUES ('0009_telegram_publication_requests')")
+
+        self.assertTrue(migrations.upgrade(self.engine))
+        self.assertFalse(migrations.upgrade(self.engine))
+        self.assertEqual(self.db.execute(entries.select()).all(), before)
+        self.assertEqual(self.client.get("/schedule/grid-settings").json(), {"default_slots": 12})
+
     def test_schema_migration_is_recorded_and_idempotent(self):
         engine = create_engine(
             f"sqlite:///{Path(self.temp.name) / 'migration.db'}",
@@ -1687,7 +1775,7 @@ class ScheduleSystemTests(unittest.TestCase):
 
     def test_pydantic_rejects_out_of_range_schedule_coordinates(self):
         base = dict(week_number=1, day_of_week=1, time_slot=1, room_name="101", group_id=1, subject_name="Math")
-        for field, value in (("week_number", 0), ("week_number", 54), ("day_of_week", 0), ("day_of_week", 7), ("time_slot", 0), ("time_slot", 13)):
+        for field, value in (("week_number", 0), ("week_number", 54), ("day_of_week", 0), ("day_of_week", 7), ("time_slot", 0), ("time_slot", 31)):
             with self.subTest(field=field, value=value), self.assertRaises(ValidationError):
                 schemas.ScheduleEntryCreate(**(base | {field: value}))
 
