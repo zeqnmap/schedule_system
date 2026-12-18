@@ -45,7 +45,7 @@ test('the main grid adds and remembers one editable slot at a time through slot 
   await wait();
   const add = document.querySelector('#add-grid-slot');
   assert.equal(firstDaySlots(window).length, 12);
-  assert.match(add.textContent, /13-й слот/);
+  assert.match(add.getAttribute('aria-label'), /13-й слот/);
   add.click();
   await wait();
   assert.equal(firstDaySlots(window).length, 13);
@@ -80,6 +80,32 @@ test('the main grid adds and remembers one editable slot at a time through slot 
   });
   await wait();
   assert.equal(firstDaySlots(reopened).length, 30);
+});
+
+test('removing slots stops at the base size or the last occupied slot', async t => {
+  const key = 'elunavi-grid-slots:8:11:21:1';
+  const window = openPage(t, 'index', calendarResponses(12), { [key]: '14' });
+  const lesson = { id: 1, group_id: 11, day_of_week: 1, time_slot: 17, subject_name: 'Позднее занятие' };
+  const withLesson = openPage(t, 'index', calendarResponses(12, [lesson]), { [key]: '18' });
+  await wait();
+
+  const remove = window.document.querySelector('#remove-grid-slot');
+  remove.click();
+  await wait();
+  assert.equal(firstDaySlots(window).length, 13);
+  assert.equal(window.localStorage.getItem(key), '13');
+  remove.click();
+  await wait();
+  assert.equal(firstDaySlots(window).length, 12);
+  assert.equal(window.localStorage.getItem(key), null);
+  assert.equal(remove.disabled, true);
+
+  const removeWithLesson = withLesson.document.querySelector('#remove-grid-slot');
+  removeWithLesson.click();
+  await wait();
+  assert.equal(firstDaySlots(withLesson).length, 17);
+  assert.equal(removeWithLesson.disabled, true);
+  assert.match(withLesson.document.querySelector('[data-slot="17"]').textContent, /Позднее занятие/);
 });
 
 test('the shared setting is edited in Other and a lower default keeps booked slots visible', async t => {
@@ -132,6 +158,8 @@ test('both PDF downloads request the slots shown in the main grid', async t => {
   document.querySelector('#add-grid-slot').click();
   await window.Vue.nextTick();
   document.querySelector('#add-grid-slot').click();
+  await window.Vue.nextTick();
+  document.querySelector('#remove-grid-slot').click();
   await wait();
 
   const download = async audience => {
@@ -147,7 +175,7 @@ test('both PDF downloads request the slots shown in the main grid', async t => {
   await download('Преподаватели');
   assert.deepEqual(downloads.map(url => url.pathname), ['/export/schedule.pdf', '/export/teachers.pdf']);
   for (const url of downloads) {
-    assert.equal(url.searchParams.get('grid_slots'), '14');
+    assert.equal(url.searchParams.get('grid_slots'), '13');
     assert.equal(url.searchParams.get('grid_week_number'), '1');
     assert.equal(url.searchParams.get('grid_group_id'), '11');
   }

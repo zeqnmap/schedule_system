@@ -5,16 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Сетка расписания | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
     <link rel="stylesheet" href="/vendor/tailwind.css?v=20261218-grid-slots">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261218-grid-slots"></script>
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261218-grid-controls"></script>
     <link rel="stylesheet" href="../css/app-shell.css?v=20261206-glow">
-    <link rel="stylesheet" href="../css/index.css?v=20261215-lesson-dialog">
+    <link rel="stylesheet" href="../css/index.css?v=20261218-grid-controls">
     <script src="../js/searchable-select.js?v=20261215-lesson-dialog"></script>
     <script src="../js/csrf.js?v=1" defer></script>
     <script src="../js/auth.js" defer></script>
     <script src="../js/app-nav.js?v=20261207-nav" defer></script>
     <script src="../js/schedule-calendar.js?v=20261218-active-semester" defer></script>
     <script src="../js/schedule-curator-hours.js?v=20261218-grid-slots" defer></script>
-    <script src="../js/schedule-grid.js?v=20261218-grid-slots" defer></script>
+    <script src="../js/schedule-grid.js?v=20261218-grid-controls" defer></script>
     <script src="../js/schedule-lesson-editor.js?v=20261218-grid-slots" defer></script>
     <script src="../js/schedule-generation.js?v=20261218-generation-recovery" defer></script>
     <script src="../js/schedule-exports.js?v=20261218-pdf-grid" defer></script>
@@ -288,11 +288,22 @@
             </div>
         </div>
 
-        <div v-if="selectedTermId" class="mt-6 flex justify-center">
-            <button type="button" id="add-grid-slot" @click="addGridSlot" :disabled="!canAddGridSlot || isArchived"
-                class="rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
-                {{ visibleSlotCount === maxGridSlots ? `Достигнут предел в ${maxGridSlots} уроков` : `+ Добавить ${visibleSlotCount + 1}-й слот` }}
-            </button>
+        <div v-if="selectedTermId" class="grid-slot-controls" role="group" aria-labelledby="grid-slot-controls-label">
+            <div class="grid-slot-controls__summary">
+                <span id="grid-slot-controls-label" class="grid-slot-controls__label">Слоты в сетке</span>
+                <span class="grid-slot-controls__count" aria-live="polite">{{ visibleSlotCount }} <span>/ {{ maxGridSlots }}</span></span>
+                <p class="grid-slot-controls__hint">{{ gridSlotHint }}</p>
+            </div>
+            <div class="grid-slot-controls__actions">
+                <button type="button" id="remove-grid-slot" class="grid-slot-controls__button" @click="removeGridSlot" :disabled="!canRemoveGridSlot"
+                    :aria-label="canRemoveGridSlot ? `Убрать ${visibleSlotCount}-й слот` : 'Убрать слот'">
+                    <span aria-hidden="true">−</span> Убрать
+                </button>
+                <button type="button" id="add-grid-slot" class="grid-slot-controls__button grid-slot-controls__button--add" @click="addGridSlot" :disabled="!canAddGridSlot"
+                    :aria-label="canAddGridSlot ? `Добавить ${visibleSlotCount + 1}-й слот` : 'Добавить слот'">
+                    <span aria-hidden="true">+</span> Добавить
+                </button>
+            </div>
         </div>
 
         <Teleport to="body"><Transition name="fade">

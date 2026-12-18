@@ -2616,15 +2616,48 @@ return function render(_ctx, _cache) {
       selectedTermId
         ? (_openBlock(), _createElementBlock("div", {
             key: 1,
-            class: "mt-6 flex justify-center"
+            class: "grid-slot-controls",
+            role: "group",
+            "aria-labelledby": "grid-slot-controls-label"
           }, [
-            _createElementVNode("button", {
-              type: "button",
-              id: "add-grid-slot",
-              onClick: addGridSlot,
-              disabled: !canAddGridSlot || isArchived,
-              class: "rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-            }, _toDisplayString(visibleSlotCount === maxGridSlots ? `Достигнут предел в ${maxGridSlots} уроков` : `+ Добавить ${visibleSlotCount + 1}-й слот`), 9 /* TEXT, PROPS */, ["onClick", "disabled"])
+            _createElementVNode("div", { class: "grid-slot-controls__summary" }, [
+              _createElementVNode("span", {
+                id: "grid-slot-controls-label",
+                class: "grid-slot-controls__label"
+              }, "Слоты в сетке"),
+              _createElementVNode("span", {
+                class: "grid-slot-controls__count",
+                "aria-live": "polite"
+              }, [
+                _createTextVNode(_toDisplayString(visibleSlotCount) + " ", 1 /* TEXT */),
+                _createElementVNode("span", null, "/ " + _toDisplayString(maxGridSlots), 1 /* TEXT */)
+              ]),
+              _createElementVNode("p", { class: "grid-slot-controls__hint" }, _toDisplayString(gridSlotHint), 1 /* TEXT */)
+            ]),
+            _createElementVNode("div", { class: "grid-slot-controls__actions" }, [
+              _createElementVNode("button", {
+                type: "button",
+                id: "remove-grid-slot",
+                class: "grid-slot-controls__button",
+                onClick: removeGridSlot,
+                disabled: !canRemoveGridSlot,
+                "aria-label": canRemoveGridSlot ? `Убрать ${visibleSlotCount}-й слот` : 'Убрать слот'
+              }, [
+                _createElementVNode("span", { "aria-hidden": "true" }, "−"),
+                _createTextVNode(" Убрать ")
+              ], 8 /* PROPS */, ["onClick", "disabled", "aria-label"]),
+              _createElementVNode("button", {
+                type: "button",
+                id: "add-grid-slot",
+                class: "grid-slot-controls__button grid-slot-controls__button--add",
+                onClick: addGridSlot,
+                disabled: !canAddGridSlot,
+                "aria-label": canAddGridSlot ? `Добавить ${visibleSlotCount + 1}-й слот` : 'Добавить слот'
+              }, [
+                _createElementVNode("span", { "aria-hidden": "true" }, "+"),
+                _createTextVNode(" Добавить ")
+              ], 8 /* PROPS */, ["onClick", "disabled", "aria-label"])
+            ])
           ]))
         : _createCommentVNode("v-if", true),
       (_openBlock(), _createBlock(_Teleport, { to: "body" }, [

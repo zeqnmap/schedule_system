@@ -10,7 +10,7 @@ async function loadDefaultGridSlots() {
 
 function useScheduleGrid({
     selectedAcademicYearId, selectedGroupId, selectedTermId, selectedWeek,
-    schedule, curatorHours, showSaturday, curatorHourAt, hiddenCuratorHourAt,
+    schedule, curatorHours, showSaturday, curatorHourAt, hiddenCuratorHourAt, isArchived,
 }) {
     const { computed, onMounted, ref, watch } = Vue;
     const defaultSlots = ref(DEFAULT_GRID_SLOTS);
@@ -31,8 +31,8 @@ function useScheduleGrid({
         }
     }, { immediate: true, flush: 'sync' });
 
-    const visibleSlotCount = computed(() => {
-        let lastSlot = Math.max(defaultSlots.value, extraThroughSlot.value);
+    const minimumVisibleSlots = computed(() => {
+        let lastSlot = defaultSlots.value;
         for (const lesson of schedule.value) lastSlot = Math.max(lastSlot, lesson.time_slot);
         if (storageKey.value) {
             for (const hour of curatorHours.value) {
@@ -44,15 +44,31 @@ function useScheduleGrid({
         }
         return Math.min(lastSlot, MAX_GRID_SLOTS);
     });
-    const canAddGridSlot = computed(() => Boolean(storageKey.value) && visibleSlotCount.value < MAX_GRID_SLOTS);
-    const addGridSlot = () => {
-        if (!canAddGridSlot.value) return;
-        extraThroughSlot.value = visibleSlotCount.value + 1;
+    const visibleSlotCount = computed(() => Math.max(minimumVisibleSlots.value, extraThroughSlot.value));
+    const canResizeGrid = computed(() => Boolean(storageKey.value) && !isArchived.value);
+    const canAddGridSlot = computed(() => canResizeGrid.value && visibleSlotCount.value < MAX_GRID_SLOTS);
+    const canRemoveGridSlot = computed(() => canResizeGrid.value && visibleSlotCount.value > minimumVisibleSlots.value);
+    const gridSlotHint = computed(() => {
+        if (isArchived.value) return 'Неделя в архиве';
+        if (!canRemoveGridSlot.value && minimumVisibleSlots.value > defaultSlots.value) return 'Последний слот содержит занятие';
+        return `Базовый размер ${defaultSlots.value}`;
+    });
+
+    const saveSlotCount = count => {
+        const key = storageKey.value;
+        extraThroughSlot.value = count > defaultSlots.value ? count : 0;
         try {
-            localStorage.setItem(storageKey.value, String(extraThroughSlot.value));
+            if (extraThroughSlot.value) localStorage.setItem(key, String(extraThroughSlot.value));
+            else localStorage.removeItem(key);
         } catch {
-            // The added slot still works until the user leaves this grid.
+            // Keep the new size for the current view if storage is unavailable.
         }
+    };
+    const addGridSlot = () => {
+        if (canAddGridSlot.value) saveSlotCount(visibleSlotCount.value + 1);
+    };
+    const removeGridSlot = () => {
+        if (canRemoveGridSlot.value) saveSlotCount(visibleSlotCount.value - 1);
     };
 
     onMounted(async () => {
@@ -62,5 +78,8 @@ function useScheduleGrid({
             // Keep the calendar usable with its standard size if settings fail to load.
         }
     });
-    return { visibleSlotCount, maxGridSlots: MAX_GRID_SLOTS, canAddGridSlot, addGridSlot };
+    return {
+        visibleSlotCount, maxGridSlots: MAX_GRID_SLOTS, gridSlotHint,
+        canAddGridSlot, canRemoveGridSlot, addGridSlot, removeGridSlot,
+    };
 }
