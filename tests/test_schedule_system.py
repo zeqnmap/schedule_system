@@ -698,6 +698,69 @@ class ScheduleSystemTests(unittest.TestCase):
                 self.assertEqual(job.status, "failed")
                 self.assertEqual(job.message, message)
 
+    def test_stream_generation_completes_when_request_audit_cannot_be_saved(self):
+        item = self.fixture()
+        item.plan.max_weekly_hours = 2
+        self.db.commit()
+        path = "/generate_schedule/stream"
+        settings = [{"group_id": item.group.id, "weekly_hours": 6, "has_saturday": True}]
+
+        with self.engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE TRIGGER reject_stream_audit BEFORE INSERT ON audit_logs "
+                "WHEN NEW.path = '/generate_schedule/stream' "
+                "BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END"
+            )
+
+        with self.assertLogs(level="ERROR") as logs:
+            response = self.client.post(path, json=settings)
+
+        self.assertEqual(response.status_code, 200, response.text)
+        events = [json.loads(line) for line in response.text.splitlines()]
+        result = events[-1]
+        self.assertEqual(result["type"], "result")
+        self.assertTrue(result["ok"], result["message"])
+        self.assertFalse(result["cancelled"])
+        self.assertTrue(any(event["type"] == "progress" and event["completed"] > 0 for event in events))
+        job = self.db.get(models.GenerationJob, events[0]["job_id"])
+        self.assertEqual((job.status, job.message), ("completed", result["message"]))
+        self.assertIsNotNone(job.started_at)
+        self.assertIsNotNone(job.finished_at)
+        lessons = self.db.query(models.ScheduleEntry).all()
+        self.assertEqual([(row.plan_id, row.is_generated) for row in lessons], [(item.plan.id, True)] * 2)
+        self.db.refresh(item.group)
+        self.assertEqual((item.group.weekly_hours, item.group.has_saturday), (6, True))
+        self.assertIn(f"Failed to write request audit for POST {path}", logs.output[0])
+
+        audits = self.db.query(models.AuditLog).filter_by(action="request", path=path)
+        self.assertEqual(audits.count(), 0)
+        with self.engine.begin() as connection:
+            connection.exec_driver_sql("DROP TRIGGER reject_stream_audit")
+        repeat = self.client.post(path, json=settings)
+        self.assertEqual(repeat.status_code, 200, repeat.text)
+        self.assertTrue(json.loads(repeat.text.splitlines()[-1])["ok"])
+        self.assertEqual(audits.one().status_code, 200)
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 2)
+
+    def test_stream_generation_stops_when_running_status_cannot_be_saved(self):
+        self.fixture()
+        with self.engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE TRIGGER reject_generation_start BEFORE UPDATE ON generation_jobs "
+                "WHEN NEW.status = 'running' BEGIN SELECT RAISE(ABORT, 'start unavailable'); END"
+            )
+        with patch.object(solver, "trigger_global_generation") as generate:
+            response = self.client.post("/generate_schedule/stream")
+
+        self.assertEqual(response.status_code, 200, response.text)
+        events = [json.loads(line) for line in response.text.splitlines()]
+        self.assertEqual([event["type"] for event in events], ["job", "result"])
+        self.assertFalse(events[-1]["ok"])
+        generate.assert_not_called()
+        job = self.db.get(models.GenerationJob, events[0]["job_id"])
+        self.assertEqual((job.status, job.message), ("failed", events[-1]["message"]))
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
+
     def test_generation_rolls_back_schedule_if_completed_status_cannot_be_saved(self):
         item = self.fixture()
         item.plan.max_weekly_hours = 2

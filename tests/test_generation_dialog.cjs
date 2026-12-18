@@ -115,6 +115,62 @@ test('generation dialog uses the preflight result for the currently selected sem
   assert.equal(window.document.activeElement.id, 'open-generation-dialog');
 });
 
+test('generation reports a failed result and refreshes the schedule after a successful retry', async t => {
+  const dom = new JSDOM(fs.readFileSync('frontend/html/index.html', 'utf8'), {
+    url: 'http://localhost/html/index.html', runScripts: 'outside-only', pretendToBeVisual: true,
+  });
+  t.after(() => dom.window.close());
+  const { window } = dom;
+  const wait = () => new Promise(resolve => setImmediate(resolve));
+  const reply = json => ({ ok: true, json: async () => json });
+  let attempts = 0;
+  let scheduleReads = 0;
+  window.TextDecoder = TextDecoder;
+  window.confirm = () => true;
+  window.fetch = async url => {
+    if (url === '/academic-years/') return reply([{ id: 8, is_active: true }]);
+    if (url === '/groups/') return reply([{ id: 11, number: 345 }]);
+    if (url === '/group-terms/?academic_year_id=8') {
+      return reply([{ id: 21, group_id: 11, term_number: 1, start_week: 1, weeks: 1 }]);
+    }
+    if (url.startsWith('/schedule/?')) scheduleReads++;
+    if (url.startsWith('/generate_schedule/preflight')) return reply({ ready: true, checks: [] });
+    if (url.startsWith('/generate_schedule/stream')) {
+      const ok = ++attempts > 1;
+      const events = [
+        { type: 'job', job_id: attempts },
+        { type: 'progress', completed: 1, total: 1 },
+        { type: 'result', ok, message: ok ? 'Добавлено 2 занятия.' : 'Ошибка генерации расписания' },
+      ];
+      const value = new TextEncoder().encode(events.map(event => JSON.stringify(event)).join('\n') + '\n');
+      const reads = [{ value, done: false }, { done: true }];
+      return { ok: true, body: { getReader: () => ({ read: async () => reads.shift() }) } };
+    }
+    return reply([]);
+  };
+  const assets = ['vendor/vue.runtime.global.prod.js', 'vendor/templates.js', 'js/searchable-select.js', 'js/index.js'];
+  window.eval(assets.map(path => fs.readFileSync(`frontend/${path}`, 'utf8')).join('\n;\n'));
+  const button = label => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === label);
+  await wait();
+  button('Сгенерировать расписание').click();
+  await wait();
+  const initialReads = scheduleReads;
+  button('Сгенерировать').click();
+  await wait();
+
+  assert.match(window.document.querySelector('[role="alert"]').textContent, /Ошибка генерации расписания/);
+  assert.equal(button('Сгенерировать').disabled, false);
+  assert.equal(scheduleReads, initialReads);
+
+  button('Сгенерировать').click();
+  await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+  await wait();
+  assert.match(window.document.querySelector('.generation-result').textContent, /Расписание создано полностью/);
+  assert.equal(window.document.querySelector('[role="alert"]'), null);
+  assert.equal(window.document.documentElement.classList.contains('generation-scroll-locked'), false);
+  assert.ok(scheduleReads > initialReads);
+});
+
 test('force and cancellation are explicit actions in the generation dialog', async t => {
   const dom = new JSDOM(fs.readFileSync('frontend/html/index.html', 'utf8'), {
     url: 'http://localhost/html/index.html', runScripts: 'outside-only', pretendToBeVisual: true,

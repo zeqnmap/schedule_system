@@ -82,6 +82,18 @@ def write_audit(db: Session, user_id: int | None, action: str, method: str, path
     ))
 
 
+def record_request_audit(user_id: int, method: str, path: str, status_code: int) -> None:
+    try:
+        with database.SessionLocal() as audit_db:
+            write_audit(audit_db, user_id, "request", method, path, status_code)
+            audit_db.commit()
+    except Exception:
+        logger.exception(
+            "Failed to write request audit for %s %s (status %s, user %s)",
+            method, path, status_code, user_id,
+        )
+
+
 def load_env_file():
     env_path = Path(__file__).resolve().parents[2] / ".env"
     if not env_path.exists():
@@ -220,16 +232,7 @@ async def protect_site(request: Request, call_next):
     # The generation thread records its progress itself. Request auditing must
     # not compete for SQLite's write lock before a stream or cancellation replies.
     if audit_user_id and request.method not in {"GET", "HEAD", "OPTIONS"} and path != "/auth/logout" and not generation_request:
-        try:
-            with database.SessionLocal() as audit_db:
-                write_audit(audit_db, audit_user_id, "request", request.method, path, response.status_code)
-                audit_db.commit()
-        except Exception:
-            # The endpoint may have committed its changes before request auditing.
-            logger.exception(
-                "Failed to write request audit for %s %s (status %s, user %s)",
-                request.method, path, response.status_code, audit_user_id,
-            )
+        record_request_audit(audit_user_id, request.method, path, response.status_code)
     return response
 
 
@@ -1604,8 +1607,8 @@ def stream_generation(
             row = worker_db.get(models.GenerationJob, job_id)
             row.status = "running"
             row.started_at = utc_now()
-            write_audit(worker_db, owner_id, "request", "POST", "/generate_schedule/stream", 200)
             worker_db.commit()
+            record_request_audit(owner_id, "POST", "/generate_schedule/stream", 200)
 
             def report(completed, total):
                 progress_state[:] = [completed, total]
