@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { JSDOM } = require('jsdom');
+const { loadSchedulePage } = require('./schedule_page.cjs');
 
 test('the lesson dialog offers an overlapping subject by search and saves it as a normal lesson', async t => {
   const dom = new JSDOM(fs.readFileSync('frontend/html/index.html', 'utf8'), {
@@ -40,8 +41,7 @@ test('the lesson dialog offers an overlapping subject by search and saves it as 
     }
     return { ok: true, json: async () => data };
   };
-  const assets = ['vendor/vue.runtime.global.prod.js', 'vendor/templates.js', 'js/searchable-select.js', 'js/index.js'];
-  window.eval(assets.map(path => fs.readFileSync(`frontend/${path}`, 'utf8')).join('\n;\n'));
+  loadSchedulePage(window);
 
   const wait = () => new Promise(resolve => setImmediate(resolve));
   const select = (element, value) => {

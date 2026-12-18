@@ -26,7 +26,10 @@ from sqlalchemy.orm import sessionmaker
 from reportlab.pdfgen import canvas
 from pypdf import PdfReader
 
-from backend.app import database, models, schemas, solver, migrations
+from backend.app import database, migrations, models, schemas, security, solver, startup
+from backend.app.api import generation
+from backend.app.services import academic_calendar, generation_jobs, hours_pdf, schedule_pdf
+from backend.app.services.audit import utc_now
 migrations.upgrade(database.engine)
 from backend.app import main
 
@@ -48,14 +51,14 @@ class ScheduleSystemTests(unittest.TestCase):
         self.db.commit()
         with patch.dict(os.environ, {'ADMIN_PASSWORD': 'CHANGE_ME'}):
             with self.assertRaisesRegex(RuntimeError, 'ADMIN_PASSWORD'):
-                main.bootstrap_admin()
+                startup.bootstrap_admin()
         self.assertEqual(self.db.query(models.User).count(), 0)
 
     def test_production_configuration_error_identifies_invalid_setting_without_secret(self):
         with patch.dict(os.environ, {'APP_ENV': 'production', 'ADMIN_PASSWORD': 'valid-test',
                                      'SESSION_SECRET': 'short-secret', 'BOT_SHARED_SECRET': 'test-secret'}):
             with self.assertRaises(RuntimeError) as error:
-                main.validate_security_configuration()
+                startup.validate_security_configuration()
         self.assertIn('SESSION_SECRET', str(error.exception))
         self.assertNotIn('short-secret', str(error.exception))
 
@@ -118,7 +121,7 @@ class ScheduleSystemTests(unittest.TestCase):
         import time
         import pyotp
         admin = self.db.get(models.User, 1)
-        admin.password_hash = main.hash_password("admin-password")
+        admin.password_hash = security.hash_password("admin-password")
         self.db.commit()
         self.assertFalse(self.client.get("/auth/mfa/status").json()["enabled"])
         self.assertEqual(TestClient.request(self.client, "POST", "/auth/mfa/setup", json={"password": "admin-password"}).status_code, 403)
@@ -156,7 +159,7 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(self.client.get("/auth/me").status_code, 401)
 
     def session_token(self, user_id):
-        token = main.make_session(user_id, self.db)
+        token = security.make_session(user_id, self.db)
         self.db.commit()
         return token
 
@@ -466,7 +469,7 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(old_client_edit.status_code, 200, old_client_edit.text)
         self.assertEqual(old_client_edit.json()["plan_id"], other_plan.id)
 
-        with patch.object(main, "Table", wraps=main.Table) as table:
+        with patch.object(hours_pdf, "Table", wraps=hours_pdf.Table) as table:
             response = self.client.get("/export/hours-statement.pdf", params={
                 "group_id": item.group.id, "start_date": "2026-09-01", "end_date": "2026-09-01",
             })
@@ -864,11 +867,11 @@ class ScheduleSystemTests(unittest.TestCase):
     def test_generation_lock_released_when_job_creation_fails(self):
         for endpoint in ("/generate_schedule/", "/generate_schedule/stream"):
             with self.subTest(endpoint=endpoint):
-                with patch.object(main, "create_generation_job", side_effect=RuntimeError("database failure")):
+                with patch.object(generation, "create_generation_job", side_effect=RuntimeError("database failure")):
                     with self.assertRaisesRegex(RuntimeError, "database failure"):
                         self.client.post(endpoint)
-                self.assertTrue(main.generation_lock.acquire(blocking=False))
-                main.generation_lock.release()
+                self.assertTrue(generation_jobs.generation_lock.acquire(blocking=False))
+                generation_jobs.generation_lock.release()
                 with patch.object(solver, "trigger_global_generation", return_value=(True, "ok")):
                     retry = self.client.post(endpoint)
                 self.assertEqual(retry.status_code, 200)
@@ -883,7 +886,7 @@ class ScheduleSystemTests(unittest.TestCase):
             group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
             subject_name="Сохранённое расписание", week_number=1, day_of_week=2, time_slot=1,
         ))
-        begun = main.utc_now()
+        begun = utc_now()
         for status in ("queued", "running", "completed", "failed", "cancelled"):
             self.db.add(models.GenerationJob(
                 status=status, created_at=begun, started_at=begun if status == "running" else None,
@@ -914,7 +917,7 @@ class ScheduleSystemTests(unittest.TestCase):
     def test_startup_preserves_jobs_while_another_worker_holds_the_generation_lock(self):
         import fcntl
 
-        self.db.add(models.GenerationJob(status="running", created_at=main.utc_now()))
+        self.db.add(models.GenerationJob(status="running", created_at=utc_now()))
         self.db.commit()
         database_path = Path(self.engine.url.database)
         with database_path.with_name(f".{database_path.name}.generation.lock").open("ab") as other_worker:
@@ -935,11 +938,11 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual([job.status for job in jobs], ["interrupted", "completed"])
 
     def test_stream_generation_lock_released_when_thread_cannot_start(self):
-        with patch.object(main.threading.Thread, "start", side_effect=RuntimeError("thread failure")):
+        with patch.object(generation.threading.Thread, "start", side_effect=RuntimeError("thread failure")):
             with self.assertRaisesRegex(RuntimeError, "thread failure"):
                 self.client.post("/generate_schedule/stream")
-        self.assertTrue(main.generation_lock.acquire(blocking=False))
-        main.generation_lock.release()
+        self.assertTrue(generation_jobs.generation_lock.acquire(blocking=False))
+        generation_jobs.generation_lock.release()
 
     def test_stream_generation_reports_failure_if_worker_session_fails(self):
         import threading
@@ -954,8 +957,8 @@ class ScheduleSystemTests(unittest.TestCase):
             response = self.client.post('/generate_schedule/stream')
         self.assertEqual(response.status_code, 200)
         self.assertIn('"ok": false', response.text)
-        self.assertTrue(main.generation_lock.acquire(blocking=False))
-        main.generation_lock.release()
+        self.assertTrue(generation_jobs.generation_lock.acquire(blocking=False))
+        generation_jobs.generation_lock.release()
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -1091,10 +1094,10 @@ class ScheduleSystemTests(unittest.TestCase):
             engine.dispose()
 
     def test_password_hash_verifies_only_original_password(self):
-        encoded = main.hash_password("a-long-test-password")
-        self.assertTrue(main.verify_password("a-long-test-password", encoded))
-        self.assertFalse(main.verify_password("incorrect", encoded))
-        self.assertFalse(main.verify_password("broken", "not-a-hash"))
+        encoded = security.hash_password("a-long-test-password")
+        self.assertTrue(security.verify_password("a-long-test-password", encoded))
+        self.assertFalse(security.verify_password("incorrect", encoded))
+        self.assertFalse(security.verify_password("broken", "not-a-hash"))
 
     def test_session_is_accepted_and_tampering_rejected(self):
         user = models.User(id=41, login="session-user", password_hash="unused", is_active=True)
@@ -1102,15 +1105,15 @@ class ScheduleSystemTests(unittest.TestCase):
         self.db.commit()
         token = self.session_token(41)
         request = SimpleNamespace(cookies={"schedule_session": token})
-        self.assertEqual(main.current_user(request, self.db).id, 41)
+        self.assertEqual(security.current_user(request, self.db).id, 41)
         request.cookies["schedule_session"] = token[:-1] + ("0" if token[-1] != "0" else "1")
         with self.assertRaises(HTTPException) as raised:
-            main.current_user(request, self.db)
+            security.current_user(request, self.db)
         self.assertEqual(raised.exception.status_code, 401)
 
     def test_login_sets_http_only_session_and_wrong_password_is_rejected(self):
         self.db.add(models.User(
-            login="dispatch", password_hash=main.hash_password("secure-pass"),
+            login="dispatch", password_hash=security.hash_password("secure-pass"),
             role="admin", is_active=True,
         ))
         self.db.commit()
@@ -1132,7 +1135,7 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(self.client.get("/auth/me").status_code, 200)
 
     def test_real_logins_create_independent_sessions(self):
-        self.db.add(models.User(login="multi-login", password_hash=main.hash_password("long-password"), role="user", is_active=True))
+        self.db.add(models.User(login="multi-login", password_hash=security.hash_password("long-password"), role="user", is_active=True))
         self.db.commit()
         self.client.cookies.clear()
         data = {"login": "multi-login", "password": "long-password"}
@@ -1149,7 +1152,7 @@ class ScheduleSystemTests(unittest.TestCase):
 
     def test_password_change_and_block_revoke_all_sessions(self):
         owner = models.User(login="owner-revocation", password_hash="unused", role="owner", is_active=True)
-        target = models.User(login="target-revocation", password_hash=main.hash_password("old-password"), role="user", is_active=True)
+        target = models.User(login="target-revocation", password_hash=security.hash_password("old-password"), role="user", is_active=True)
         self.db.add_all([owner, target])
         self.db.commit()
         tokens = [self.session_token(target.id), self.session_token(target.id)]
@@ -1672,9 +1675,9 @@ class ScheduleSystemTests(unittest.TestCase):
                 schemas.ScheduleEntryCreate(**(base | {field: value}))
 
     def test_calendar_week_is_monday_based_and_year_boundary_safe(self):
-        self.assertEqual(main.calendar_week_for_date(date(2026, 9, 1), date(2026, 9, 1)), 1)
-        self.assertEqual(main.calendar_week_for_date(date(2026, 9, 1), date(2026, 9, 7)), 2)
-        self.assertEqual(main.calendar_week_for_date(date(2026, 9, 1), date(2026, 9, 8)), 2)
+        self.assertEqual(academic_calendar.calendar_week_for_date(date(2026, 9, 1), date(2026, 9, 1)), 1)
+        self.assertEqual(academic_calendar.calendar_week_for_date(date(2026, 9, 1), date(2026, 9, 7)), 2)
+        self.assertEqual(academic_calendar.calendar_week_for_date(date(2026, 9, 1), date(2026, 9, 8)), 2)
 
     def test_calendar_date_for_slot_maps_monday_first_and_week_number(self):
         year = SimpleNamespace(start_date=date(2026, 9, 1))
@@ -2598,7 +2601,7 @@ class ScheduleSystemTests(unittest.TestCase):
             models.ScheduleEntry(week_number=1, day_of_week=3, time_slot=1, room_name="101", group_id=other_group.id, subject_name="Other group", academic_year_id=item.year.id, is_generated=True),
         ])
         admin = self.db.get(models.User, 1)
-        admin.password_hash = main.hash_password("delete-pass")
+        admin.password_hash = security.hash_password("delete-pass")
         self.db.commit()
 
         denied = self.client.post("/schedule/generated-delete", json={"password": "wrong", "academic_year_id": item.year.id})
@@ -2635,7 +2638,7 @@ class ScheduleSystemTests(unittest.TestCase):
             for subject, group_id, term_id, week, day, when, generated in specs
         ]
         self.db.add_all(entries)
-        self.db.get(models.User, 1).password_hash = main.hash_password("delete-pass")
+        self.db.get(models.User, 1).password_hash = security.hash_password("delete-pass")
         self.db.commit()
         scope = {"mode": "all", "academic_year_id": item.year.id, "group_ids": [item.group.id],
                  "start_date": "2026-09-01", "end_date": "2026-09-02"}
@@ -2666,7 +2669,7 @@ class ScheduleSystemTests(unittest.TestCase):
                 week_number=week, day_of_week=2, time_slot=1, subject_name="Math", is_generated=True)
             for week in (1, 2)
         ])
-        self.db.get(models.User, 1).password_hash = main.hash_password("delete-pass")
+        self.db.get(models.User, 1).password_hash = security.hash_password("delete-pass")
         self.db.commit()
         scope = {"academic_year_id": item.year.id, "term_number": 1, "group_ids": [item.group.id]}
         response = self.client.post("/schedule/generated-delete/preview", json={**scope, "entry_offset": 0})
@@ -2706,7 +2709,7 @@ class ScheduleSystemTests(unittest.TestCase):
             )
 
         with CsrfTestClient(main.app, cookies=self.client.cookies, raise_server_exceptions=False) as client:
-            with self.assertLogs("backend.app.main", level="ERROR") as logs:
+            with self.assertLogs("backend.app.services.audit", level="ERROR") as logs:
                 created = client.post(path, json=payload)
                 day_off = self.db.query(models.AcademicDayOff).one()
                 self.assertEqual(created.status_code, 200, created.text)
@@ -2731,7 +2734,7 @@ class ScheduleSystemTests(unittest.TestCase):
     def test_calendar_changes_and_bulk_delete_preserve_archived_entries(self):
         item = self.fixture()
         admin = self.db.get(models.User, 1)
-        admin.password_hash = main.hash_password("delete-pass")
+        admin.password_hash = security.hash_password("delete-pass")
         self.db.add(models.ArchivedWeek(group_id=item.group.id, academic_year_id=item.year.id, week_number=1, is_archived=True))
         self.db.add(models.ScheduleEntry(group_id=item.group.id, academic_year_id=item.year.id, term_id=item.term.id,
             week_number=1, day_of_week=2, time_slot=1, room_name="101", teacher_id=item.teacher.id,
@@ -2758,7 +2761,7 @@ class ScheduleSystemTests(unittest.TestCase):
         for year in (item.year, other_year):
             self.db.add(models.ScheduleEntry(group_id=item.group.id, academic_year_id=year.id, week_number=2,
                 day_of_week=1, time_slot=1, room_name="101", subject_name="Math", is_generated=True))
-        self.db.get(models.User, 1).password_hash = main.hash_password("delete-pass")
+        self.db.get(models.User, 1).password_hash = security.hash_password("delete-pass")
         self.db.commit()
         response = self.client.post("/schedule/generated-delete", json={"password": "delete-pass", "academic_year_id": item.year.id})
         self.assertEqual(response.json()["deleted"], 1)
@@ -2856,7 +2859,7 @@ class ScheduleSystemTests(unittest.TestCase):
         migrations.upgrade(self.engine)
         with self.engine.connect() as connection:
             self.assertEqual(connection.exec_driver_sql("SELECT status FROM schedule_entries WHERE id=?", (legacy_canceled.id,)).scalar_one(), "planned")
-        pdf = main.build_schedule_pdf(self.db, 1, group_number=345, academic_year_id=item.year.id)
+        pdf = schedule_pdf.build_schedule_pdf(self.db, 1, group_number=345, academic_year_id=item.year.id)
         pages = PdfReader(io.BytesIO(pdf.getvalue())).pages
         extracted = "\n".join(page.extract_text() or "" for page in pages)
         self.assertIn("Математика", extracted)

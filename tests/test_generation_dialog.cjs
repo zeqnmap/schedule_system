@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { JSDOM } = require('jsdom');
+const { loadSchedulePage } = require('./schedule_page.cjs');
 
 test('generation dialog uses the preflight result for the currently selected semester', async t => {
   const dom = new JSDOM(fs.readFileSync('frontend/html/index.html', 'utf8'), {
@@ -35,8 +36,7 @@ test('generation dialog uses the preflight result for the currently selected sem
     }
     return { ok: true, json: async () => [] };
   };
-  const assets = ['vendor/vue.runtime.global.prod.js', 'vendor/templates.js', 'js/searchable-select.js', 'js/index.js'];
-  window.eval(assets.map(path => fs.readFileSync(`frontend/${path}`, 'utf8')).join('\n;\n'));
+  loadSchedulePage(window);
 
   const wait = () => new Promise(resolve => setImmediate(resolve));
   const button = label => [...window.document.querySelectorAll('button')]
@@ -148,8 +148,7 @@ test('generation reports a failed result and refreshes the schedule after a succ
     }
     return reply([]);
   };
-  const assets = ['vendor/vue.runtime.global.prod.js', 'vendor/templates.js', 'js/searchable-select.js', 'js/index.js'];
-  window.eval(assets.map(path => fs.readFileSync(`frontend/${path}`, 'utf8')).join('\n;\n'));
+  loadSchedulePage(window);
   const button = label => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === label);
   await wait();
   button('Сгенерировать расписание').click();
@@ -204,8 +203,7 @@ test('force and cancellation are explicit actions in the generation dialog', asy
     }
     return reply([]);
   };
-  const assets = ['vendor/vue.runtime.global.prod.js', 'vendor/templates.js', 'js/searchable-select.js', 'js/index.js'];
-  window.eval(assets.map(path => fs.readFileSync(`frontend/${path}`, 'utf8')).join('\n;\n'));
+  loadSchedulePage(window);
   const button = label => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === label);
   await wait();
   button('Сгенерировать расписание').click();

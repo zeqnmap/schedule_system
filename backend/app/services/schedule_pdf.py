@@ -1,0 +1,322 @@
+"""Render group and teacher timetables as PDFs."""
+
+import io
+from datetime import date, timedelta
+from typing import Optional
+
+from fastapi import HTTPException
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from sqlalchemy.orm import Session
+
+from .. import models
+from ..data_access import common_curator_hour_filter, group_has_classes_on_date
+from .pdf_service import PdfService
+from .schedule_validation import entry_room_names
+
+fit_pdf_cell = PdfService.fit_cell
+
+
+def build_schedule_pdf(db: Session, week_number: int, day: Optional[int] = None, schedule_date: Optional[date] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, group_number: Optional[int] = None):
+    PdfService.register_schedule_fonts()
+    group_query = db.query(models.Group)
+    if group_number is not None:
+        group_query = group_query.filter(models.Group.number == group_number)
+    group_records = {group.id: group for group in group_query.all()}
+    if group_number is not None and not group_records:
+        raise HTTPException(status_code=404, detail="Группа не найдена")
+    group_numbers = {group_id: group.number for group_id, group in group_records.items()}
+    teachers = {teacher.id: teacher.name for teacher in db.query(models.Teacher).all()}
+    year = db.query(models.AcademicYear).filter_by(id=academic_year_id).first() if academic_year_id else db.query(models.AcademicYear).filter_by(is_active=True).first()
+    academic_year_id = year.id if year else academic_year_id
+    curator_hours = db.query(models.CuratorHour).filter(models.CuratorHour.is_active.is_(True), common_curator_hour_filter()).all()
+    curator_overrides = {
+        (item.group_id, item.curator_hour_id, item.schedule_date): item
+        for item in db.query(models.GroupCuratorHourOverride).all()
+    }
+    query = db.query(models.ScheduleEntry)
+    if start_date and end_date:
+        query = query.filter(models.ScheduleEntry.schedule_date >= start_date, models.ScheduleEntry.schedule_date <= end_date)
+    else:
+        query = query.filter(models.ScheduleEntry.week_number == week_number)
+    if academic_year_id:
+        query = query.filter(models.ScheduleEntry.academic_year_id == academic_year_id)
+    if day is not None:
+        query = query.filter(models.ScheduleEntry.day_of_week == day)
+    if group_number is not None:
+        query = query.filter(models.ScheduleEntry.group_id.in_(group_records))
+    entries = query.order_by(
+        models.ScheduleEntry.day_of_week,
+        models.ScheduleEntry.group_id,
+        models.ScheduleEntry.time_slot,
+    ).all()
+    available_days = {entry.day_of_week for entry in entries}
+    available_days.update(item.day_of_week for item in curator_hours)
+    if start_date and end_date:
+        range_dates, cursor = [], start_date
+        while cursor <= end_date:
+            if cursor.isoweekday() <= 6: range_dates.append((cursor.isoweekday(), cursor))
+            cursor += timedelta(days=1)
+        render_days = range_dates
+    else:
+        render_days = [(item, None) for item in ([day] if day else sorted(available_days) or list(range(1, 6)))]
+    day_names = ["ПОНЕДЕЛЬНИК", "ВТОРНИК", "СРЕДА", "ЧЕТВЕРГ", "ПЯТНИЦА", "СУББОТА"]
+    buffer = io.BytesIO()
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=landscape(A4),
+        leftMargin=8 * mm,
+        rightMargin=8 * mm,
+        topMargin=9 * mm,
+        bottomMargin=9 * mm,
+    )
+    title = ParagraphStyle("PdfTitle", fontName="ScheduleFont", fontSize=16, leading=19, alignment=1, textColor=colors.HexColor("#0f172a"), spaceAfter=2)
+    subtitle = ParagraphStyle("PdfSubtitle", fontName="ScheduleFont", fontSize=11, leading=14, alignment=1, textColor=colors.HexColor("#475569"), spaceAfter=2)
+    story = []
+
+    for index, (selected_day, range_selected_date) in enumerate(render_days):
+        selected_date = range_selected_date or (schedule_date if day == selected_day and schedule_date else (
+            year.start_date - timedelta(days=year.start_date.isoweekday() - 1) + timedelta(days=(week_number - 1) * 7 + selected_day - 1)
+            if year else None
+        ))
+        date_line = f"ДАТА: {selected_date.strftime('%d.%m.%Y')}" if selected_date else ""
+        story.extend([
+            Paragraph("РАСПИСАНИЕ ЗАНЯТИЙ", title),
+            Paragraph(date_line, subtitle) if date_line else Spacer(1, 1 * mm),
+            Paragraph(f"{day_names[selected_day - 1]}  •  НЕДЕЛЯ {week_number}", subtitle),
+            Spacer(1, 3 * mm),
+        ])
+
+        day_entries = [entry for entry in entries if entry.day_of_week == selected_day and (not range_selected_date or entry.schedule_date == selected_date)]
+        day_curators = [item for item in curator_hours if item.day_of_week == selected_day]
+        specific_slots = {
+            (item.group_id, item.time_slot + offset)
+            for item in day_curators
+            if item.group_id not in (0, None)
+            for offset in range(item.duration)
+        }
+        rows_by_group = {}
+
+        for entry in day_entries:
+            if not group_has_classes_on_date(db, entry.group_id, academic_year_id, selected_date):
+                continue
+            teacher_name = teachers.get(entry.teacher_id, "Не назначен")
+            if entry.teacher2_id:
+                teacher_name += f" / {teachers.get(entry.teacher2_id, '')}"
+            rows_by_group.setdefault(entry.group_id, []).append((
+                entry.time_slot,
+                0,
+                [str(group_numbers.get(entry.group_id, entry.group_id)), str(entry.time_slot), entry.subject_name or "-", " / ".join(entry_room_names(entry)) or "-", teacher_name],
+                False,
+            ))
+
+        for item in day_curators:
+            target_groups = [item.group_id] if item.group_id not in (0, None) else [group_id for group_id in group_numbers if (group_id, item.time_slot) not in specific_slots]
+            target_groups = [group_id for group_id in target_groups if group_id in group_records]
+            for group_id in target_groups:
+                if not group_has_classes_on_date(db, group_id, academic_year_id, selected_date):
+                    continue
+                override = curator_overrides.get((group_id, item.id, selected_date)) if selected_date else None
+                if override and override.is_hidden:
+                    continue
+                slot_label = str(item.time_slot) if item.duration == 1 else f"{item.time_slot}-{item.time_slot + item.duration - 1}"
+                group = group_records.get(group_id)
+                curator_teacher_id = override.teacher_id if override and override.teacher_id is not None else (item.teacher_id or getattr(group, "curator_teacher_id", None))
+                curator_room = override.room_name if override and override.room_name is not None else (item.room_name or getattr(group, "curator_room_name", None))
+                hour_name = "Информационный час" if item.hour_type == "information" else "Кураторский час"
+                rows_by_group.setdefault(group_id, []).append((
+                    item.time_slot,
+                    1,
+                    [str(group_numbers.get(group_id, group_id)), slot_label, hour_name, curator_room or "-", teachers.get(curator_teacher_id, "Куратор не указан")],
+                    True,
+                ))
+
+        rows = [["№ группы", "№ урока", "Предмет", "Кабинет", "Преподаватель"]]
+        group_spans = []
+        curator_rows = []
+        ordered_groups = sorted(rows_by_group, key=lambda group_id: (int(group_numbers.get(group_id, group_id)), int(group_id)))
+        for group_index, group_id in enumerate(ordered_groups):
+            group_rows = sorted(rows_by_group[group_id], key=lambda item: (item[0], item[1]))
+            group_start = len(rows)
+            for row_index, (slot, kind, row, is_curator) in enumerate(group_rows):
+                # Одна объединённая ячейка на весь блок группы вместо повторения номера.
+                row[0] = str(group_numbers.get(group_id, group_id)) if row_index == 0 else ""
+                rows.append(row)
+                if is_curator:
+                    curator_rows.append(len(rows) - 1)
+            group_spans.append((group_start, len(rows) - 1))
+
+        subject_width = max([stringWidth(str(entry.subject_name or "Предмет"), "ScheduleFont", 8) + 10 * mm for entry in day_entries] or [45 * mm])
+        subject_width = min(max(subject_width, 45 * mm), 125 * mm)
+        room_width = max([stringWidth(str(row[3]), "ScheduleFont", 8) + 10 * mm for row in rows[1:]] or [27 * mm])
+        room_width = min(max(room_width, 27 * mm), 45 * mm)
+        for row in rows[1:]:
+            row[2] = fit_pdf_cell(row[2], subject_width - 14)
+            row[3] = fit_pdf_cell(row[3], room_width - 14)
+        table = Table(rows, colWidths=[23 * mm, 20 * mm, subject_width, room_width, 52 * mm], repeatRows=1, hAlign="CENTER")
+        style = [
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, -1), "ScheduleFont"),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]
+        for group_index, (start_row, end_row) in enumerate(group_spans):
+            style.append(("SPAN", (0, start_row), (0, end_row)))
+            if group_index:
+                style.append(("LINEABOVE", (0, start_row), (-1, start_row), 0.35, colors.black))
+            style.append(("FONTNAME", (0, start_row), (0, start_row), "ScheduleFont-Bold"))
+            style.append(("FONTSIZE", (0, start_row), (0, start_row), 10))
+            style.append(("BACKGROUND", (0, start_row), (0, end_row), colors.HexColor("#e8f3f1") if group_index % 2 == 0 else colors.HexColor("#eef2f7")))
+            style.append(("TEXTCOLOR", (0, start_row), (0, start_row), colors.HexColor("#0f766e")))
+        for row in curator_rows:
+            # Не перекрываем цельный фон объединённой ячейки группы.
+            style.append(("BACKGROUND", (1, row), (-1, row), colors.HexColor("#fff7ed")))
+            style.append(("TEXTCOLOR", (2, row), (2, row), colors.HexColor("#b45309")))
+        table.setStyle(TableStyle(style))
+        story.append(table)
+        if index < len(render_days) - 1:
+            story.append(PageBreak())
+
+    document.build(story)
+    buffer.seek(0)
+    return buffer
+
+
+def build_teachers_schedule_pdf(db: Session, week_number: int, day: Optional[int] = None, schedule_date: Optional[date] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None):
+    PdfService.register_schedule_fonts()
+    group_records = {group.id: group for group in db.query(models.Group).all()}
+    groups = {group_id: group.number for group_id, group in group_records.items()}
+    teachers = {teacher.id: teacher.name for teacher in db.query(models.Teacher).all()}
+    year = db.query(models.AcademicYear).filter_by(id=academic_year_id).first() if academic_year_id else db.query(models.AcademicYear).filter_by(is_active=True).first()
+    academic_year_id = year.id if year else academic_year_id
+    curator_hours = db.query(models.CuratorHour).filter(models.CuratorHour.is_active.is_(True), common_curator_hour_filter()).all()
+    curator_overrides = {
+        (item.group_id, item.curator_hour_id, item.schedule_date): item
+        for item in db.query(models.GroupCuratorHourOverride).all()
+    }
+    query = db.query(models.ScheduleEntry)
+    if start_date and end_date:
+        query = query.filter(models.ScheduleEntry.schedule_date >= start_date, models.ScheduleEntry.schedule_date <= end_date)
+    else:
+        query = query.filter(models.ScheduleEntry.week_number == week_number)
+    if academic_year_id:
+        query = query.filter(models.ScheduleEntry.academic_year_id == academic_year_id)
+    if day is not None:
+        query = query.filter(models.ScheduleEntry.day_of_week == day)
+    entries = query.order_by(models.ScheduleEntry.day_of_week, models.ScheduleEntry.time_slot).all()
+    available_days = {entry.day_of_week for entry in entries}
+    available_days.update(item.day_of_week for item in curator_hours)
+    if start_date and end_date:
+        range_dates, cursor = [], start_date
+        while cursor <= end_date:
+            if cursor.isoweekday() <= 6: range_dates.append((cursor.isoweekday(), cursor))
+            cursor += timedelta(days=1)
+        render_days = range_dates
+    else:
+        render_days = [(item, None) for item in ([day] if day else sorted(available_days) or list(range(1, 6)))]
+    day_names = ["ПОНЕДЕЛЬНИК", "ВТОРНИК", "СРЕДА", "ЧЕТВЕРГ", "ПЯТНИЦА", "СУББОТА"]
+    buffer = io.BytesIO()
+    document = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=8 * mm, rightMargin=8 * mm, topMargin=9 * mm, bottomMargin=9 * mm)
+    title = ParagraphStyle("TeachersPdfTitle", fontName="ScheduleFont", fontSize=16, leading=19, alignment=1, textColor=colors.HexColor("#0f172a"), spaceAfter=2)
+    subtitle = ParagraphStyle("TeachersPdfSubtitle", fontName="ScheduleFont", fontSize=11, leading=14, alignment=1, textColor=colors.HexColor("#475569"), spaceAfter=2)
+    story = []
+
+    for index, (selected_day, range_selected_date) in enumerate(render_days):
+        selected_date = range_selected_date or (schedule_date if day == selected_day and schedule_date else (
+            year.start_date - timedelta(days=year.start_date.isoweekday() - 1) + timedelta(days=(week_number - 1) * 7 + selected_day - 1)
+            if year else None
+        ))
+        date_line = f"ДАТА: {selected_date.strftime('%d.%m.%Y')}" if selected_date else ""
+        story.extend([
+            Paragraph("РАСПИСАНИЕ ПРЕПОДАВАТЕЛЕЙ", title),
+            Paragraph(date_line, subtitle) if date_line else Spacer(1, 1 * mm),
+            Paragraph(f"{day_names[selected_day - 1]}  •  НЕДЕЛЯ {week_number}", subtitle),
+            Spacer(1, 3 * mm),
+        ])
+        # Timetable grid: teachers form the rows, lesson numbers form the columns.
+        # Paragraphs deliberately wrap full subject names instead of abbreviating them.
+        rows_by_teacher = {}
+        for entry in (entry for entry in entries if entry.day_of_week == selected_day and (not range_selected_date or entry.schedule_date == selected_date)):
+            if not group_has_classes_on_date(db, entry.group_id, academic_year_id, selected_date):
+                continue
+            for teacher_id in {teacher_id for teacher_id in (entry.teacher_id, entry.teacher2_id) if teacher_id}:
+                rows_by_teacher.setdefault(teacher_id, {})[entry.time_slot] = {
+                    "subject": entry.subject_name or "—",
+                    "group": groups.get(entry.group_id, entry.group_id),
+                    "room": " / ".join(entry_room_names(entry)) or "—",
+                    "curator": False,
+                }
+        for item in (item for item in curator_hours if item.day_of_week == selected_day):
+            target_groups = [item.group_id] if item.group_id not in (0, None) else list(groups)
+            for group_id in target_groups:
+                if not group_has_classes_on_date(db, group_id, academic_year_id, selected_date):
+                    continue
+                override = curator_overrides.get((group_id, item.id, selected_date)) if selected_date else None
+                if override and override.is_hidden:
+                    continue
+                group = group_records.get(group_id)
+                curator_teacher_id = override.teacher_id if override and override.teacher_id is not None else (item.teacher_id or getattr(group, "curator_teacher_id", None))
+                curator_room = override.room_name if override and override.room_name is not None else (item.room_name or getattr(group, "curator_room_name", None))
+                if not curator_teacher_id:
+                    continue
+                group_label = f"гр. {groups.get(group_id, group_id)}"
+                for slot in range(item.time_slot, item.time_slot + item.duration):
+                    existing = rows_by_teacher.setdefault(curator_teacher_id, {}).get(slot)
+                    if existing and existing.get("curator"):
+                        existing["group"] = f"{existing['group']}, {group_label}"
+                    else:
+                        rows_by_teacher[curator_teacher_id][slot] = {
+                            "subject": "Информационный час" if item.hour_type == "information" else "Кураторский час",
+                            "group": group_label,
+                            "room": curator_room or "—",
+                            "curator": True,
+                        }
+
+        lesson_slots = list(range(1, max([entry.time_slot for entry in entries if entry.day_of_week == selected_day] + [item.time_slot + item.duration - 1 for item in curator_hours if item.day_of_week == selected_day] + [12]) + 1))
+        rows = [["Преподаватель"] + [str(slot) for slot in lesson_slots]]
+        ordered_teachers = sorted(rows_by_teacher, key=lambda teacher_id: teachers.get(teacher_id, "").casefold())
+        cell_style = ParagraphStyle("TeachersGridCell", fontName="ScheduleFont", fontSize=6.4, leading=7.4, alignment=1, textColor=colors.HexColor("#0f172a"))
+        for teacher_id in ordered_teachers:
+            row = [Paragraph(teachers.get(teacher_id, f"Преподаватель {teacher_id}"), ParagraphStyle("TeacherName", parent=cell_style, fontName="ScheduleFont-Bold", fontSize=7.3, leading=8.5, textColor=colors.HexColor("#0f766e")))]
+            for slot in lesson_slots:
+                item = rows_by_teacher[teacher_id].get(slot)
+                if not item:
+                    row.append("")
+                    continue
+                label = f"{item['subject']}<br/><font size=5.7>Гр. {item['group']} · каб. {item['room']}</font>"
+                row.append(Paragraph(label, cell_style))
+            rows.append(row)
+
+        page_width = landscape(A4)[0] - 16 * mm
+        teacher_width = min(48 * mm, max(36 * mm, page_width * 0.18))
+        slot_width = (page_width - teacher_width) / len(lesson_slots)
+        table = Table(rows, colWidths=[teacher_width] + [slot_width] * len(lesson_slots), repeatRows=1, hAlign="CENTER")
+        style = [
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, -1), "ScheduleFont"),
+            ("FONTSIZE", (0, 0), (-1, 0), 7),
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]
+        for row_index in range(1, len(rows)):
+            style.append(("BACKGROUND", (0, row_index), (0, row_index), colors.HexColor("#e8f3f1") if row_index % 2 else colors.HexColor("#eef2f7")))
+        table.setStyle(TableStyle(style))
+        story.append(table)
+        if index < len(render_days) - 1:
+            story.append(PageBreak())
+    document.build(story)
+    buffer.seek(0)
+    return buffer

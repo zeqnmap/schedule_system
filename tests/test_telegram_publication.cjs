@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { JSDOM } = require('jsdom');
+const { loadSchedulePage } = require('./schedule_page.cjs');
 
 test('Telegram retries keep the operation key until the site confirms acceptance', async t => {
   const dom = new JSDOM(fs.readFileSync('frontend/html/index.html', 'utf8'), {
@@ -25,8 +26,7 @@ test('Telegram retries keep the operation key until the site confirms acceptance
     }
     return reply([]);
   };
-  const assets = ['vendor/vue.runtime.global.prod.js', 'vendor/templates.js', 'js/searchable-select.js', 'js/index.js'];
-  window.eval(assets.map(path => fs.readFileSync(`frontend/${path}`, 'utf8')).join('\n;\n'));
+  loadSchedulePage(window);
   const wait = () => new Promise(resolve => setImmediate(resolve));
   const publish = async () => {
     window.document.querySelector('.schedule-export-choice').click();

@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { JSDOM } = require('jsdom');
+const { loadSchedulePage } = require('./schedule_page.cjs');
 
 const yearKey = 'elunavi-academic-year-id';
 const years = [
@@ -19,8 +20,12 @@ function mountPage(t, page, fetch, setup = () => {}) {
   const { window } = dom;
   window.fetch = fetch;
   setup(window);
-  const assets = ['vendor/vue.runtime.global.prod.js', 'vendor/templates.js', 'js/searchable-select.js', `js/${page}.js`];
-  window.eval(assets.map(path => fs.readFileSync(`frontend/${path}`, 'utf8')).join('\n;\n'));
+  if (page === 'index') {
+    loadSchedulePage(window);
+  } else {
+    const assets = ['vendor/vue.runtime.global.prod.js', 'vendor/templates.js', 'js/searchable-select.js', `js/${page}.js`];
+    window.eval(assets.map(path => fs.readFileSync(`frontend/${path}`, 'utf8')).join('\n;\n'));
+  }
   return window;
 }
 
