@@ -95,6 +95,7 @@ test('the shared setting is edited in Other and a lower default keeps booked slo
   });
   await wait();
   const input = settings.document.querySelector('#default-grid-slots');
+  assert.equal(input.closest('section').previousElementSibling.querySelector('h2').textContent, 'Общие часы для всех групп');
   assert.equal(input.value, '12');
   const setBase = async value => {
     input.value = String(value);
