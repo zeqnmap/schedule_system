@@ -19,7 +19,7 @@ createApp({
             ...calendar, visibleSlotCount: grid.visibleSlotCount, modalMode, activeCardId, curatorHourAt: curatorHours.curatorHourAt,
         });
         const generation = useScheduleGeneration({ ...calendar, errorMessage });
-        const scheduleExports = useScheduleExports({ ...calendar, errorMessage });
+        const scheduleExports = useScheduleExports({ ...calendar, visibleSlotCount: grid.visibleSlotCount, errorMessage });
 
         return {
             ...calendar,

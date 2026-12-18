@@ -2986,6 +2986,43 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(allowed.status_code, 200)
         self.assertEqual(allowed.headers["content-type"], "application/pdf")
 
+    def test_schedule_pdf_downloads_include_empty_grid_slots(self):
+        item = self.fixture()
+        self.client.put("/schedule/grid-settings", json={"default_slots": 8})
+        params = {"academic_year_id": item.year.id, "day": 2, "grid_group_id": item.group.id}
+        for path in ("/export/schedule.pdf", "/export/teachers.pdf"):
+            with self.subTest(path=path):
+                basic = self.client.get(path, params=params)
+                self.assertEqual(basic.status_code, 200)
+                basic_text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(basic.content)).pages)
+                self.assertRegex(basic_text, r"(?m)^8$")
+                self.assertNotRegex(basic_text, r"(?m)^9$")
+
+                expanded = self.client.get(path, params={**params, "grid_slots": 30, "grid_week_number": 1})
+                self.assertEqual(expanded.status_code, 200)
+                text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(expanded.content)).pages)
+                self.assertRegex(text, r"(?m)^30$")
+                self.assertEqual(self.client.get(path, params={**params, "grid_slots": 31}).status_code, 422)
+
+    def test_schedule_pdf_range_only_expands_the_selected_week(self):
+        item = self.fixture()
+        item.group.has_saturday = True
+        self.db.commit()
+        self.client.put("/schedule/grid-settings", json={"default_slots": 8})
+        params = {
+            "academic_year_id": item.year.id, "start_date": "2026-09-05", "end_date": "2026-09-07",
+            "grid_group_id": item.group.id, "grid_week_number": 1, "grid_slots": 15,
+        }
+        for path in ("/export/schedule.pdf", "/export/teachers.pdf"):
+            with self.subTest(path=path):
+                response = self.client.get(path, params=params)
+                self.assertEqual(response.status_code, 200)
+                text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(response.content)).pages)
+                first_week, second_week = text.split("ДАТА: 07.09.2026")
+                self.assertRegex(first_week, r"(?m)^15$")
+                self.assertRegex(second_week, r"(?m)^8$")
+                self.assertNotRegex(second_week, r"(?m)^9$")
+
 
 if __name__ == "__main__":
     unittest.main()

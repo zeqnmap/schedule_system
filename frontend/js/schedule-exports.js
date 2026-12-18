@@ -1,6 +1,6 @@
 function useScheduleExports({
     currentAcademicYear, selectedAcademicYearId, selectedWeek, localDate, calendarDateForDay,
-    weekForDate, formatDayDate, errorMessage,
+    weekForDate, formatDayDate, errorMessage, visibleSlotCount, selectedGroupId,
 }) {
     const { ref, computed, watch, nextTick } = Vue;
 
@@ -59,8 +59,11 @@ function useScheduleExports({
         return params;
     });
     const downloadScheduleAction = () => {
-        const params = scheduleExportParams.value;
-        if (!params) return;
+        if (!scheduleExportParams.value) return;
+        const params = new URLSearchParams(scheduleExportParams.value);
+        params.set('grid_slots', visibleSlotCount.value);
+        params.set('grid_week_number', selectedWeek.value);
+        if (selectedGroupId.value) params.set('grid_group_id', selectedGroupId.value);
         const endpoint = scheduleAction.value.audience === 'student' ? '/export/schedule.pdf' : '/export/teachers.pdf';
         window.open(`${endpoint}?${params}`, '_blank', 'noopener');
         scheduleAction.value = null;

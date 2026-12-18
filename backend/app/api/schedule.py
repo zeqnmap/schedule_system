@@ -13,10 +13,11 @@ from sqlalchemy.orm import Session
 
 from .. import database, models, schemas, solver
 from ..data_access import group_has_classes_on_date, plan_scope, PlanAssignments
-from ..schedule_slots import DEFAULT_GRID_SLOTS, MAX_GRID_SLOTS
+from ..schedule_slots import MAX_GRID_SLOTS
 from ..security import require_admin, require_user, verify_password
 from ..services.academic_calendar import ensure_week_editable
 from ..services.generation_jobs import generation_lock
+from ..services.schedule_grid import get_default_grid_slots
 from ..services.schedule_entries import (
     assign_schedule_entry_plan,
     is_teacher_on_date_vacation,
@@ -32,8 +33,7 @@ router = APIRouter()
 
 @router.get("/schedule/grid-settings", response_model=schemas.ScheduleGridSettingsBody)
 def get_grid_settings(_: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
-    settings = db.get(models.ScheduleGridSettings, 1)
-    return {"default_slots": settings.default_slots if settings else DEFAULT_GRID_SLOTS}
+    return {"default_slots": get_default_grid_slots(db)}
 
 
 @router.put("/schedule/grid-settings", response_model=schemas.ScheduleGridSettingsBody)

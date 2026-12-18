@@ -121,3 +121,33 @@ test('the shared setting is edited in Other and a lower default keeps booked slo
   assert.equal(firstDaySlots(withLesson).length, 17);
   assert.match(withLesson.document.querySelector('[data-slot="17"]').textContent, /Позднее занятие/);
 });
+
+test('both PDF downloads request the slots shown in the main grid', async t => {
+  const window = openPage(t, 'index', calendarResponses(12));
+  const { document } = window;
+  const downloads = [];
+  window.open = url => downloads.push(new URL(url, window.location.href));
+  await wait();
+  document.querySelector('#add-grid-slot').click();
+  await window.Vue.nextTick();
+  document.querySelector('#add-grid-slot').click();
+  await wait();
+
+  const download = async audience => {
+    document.querySelector('.schedule-grid button').click();
+    await wait();
+    const dialog = document.querySelector('#schedule-pdf-title').closest('[role="dialog"]');
+    const button = label => [...dialog.querySelectorAll('button')].find(item => item.textContent.trim() === label);
+    button(audience).click();
+    button('Скачать PDF').click();
+    await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+  };
+  await download('Учащиеся');
+  await download('Преподаватели');
+  assert.deepEqual(downloads.map(url => url.pathname), ['/export/schedule.pdf', '/export/teachers.pdf']);
+  for (const url of downloads) {
+    assert.equal(url.searchParams.get('grid_slots'), '14');
+    assert.equal(url.searchParams.get('grid_week_number'), '1');
+    assert.equal(url.searchParams.get('grid_group_id'), '11');
+  }
+});

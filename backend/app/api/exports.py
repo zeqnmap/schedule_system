@@ -1,18 +1,29 @@
 """PDF download endpoints for schedules and hours statements."""
 
 from datetime import date, timedelta
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from .. import database, models
+from ..schedule_slots import MAX_GRID_SLOTS
 from ..security import require_user
 from ..services.hours_pdf import build_hours_statement_pdf, build_teacher_hours_statement_pdf
-from ..services.schedule_pdf import build_schedule_pdf, build_teachers_schedule_pdf
+from ..services.schedule_grid import get_default_grid_slots
+from ..services.schedule_pdf import PdfGrid, build_schedule_pdf, build_teachers_schedule_pdf
 
 router = APIRouter()
+
+
+def pdf_grid(
+    db: Session = Depends(database.get_db),
+    grid_slots: Annotated[int | None, Query(ge=1, le=MAX_GRID_SLOTS)] = None,
+    grid_week_number: Annotated[int | None, Query(ge=1, le=53)] = None,
+    grid_group_id: Annotated[int | None, Query(ge=1)] = None,
+) -> PdfGrid:
+    return PdfGrid(get_default_grid_slots(db), grid_slots, grid_week_number, grid_group_id)
 
 
 @router.get("/export/hours-statement.pdf")
@@ -38,14 +49,14 @@ def resolved_export_schedule_date(db: Session, week_number: int, day: Optional[i
 
 
 @router.get("/export/schedule.pdf")
-def export_schedule_pdf(week_number: int = 1, day: Optional[int] = None, schedule_date: Optional[date] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, _: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
+def export_schedule_pdf(week_number: int = 1, day: Optional[int] = None, schedule_date: Optional[date] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, _: models.User = Depends(require_user), db: Session = Depends(database.get_db), grid: PdfGrid = Depends(pdf_grid)):
     if not (start_date and end_date): schedule_date = resolved_export_schedule_date(db, week_number, day, academic_year_id, schedule_date)
     filename = f"schedule_{start_date.isoformat()}_{end_date.isoformat()}" if start_date and end_date else f"schedule_week_{week_number}_{schedule_date.isoformat() if schedule_date else ''}" + (f"_day_{day}" if day else "")
-    return StreamingResponse(build_schedule_pdf(db, week_number, day, schedule_date, academic_year_id, start_date, end_date), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}.pdf"'})
+    return StreamingResponse(build_schedule_pdf(db, week_number, day, schedule_date, academic_year_id, start_date, end_date, grid=grid), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}.pdf"'})
 
 
 @router.get("/export/teachers.pdf")
-def export_teachers_schedule_pdf(week_number: int = 1, day: Optional[int] = None, schedule_date: Optional[date] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, _: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
+def export_teachers_schedule_pdf(week_number: int = 1, day: Optional[int] = None, schedule_date: Optional[date] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, _: models.User = Depends(require_user), db: Session = Depends(database.get_db), grid: PdfGrid = Depends(pdf_grid)):
     if not (start_date and end_date): schedule_date = resolved_export_schedule_date(db, week_number, day, academic_year_id, schedule_date)
     filename = f"teachers_schedule_{start_date.isoformat()}_{end_date.isoformat()}" if start_date and end_date else f"teachers_schedule_week_{week_number}_{schedule_date.isoformat() if schedule_date else ''}" + (f"_day_{day}" if day else "")
-    return StreamingResponse(build_teachers_schedule_pdf(db, week_number, day, schedule_date, academic_year_id, start_date, end_date), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}.pdf"'})
+    return StreamingResponse(build_teachers_schedule_pdf(db, week_number, day, schedule_date, academic_year_id, start_date, end_date, grid=grid), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}.pdf"'})
