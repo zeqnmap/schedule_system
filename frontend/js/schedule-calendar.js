@@ -14,8 +14,8 @@ function useScheduleCalendar({
     const daysOff = ref([]);
     const groupBreakDays = ref([]);
     const terms = ref([]);
-    const academicYears = ref([]);
-    const selectedAcademicYearId = ref(Number(localStorage.getItem('elunavi-academic-year-id')) || null);
+    const currentAcademicYear = ref(null);
+    const selectedAcademicYearId = computed(() => currentAcademicYear.value?.id ?? null);
     const academicYearLoading = ref(true);
     const selectedGroupId = ref(null);
     const selectedTermId = ref(null);
@@ -35,8 +35,15 @@ function useScheduleCalendar({
         .sort((a, b) => Number(a.term_number || 0) - Number(b.term_number || 0)));
     const currentTerm = computed(() => currentGroupTerms.value.find(term => Number(term.id) === Number(selectedTermId.value)));
     const currentTermWeeks = computed(() => { const term = currentTerm.value; return term ? Array.from({ length: term.weeks }, (_, index) => term.start_week + index) : Array.from({ length: currentGroupSemesterWeeks.value }, (_, index) => index + 1); });
-    const currentAcademicYear = computed(() => academicYears.value.find(year => Number(year.id) === Number(selectedAcademicYearId.value)));
     const localDate = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+    const today = localDate(new Date());
+    const activeSemester = computed(() => {
+        const year = currentAcademicYear.value;
+        if (!year || today < year.start_date || today > year.end_date) return null;
+        return currentGroupTerms.value.find(term =>
+            term.is_active !== false && !term.is_locked && term.start_date <= today && today <= term.end_date
+        ) || null;
+    });
     const weekForDate = value => {
         const year = currentAcademicYear.value;
         if (!year || !value) return 1;
@@ -88,7 +95,8 @@ function useScheduleCalendar({
         groupBreakDays.value = groupDaysOff;
     };
     const fetchYearData = async (yearId) => {
-        const yearParam = yearId ? `?academic_year_id=${yearId}` : '';
+        if (!yearId) return [[], []];
+        const yearParam = `?academic_year_id=${yearId}`;
         const [plansResponse, termsResponse] = await Promise.all([
             fetch(`/course_plans/${yearParam}`), fetch(`/group-terms/${yearParam}`),
         ]);
@@ -98,10 +106,8 @@ function useScheduleCalendar({
     const fetchData = async () => {
         const yearResponse = await fetch('/academic-years/');
         if (!yearResponse.ok) throw new Error('Не удалось загрузить список учебных годов.');
-        academicYears.value = await yearResponse.json();
-        if (!currentAcademicYear.value) {
-            selectedAcademicYearId.value = academicYears.value.find(year => year.is_active)?.id || academicYears.value[0]?.id || null;
-        }
+        const years = await yearResponse.json();
+        currentAcademicYear.value = years.find(year => year.is_active) || null;
         const [gRes, tRes, rRes, cRes, [yearPlans, yearTerms]] = await Promise.all([
             fetch('/groups/'), fetch('/teachers/'), fetch('/rooms/'), fetch('/curator-hours/'),
             fetchYearData(selectedAcademicYearId.value),
@@ -115,41 +121,9 @@ function useScheduleCalendar({
         if (cRes.ok) curatorHours.value = await cRes.json();
         plans.value = yearPlans;
         terms.value = yearTerms;
-        selectedTermId.value = currentGroupTerms.value[0]?.id || null;
+        selectedTermId.value = activeSemester.value?.id ?? currentGroupTerms.value[0]?.id ?? null;
+        if (activeSemester.value) selectedDate.value = today;
         await Promise.all([loadCuratorOverrides(), loadCalendarBlocks()]);
-    };
-    const selectAcademicYear = async event => {
-        const select = event.currentTarget;
-        const yearId = Number(select.value);
-        if (academicYearLoading.value || yearId === Number(selectedAcademicYearId.value)
-            || !academicYears.value.some(year => Number(year.id) === yearId)) return;
-
-        academicYearLoading.value = true;
-        errorMessage.value = '';
-        try {
-            const [yearPlans, yearTerms] = await fetchYearData(yearId);
-            selectedAcademicYearId.value = yearId;
-            localStorage.setItem('elunavi-academic-year-id', String(yearId));
-            plans.value = yearPlans;
-            terms.value = yearTerms;
-            const term = currentGroupTerms.value[0];
-            selectedTermId.value = term?.id || null;
-            selectedWeek.value = term?.start_week || 1;
-            selectedDate.value = term?.start_date || '';
-            closeLesson();
-            schedule.value = [];
-            allSchedule.value = [];
-            daysOff.value = [];
-            groupBreakDays.value = [];
-            isArchived.value = false;
-            isArchivedAll.value = false;
-            await Promise.all([loadCalendarBlocks(), fetchSchedule(), fetchArchiveStatus()]);
-        } catch (error) {
-            select.value = String(selectedAcademicYearId.value || '');
-            errorMessage.value = error.message || 'Не удалось загрузить учебный год.';
-        } finally {
-            academicYearLoading.value = false;
-        }
     };
     const fetchSchedule = async ({ requireSuccess = false } = {}) => {
         const groupId = Number(selectedGroupId.value), termId = Number(selectedTermId.value), week = Number(selectedWeek.value);
@@ -208,7 +182,7 @@ function useScheduleCalendar({
     };
     watch(selectedGroupId, async () => {
         const termForSelectedDate = currentGroupTerms.value.find(term => selectedDate.value && selectedDate.value >= term.start_date && selectedDate.value <= term.end_date);
-        selectedTermId.value = termForSelectedDate?.id || currentGroupTerms.value[0]?.id || null;
+        selectedTermId.value = termForSelectedDate?.id ?? activeSemester.value?.id ?? currentGroupTerms.value[0]?.id ?? null;
         await Promise.all([loadCuratorOverrides(), loadCalendarBlocks()]);
     });
     watch(selectedTermId, () => {
@@ -242,8 +216,8 @@ function useScheduleCalendar({
 
     return {
         groups, teachers, rooms, plans, schedule, allSchedule, curatorHours, curatorOverrides,
-        daysOff, groupBreakDays, terms, academicYears, selectedAcademicYearId, academicYearLoading,
-        selectAcademicYear, selectedGroupId, selectedTermId, selectedWeek, selectedDate, isArchived,
+        daysOff, groupBreakDays, terms, activeSemester, selectedAcademicYearId, academicYearLoading,
+        selectedGroupId, selectedTermId, selectedWeek, selectedDate, isArchived,
         isArchivedAll, currentGroup, currentAcademicYear, currentGroupTerms, currentTermWeeks,
         currentTerm, selectTerm, getDayName, getTeacherName, getTeacherNames, getRoomNames,
         getEntries, hasActiveEntry, currentGroupNumber, currentGroupWeeklyHours,

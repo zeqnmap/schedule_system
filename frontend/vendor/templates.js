@@ -1826,29 +1826,12 @@ return function render(_ctx, _cache) {
           _createElementVNode("p", { class: "page-subtitle" }, "Расписание, замены и управление занятиями")
         ]),
         _createElementVNode("div", { class: "flex flex-col items-stretch gap-2 mt-6 lg:mt-0" }, [
-          (academicYears.length)
-            ? (_openBlock(), _createElementBlock("label", {
+          (!academicYearLoading)
+            ? (_openBlock(), _createElementBlock("p", {
                 key: 0,
-                for: "schedule-academic-year",
-                class: "text-sm font-bold text-slate-700"
-              }, "Учебный год для просмотра"))
-            : _createCommentVNode("v-if", true),
-          (academicYears.length)
-            ? (_openBlock(), _createElementBlock("select", {
-                key: 1,
-                id: "schedule-academic-year",
-                value: selectedAcademicYearId,
-                disabled: academicYearLoading,
-                onChange: selectAcademicYear,
-                class: "input-modern px-4 py-3 font-bold"
-              }, [
-                (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(academicYears, (year) => {
-                  return (_openBlock(), _createElementBlock("option", {
-                    key: year.id,
-                    value: year.id
-                  }, _toDisplayString(year.name) + _toDisplayString(year.is_active ? ' · активный' : ''), 9 /* TEXT, PROPS */, ["value"]))
-                }), 128 /* KEYED_FRAGMENT */))
-              ], 40 /* PROPS, NEED_HYDRATION */, ["value", "disabled", "onChange"]))
+                id: "schedule-active-semester",
+                class: "rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 font-bold text-slate-900"
+              }, _toDisplayString(activeSemester?.name || (currentAcademicYear ? 'Сейчас нет активного семестра' : 'Учебный год не активирован')), 1 /* TEXT */))
             : _createCommentVNode("v-if", true),
           _createElementVNode("button", {
             id: "open-generation-dialog",

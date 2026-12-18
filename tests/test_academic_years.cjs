@@ -29,42 +29,76 @@ function mountPage(t, page, fetch, setup = () => {}) {
   return window;
 }
 
-test('calendar loads the selected year locally and leaves the server default untouched', async t => {
+function setCalendarDate(window, isoDate) {
+  const BrowserDate = window.Date;
+  window.Date = class extends BrowserDate {
+    constructor(...args) {
+      super(...(args.length ? args : [`${isoDate}T12:00:00`]));
+    }
+  };
+}
+
+test('calendar uses the active year and shows the current semester as text', async t => {
   const requests = [];
   const fetch = async (url, options) => {
     requests.push({ url, method: options?.method || 'GET' });
     if (url === '/academic-years/') return respond(years);
     if (url === '/groups/') return respond([{ id: 11, number: 345 }]);
-    if (url.startsWith('/group-terms/?academic_year_id=')) {
-      const year = years.find(item => url.endsWith(`=${item.id}`));
-      return respond([{ id: year.id + 10, group_id: 11, term_number: 1, name: year.name,
-        start_week: 1, weeks: 8, start_date: year.start_date, end_date: year.end_date }]);
+    if (url === '/group-terms/?academic_year_id=8') {
+      return respond([
+        { id: 18, group_id: 11, term_number: 1, name: 'Осенний семестр',
+          start_week: 1, weeks: 17, start_date: '2026-09-01', end_date: '2026-12-27' },
+        { id: 19, group_id: 11, term_number: 2, name: 'Весенний семестр',
+          start_week: 20, weeks: 20, start_date: '2027-01-11', end_date: '2027-05-30' },
+      ]);
     }
     return respond([]);
   };
-  const current = mountPage(t, 'index', fetch);
-  const other = mountPage(t, 'index', fetch);
-  const yearSelect = window => window.document.querySelector('#schedule-academic-year');
-  await wait();
-  assert.equal(yearSelect(current).value, '8');
-
-  const select = yearSelect(current);
-  select.value = '7';
-  select.dispatchEvent(new current.Event('change', { bubbles: true }));
+  const window = mountPage(t, 'index', fetch, window => {
+    setCalendarDate(window, '2027-02-02');
+    window.localStorage.setItem(yearKey, '7');
+  });
   await wait();
 
-  assert.equal(select.value, '7');
-  assert.equal(current.document.querySelector('input[type="date"]').value, '2025-09-01');
-  assert.equal(current.localStorage.getItem(yearKey), '7');
-  assert.equal(yearSelect(other).value, '8');
-  assert.equal(other.localStorage.getItem(yearKey), null);
-  assert.ok(requests.some(req => req.url === '/course_plans/?academic_year_id=7'));
-  assert.ok(requests.some(req => req.url === '/schedule/?week_number=1&academic_year_id=7'));
-  assert.ok(requests.every(req => req.method === 'GET'));
+  const { document } = window;
+  const semester = document.querySelector('#schedule-active-semester');
+  assert.equal(semester.tagName, 'P');
+  assert.equal(semester.textContent.trim(), 'Весенний семестр');
+  assert.equal(document.querySelector('#schedule-academic-year'), null);
+  assert.doesNotMatch(document.body.textContent, /Учебный год для просмотра/);
+  assert.equal(document.querySelector('[role="tab"][aria-selected="true"]').textContent.trim(), 'Весенний семестр');
+  assert.equal(document.querySelector('input[type="date"]').value, '2027-02-02');
+  assert.ok(requests.some(req => req.url === '/course_plans/?academic_year_id=8'));
+  assert.ok(requests.some(req => req.url === '/schedule/?week_number=23&academic_year_id=8'));
+  assert.ok(requests.every(req => req.method === 'GET' && !req.url.includes('academic_year_id=7')));
 
-  const reopened = mountPage(t, 'index', fetch, window => window.localStorage.setItem(yearKey, '7'));
+  document.querySelector('[role="tab"]').click();
   await wait();
-  assert.equal(yearSelect(reopened).value, '7');
+  assert.equal(document.querySelector('[role="tab"][aria-selected="true"]').textContent.trim(), 'Осенний семестр');
+  assert.equal(semester.textContent.trim(), 'Весенний семестр');
+});
+
+test('calendar distinguishes an inactive year and a finished semester', async t => {
+  let active = true;
+  const fetch = async url => {
+    if (url === '/academic-years/') return respond(active ? years : years.map(year => ({ ...year, is_active: false })));
+    if (url === '/groups/') return respond([{ id: 11, number: 345 }]);
+    if (url === '/group-terms/?academic_year_id=8') {
+      assert.ok(active);
+      return respond([{ id: 18, group_id: 11, term_number: 1, name: 'Осенний семестр',
+        start_week: 1, weeks: 17, start_date: '2026-09-01', end_date: '2026-12-27', is_locked: true }]);
+    }
+    return respond([]);
+  };
+  const closed = mountPage(t, 'index', fetch, window => setCalendarDate(window, '2026-12-18'));
+  await wait();
+  assert.equal(closed.document.querySelector('#schedule-active-semester').textContent.trim(), 'Сейчас нет активного семестра');
+
+  active = false;
+  const noYear = mountPage(t, 'index', fetch);
+  await wait();
+  assert.equal(noYear.document.querySelector('#schedule-active-semester').textContent.trim(), 'Учебный год не активирован');
+  assert.equal(noYear.document.querySelector('#open-generation-dialog').disabled, true);
 });
 
 test('editing a year keeps its active status and activation is a separate confirmed action', async t => {
