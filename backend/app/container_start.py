@@ -21,8 +21,12 @@ def prepare(data: Path = Path('/app/data')) -> None:
     db_path = data / 'schedule.db'
     admin_password = os.getenv('ADMIN_PASSWORD', '')
     if not db_path.is_file():
-        if os.environ.get('ELUNAVI_DEMO') != 'true' or db_path.exists() or db_path.is_symlink():
-            fail('База data/schedule.db не найдена. Поместите подготовленную базу в папку data.')
+        if db_path.exists() or db_path.is_symlink():
+            fail('Путь /app/data/schedule.db должен указывать на обычный файл базы SQLite.')
+        if os.environ.get('ELUNAVI_DEMO') != 'true':
+            fail('База /app/data/schedule.db не найдена. Для демо задайте ELUNAVI_DEMO=true '
+                 'в .env и используйте отдельный каталог данных. Для рабочей установки '
+                 'проверьте ELUNAVI_DATA_DIR и поместите туда подготовленную schedule.db.')
         if not is_bootstrap_password_configured(admin_password):
             fail('Для первого запуска демо задайте собственный ADMIN_PASSWORD в .env.')
         from .demo_data import create_demo_database

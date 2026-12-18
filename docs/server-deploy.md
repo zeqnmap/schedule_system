@@ -3,82 +3,102 @@
 На Mac и Ubuntu используется один Docker Compose. Файл `compose.server.yml` —
 ссылка на ту же конфигурацию для совместимости со старой инструкцией.
 
-## Новое демо рядом со старым сайтом
+## Новое демо рядом с EDUSYNC
 
-Оба сайта доступны через существующий Nginx на HTTP-порту 80. EDUSYNC открывается
-по `http://10.0.0.10/`, а ELUNAVI — по отдельному имени из DNS колледжа. Контейнер
-ELUNAVI принимает запросы Nginx на `127.0.0.1:8080`.
-
-Проверьте на Ubuntu, что локальный порт 8080 свободен:
+На Ubuntu проверьте наличие Docker Compose и свободный порт 18080. Используйте
+новый каталог и отдельное имя проекта Compose. Здесь `deploy` — ветка с
+изменениями для развёртывания. Для испытания выпущенной версии укажите `main`.
 
 ```bash
-sudo ss -ltn 'sport = :8080'
+sudo docker compose version
+sudo ss -ltn 'sport = :18080'
+sudo install -d -m 750 -o "$(id -un)" /opt/elunavi-deploy-demo
+git clone --branch deploy --single-branch https://github.com/zeqnmap/schedule_system.git /opt/elunavi-deploy-demo
+cd /opt/elunavi-deploy-demo
+git rev-parse HEAD
 ```
 
-В папке новой установки создайте `.env`. Заполните `ADMIN_PASSWORD` своим
-паролем перед запуском. Пустое значение и пароль-заглушка отклоняются.
-
-```ini
-ELUNAVI_DEMO=true
-ELUNAVI_DATA_DIR=./data/demo
-ELUNAVI_BIND_ADDRESS=127.0.0.1
-ELUNAVI_PORT=8080
-ADMIN_LOGIN=demo-admin
-ADMIN_PASSWORD=
-```
-
-Сохраните `.env` с правами `600`. Из папки проекта на Ubuntu выполните:
+Запишите SHA установки. В новом checkout создайте `.env` из шаблона.
+В `ADMIN_PASSWORD` задайте отдельный пароль для демо в одинарных кавычках.
+При занятом 18080 поменяйте порт в `.env`, проверках ниже и шаблоне Nginx.
 
 ```bash
-sudo docker compose up -d --build --wait
+install -m 600 .env.example .env
+nano .env
 ```
 
-При первом запуске Compose создаст каталог данных демо, а приложение подготовит
-SQLite и расписание для вымышленных групп 901 и 902. При последующих запусках
-приложение использует данные из того же каталога. Для обновления уже установленного
-демо сохраните его текущий `ELUNAVI_DATA_DIR`, чтобы загрузилась его база.
-
-Сначала проверьте контейнер на Ubuntu:
+При `ELUNAVI_DEMO=true` первый запуск сам создаёт SQLite для вымышленных групп
+901 и 902. Демоданные лежат в `data/demo`. Для следующих запусков сохраните
+тот же путь. Начните со сборки и проверки на самой Ubuntu:
 
 ```bash
-curl -fsS http://127.0.0.1:8080/health
+dc() { sudo docker compose --env-file .env -p elunavi-deploy-demo "$@"; }
+dc config --quiet
+dc build api
+dc up -d --no-build --pull never --wait --wait-timeout 120
+curl -fsS http://127.0.0.1:18080/health
 ```
 
-Один раз согласуйте имя ELUNAVI в существующем DNS колледжа. A-запись должна
-указывать на `10.0.0.10`. В существующем Nginx добавьте следующий блок `server`,
-заменив `elunavi.college.example` согласованным именем. Если уже есть старый блок
-для `elunavi.test`, обновите его. Проверьте конфигурацию через `sudo nginx -T` и
-убедитесь, что запросы по IP продолжит принимать EDUSYNC. Если EDUSYNC был
-неявным сервером по умолчанию, закрепите его через `listen 80 default_server;`,
-предварительно убедившись, что этот адрес и порт не имеют другого `default_server`.
+Если сборка остановилась на разрешении имени или скачивании зависимостей,
+используйте готовый образ по инструкции ниже. Если сборка прошла, но приложение
+не стало готовым, выполните `dc ps -a` и `dc logs --tail=80 api`. Проверьте
+именно `/health`. Ответ `{"status":"ok"}` подтверждает работу приложения
+и доступ к базе на Ubuntu.
 
-```nginx
-server {
-    listen 80;
-    server_name elunavi.college.example;
+### Nginx и DNS колледжа
 
-    location / {
-        proxy_pass http://127.0.0.1:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Host $http_host;
-        proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 300s;
-    }
-}
-```
+После успешной проверки на localhost подключите ELUNAVI к существующему Nginx
+на порту 80. Для обоих сайтов на одном IP нужно отдельное имя ELUNAVI в DNS
+колледжа, указывающее на IP Ubuntu. В примерах IP сервера — `10.0.0.10`.
+Порт 18080 используется только между Nginx и контейнером.
 
-Проверьте синтаксис и примените настройки:
+Проверьте действующие блоки через `sudo nginx -T`. Если запросы по IP сейчас
+принимает EDUSYNC и его блок выбран неявно, закрепите этот блок как
+`listen 80 default_server;` на той же привязке без второго `default_server`.
+Перед копированием проверьте, есть ли действующий блок ELUNAVI. Если он есть,
+обновите его по шаблону и пропустите создание ссылки.
 
 ```bash
+sudo install -m 644 docs/elunavi.nginx.conf.example /etc/nginx/sites-available/elunavi
+sudo nano /etc/nginx/sites-available/elunavi
+sudo ln -s /etc/nginx/sites-available/elunavi /etc/nginx/sites-enabled/elunavi
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-С компьютера в сети колледжа откройте ELUNAVI по согласованному имени без номера
-порта и проверьте `/health` и вход как `demo-admin`. Проверьте также старый сайт
-по `http://10.0.0.10/`. Для проверки генерации выберите понедельник и вторник
-следующей недели относительно старта демо. Для рабочих учётных записей настройте
-HTTPS на порту 443 с доверенным сертификатом.
+Замените `elunavi.college.example` в блоке Nginx и в проверке ниже согласованным
+именем. На Ubuntu проверьте выбор сайта с обходом DNS:
+
+```bash
+curl -fsS --resolve elunavi.college.example:80:10.0.0.10 http://elunavi.college.example/health
+```
+
+В браузере на обычном компьютере колледжа откройте
+`http://elunavi.college.example/health` и затем сам сайт. Войдите как
+`demo-admin`, откройте группу 901 или 902 и проверьте старый сайт по IP.
+Если `--resolve` проходит на Ubuntu, а обычный адрес на компьютере колледжа —
+нет, проверьте, какой IP возвращает DNS колледжа и доступен ли порт 80 с этого
+компьютера. Для генерации на свежем демо выберите понедельник и вторник
+следующей недели.
+
+### Готовый образ, если на Ubuntu не работает сборка
+
+На компьютере с доступом к Docker Hub и PyPI соберите образ из **того же SHA**,
+что и checkout на Ubuntu. Команды для Ubuntu x86-64 (`uname -m` выдаёт
+`x86_64`). Выполните в каталоге проекта:
+
+```bash
+tag="elunavi:$(git rev-parse --short=12 HEAD)"
+docker buildx build --platform linux/amd64 --load -t "$tag" .
+docker image save "$tag" | gzip > "elunavi-${tag#*:}.tar.gz"
+```
+
+Передайте архив на Ubuntu в домашний каталог через SCP (путь назначения
+`sysadmin@10.0.0.10:~/`) или другим доступным способом. Загрузите образ
+через `sudo docker image load -i ~/elunavi-<SHA>.tar.gz` (подставьте имя
+архива). В `.env` укажите `ELUNAVI_IMAGE=elunavi:<SHA>` с тем же тегом.
+Вместо шага сборки повторите `dc up -d --no-build --pull never --wait --wait-timeout 120`
+и проверьте `/health`. Так для запуска не требуется скачивать базовый образ
+или Python-пакеты на Ubuntu.
 
 ## Запуск с существующей базой
 
@@ -135,8 +155,18 @@ Docker-запуск создаёт резервную копию SQLite посл
 нет, требуется явно задать `ADMIN_PASSWORD` в `.env`. Пароли существующих
 пользователей при запуске не меняются. Подключение 2FA по умолчанию отключено.
 Для его включения задайте `MFA_ENROLLMENT_ENABLED=1` в `.env`.
-Ранее подключённая 2FA продолжает проверяться при входе. Для HTTPS нужно соответствующим образом
-настроить прокси и `SESSION_COOKIE_SECURE=1`.
+Ранее подключённая 2FA продолжает проверяться при входе.
+
+Для рабочих аккаунтов используйте HTTPS на Nginx с сертификатом, которому
+доверяют компьютеры колледжа. Сохраните передачу `Host`, `X-Forwarded-For`
+и `X-Forwarded-Proto` из шаблона. Задайте в `.env`
+`SESSION_COOKIE_SECURE=1` и `ELUNAVI_TRUSTED_PROXY_IPS` с адресом прокси,
+который видит Uvicorn. При Nginx на хосте и Docker bridge начните с gateway
+сети контейнера из `docker network inspect <имя_сети>`. Сверьте адрес с
+access-логом приложения после запроса через Nginx. Укажите точный адрес
+доверенного прокси и пересоздайте контейнер. Проверьте вход и сохранение
+изменений через HTTPS: проверка источника запроса сравнивает схему браузера
+со схемой, которую Uvicorn получил от прокси.
 
 Telegram по умолчанию не подключается; при необходимости его интеграцию и сеть
 нужно настроить отдельно. Образ собирается с обычной сетью Docker. При первой
