@@ -16,9 +16,9 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, 
 from sqlalchemy.orm import Session
 
 from .. import models
-from ..data_access import plan_scope, PlanAssignments
+from ..data_access import in_academic_year, plan_scope, PlanAssignments
 
-def build_hours_statement_pdf(db: Session, group_id: int, start_date: date, end_date: date):
+def build_hours_statement_pdf(db: Session, group_id: int, start_date: date, end_date: date, academic_year_id: int | None = None):
     group = db.query(models.Group).filter_by(id=group_id).first()
     if not group:
         raise HTTPException(status_code=404, detail="Группа не найдена")
@@ -35,9 +35,12 @@ def build_hours_statement_pdf(db: Session, group_id: int, start_date: date, end_
     term_by_id = {term.id: term for term in db.query(models.GroupTerm).filter_by(group_id=group.id).all()}
     teachers = {teacher.id: teacher.name for teacher in db.query(models.Teacher).all()}
     plans = []
-    for plan in db.query(models.CoursePlan).filter_by(group_id=group.id).all():
+    plan_query = db.query(models.CoursePlan).filter_by(group_id=group.id)
+    if academic_year_id is not None:
+        plan_query = plan_query.filter(in_academic_year(models.CoursePlan, academic_year_id))
+    for plan in plan_query:
         term = term_by_id.get(plan.term_id)
-        if term and (term.end_date < start_date or term.start_date > end_date):
+        if term and ((term.end_date and term.end_date < start_date) or (term.start_date and term.start_date > end_date)):
             continue
         plans.append(plan)
 
@@ -46,7 +49,10 @@ def build_hours_statement_pdf(db: Session, group_id: int, start_date: date, end_
         models.ScheduleEntry.schedule_date.isnot(None),
         models.ScheduleEntry.schedule_date >= start_date,
         models.ScheduleEntry.schedule_date <= end_date,
-    ).order_by(models.ScheduleEntry.schedule_date, models.ScheduleEntry.time_slot).all()
+    )
+    if academic_year_id is not None:
+        entries = entries.filter(in_academic_year(models.ScheduleEntry, academic_year_id))
+    entries = entries.order_by(models.ScheduleEntry.schedule_date, models.ScheduleEntry.time_slot)
 
     assignments = PlanAssignments(plans)
     rows_by_key = {}
@@ -129,7 +135,7 @@ def build_hours_statement_pdf(db: Session, group_id: int, start_date: date, end_
     return buffer
 
 
-def build_teacher_hours_statement_pdf(db: Session, teacher_id: int, start_date: date, end_date: date):
+def build_teacher_hours_statement_pdf(db: Session, teacher_id: int, start_date: date, end_date: date, academic_year_id: int | None = None):
     teacher = db.query(models.Teacher).filter_by(id=teacher_id).first()
     if not teacher:
         raise HTTPException(status_code=404, detail="Преподаватель не найден")
@@ -146,7 +152,9 @@ def build_teacher_hours_statement_pdf(db: Session, teacher_id: int, start_date: 
     groups = {group.id: group for group in db.query(models.Group).all()}
     plans = db.query(models.CoursePlan).filter(
         (models.CoursePlan.teacher_id == teacher_id) | (models.CoursePlan.teacher2_id == teacher_id)
-    ).all()
+    )
+    if academic_year_id is not None:
+        plans = plans.filter(in_academic_year(models.CoursePlan, academic_year_id))
     plan_by_group = {}
     for plan in plans:
         plan_by_group[plan.group_id] = plan_by_group.get(plan.group_id, 0) + int(plan.total_hours or 0)
@@ -155,7 +163,10 @@ def build_teacher_hours_statement_pdf(db: Session, teacher_id: int, start_date: 
         models.ScheduleEntry.schedule_date.isnot(None),
         models.ScheduleEntry.schedule_date >= start_date,
         models.ScheduleEntry.schedule_date <= end_date,
-    ).order_by(models.ScheduleEntry.schedule_date, models.ScheduleEntry.time_slot).all()
+    )
+    if academic_year_id is not None:
+        entries = entries.filter(in_academic_year(models.ScheduleEntry, academic_year_id))
+    entries = entries.order_by(models.ScheduleEntry.schedule_date, models.ScheduleEntry.time_slot)
     actual = {}
     for entry in entries:
         actual[(entry.group_id, entry.schedule_date)] = actual.get((entry.group_id, entry.schedule_date), 0) + 1

@@ -4,26 +4,30 @@ from datetime import timedelta
 from sqlalchemy import or_
 
 from .. import models
-from ..data_access import group_has_classes_on_date
+from ..data_access import group_has_classes_on_date, in_academic_year
 
 
 WEEK = timedelta(weeks=1)
 DAY = timedelta(days=1)
 
 
-def scheduled_week_workload(db, week_start):
+def scheduled_week_workload(db, week_start, academic_year_id=None):
     week_end = week_start + timedelta(days=6)
     teachers = db.query(models.Teacher).all()
     totals = {teacher.id: Counter() for teacher in teachers}
     subjects = defaultdict(Counter)
-    years = {year.id: year for year in db.query(models.AcademicYear).all()}
+    year_query = db.query(models.AcademicYear)
     entries = db.query(models.ScheduleEntry).filter(or_(
         models.ScheduleEntry.schedule_date.between(week_start, week_end),
         models.ScheduleEntry.schedule_date.is_(None),
-    )).all()
+    ))
+    if academic_year_id is not None:
+        year_query = year_query.filter_by(id=academic_year_id)
+        entries = entries.filter(in_academic_year(models.ScheduleEntry, academic_year_id))
+    years = {year.id: year for year in year_query}
     for entry in entries:
         lesson_date = entry.schedule_date
-        year = years.get(entry.academic_year_id)
+        year = years.get(entry.academic_year_id or academic_year_id)
         if lesson_date is None and year and entry.week_number and entry.day_of_week:
             lesson_date = monday(year.start_date) + timedelta(weeks=entry.week_number - 1, days=entry.day_of_week - 1)
         if lesson_date is None or not week_start <= lesson_date <= week_end:

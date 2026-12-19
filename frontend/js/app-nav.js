@@ -1,5 +1,5 @@
 (() => {
-    for (const [storage, suffix] of [[localStorage, 'theme'], [localStorage, 'academic-year-id'], [sessionStorage, 'nav-scroll']]) {
+    for (const [storage, suffix] of [[localStorage, 'theme'], [sessionStorage, 'nav-scroll']]) {
         const oldKey = `edusync-${suffix}`;
         const newKey = `elunavi-${suffix}`;
         const previous = storage.getItem(oldKey);

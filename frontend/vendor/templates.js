@@ -224,7 +224,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, vModelText: _vModelText, withDirectives: _withDirectives, renderList: _renderList, Fragment: _Fragment, openBlock: _openBlock, createElementBlock: _createElementBlock, toDisplayString: _toDisplayString, vModelSelect: _vModelSelect, resolveComponent: _resolveComponent, createVNode: _createVNode, vModelCheckbox: _vModelCheckbox, createCommentVNode: _createCommentVNode, withModifiers: _withModifiers, createTextVNode: _createTextVNode, normalizeClass: _normalizeClass, Transition: _Transition, withCtx: _withCtx } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, vModelText: _vModelText, withDirectives: _withDirectives, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect, resolveComponent: _resolveComponent, createVNode: _createVNode, vModelCheckbox: _vModelCheckbox, withModifiers: _withModifiers, createTextVNode: _createTextVNode, normalizeClass: _normalizeClass, Transition: _Transition, withCtx: _withCtx } = _Vue
 
     const _component_searchable_select = _resolveComponent("searchable-select")
 
@@ -233,7 +233,13 @@ return function render(_ctx, _cache) {
         _createElementVNode("div", null, [
           _createElementVNode("p", { class: "page-eyebrow" }, "Учебные планы"),
           _createElementVNode("h1", { class: "page-title" }, "Учебные планы"),
-          _createElementVNode("p", { class: "page-subtitle" }, "Связывание групп, предметов, семестровых и недельных часов")
+          _createElementVNode("p", { class: "page-subtitle" }, "Связывание групп, предметов, семестровых и недельных часов"),
+          activeYear
+            ? (_openBlock(), _createElementBlock("p", {
+                key: 0,
+                class: "mt-2 text-sm font-bold text-slate-600"
+              }, "Учебный год: " + _toDisplayString(activeYear.name), 1 /* TEXT */))
+            : _createCommentVNode("v-if", true)
         ]),
         _createElementVNode("div", { class: "mt-6 md:mt-0 flex flex-wrap items-center gap-3 w-full md:w-auto md:max-w-[900px]" }, [
           _createElementVNode("div", { class: "plan-list-filters" }, [
@@ -471,8 +477,9 @@ return function render(_ctx, _cache) {
             _createElementVNode("div", { class: "flex gap-3 pt-4" }, [
               _createElementVNode("button", {
                 type: "submit",
-                class: "flex-1 btn-emerald font-extrabold text-base py-4 rounded-2xl"
-              }, _toDisplayString(editingPlanId ? 'Сохранить изменения' : 'Связать и добавить'), 1 /* TEXT */),
+                disabled: loading || !activeYear || !termsForForm.length,
+                class: "flex-1 btn-emerald font-extrabold text-base py-4 rounded-2xl disabled:opacity-50"
+              }, _toDisplayString(editingPlanId ? 'Сохранить изменения' : 'Связать и добавить'), 9 /* TEXT, PROPS */, ["disabled"]),
               editingPlanId
                 ? (_openBlock(), _createElementBlock("button", {
                     key: 0,
@@ -549,11 +556,11 @@ return function render(_ctx, _cache) {
                 ])
               ]))
             }), 128 /* KEYED_FRAGMENT */)),
-            (filteredPlans.length === 0)
+            (!loading && !errorMessage && filteredPlans.length === 0)
               ? (_openBlock(), _createElementBlock("div", {
                   key: 0,
                   class: "text-center text-slate-400 py-20 font-bold text-lg"
-                }, _toDisplayString(plans.length ? 'Для выбранных фильтров учебные планы не найдены.' : 'Учебные планы еще не созданы.'), 1 /* TEXT */))
+                }, _toDisplayString(!activeYear ? 'Учебный год не активирован.' : plans.length ? 'Для выбранных фильтров учебные планы не найдены.' : 'В активном учебном году пока нет учебных планов.'), 1 /* TEXT */))
               : _createCommentVNode("v-if", true)
           ])
         ])
@@ -1810,7 +1817,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, vModelText: _vModelText, withDirectives: _withDirectives, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect, withModifiers: _withModifiers, resolveComponent: _resolveComponent, createVNode: _createVNode, normalizeClass: _normalizeClass, createTextVNode: _createTextVNode, Transition: _Transition, withCtx: _withCtx } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, vModelText: _vModelText, withDirectives: _withDirectives, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect, createTextVNode: _createTextVNode, withModifiers: _withModifiers, resolveComponent: _resolveComponent, createVNode: _createVNode, normalizeClass: _normalizeClass, Transition: _Transition, withCtx: _withCtx } = _Vue
 
     const _component_date_field = _resolveComponent("date-field")
 
@@ -1917,7 +1924,14 @@ return function render(_ctx, _cache) {
             _createElementVNode("section", { class: "semester-panel hidden" }, [
               _createElementVNode("div", { class: "flex items-center justify-between gap-4 mb-4" }, [
                 _createElementVNode("div", null, [
-                  _createElementVNode("h3", { class: "font-black text-lg text-slate-900" }, "Семестры группы"),
+                  _createElementVNode("h3", { class: "font-black text-lg text-slate-900" }, [
+                    _createTextVNode("Семестры группы"),
+                    activeYear
+                      ? (_openBlock(), _createElementBlock(_Fragment, { key: 0 }, [
+                          _createTextVNode(" · " + _toDisplayString(activeYear.name), 1 /* TEXT */)
+                        ], 64 /* STABLE_FRAGMENT */))
+                      : _createCommentVNode("v-if", true)
+                  ]),
                   _createElementVNode("p", { class: "text-xs font-semibold text-slate-400 mt-1" }, "Периоды с разными датами и каникулами.")
                 ]),
                 editingGroupId
@@ -2027,8 +2041,9 @@ return function render(_ctx, _cache) {
                     _createElementVNode("button", {
                       onClick: _withModifiers(addTerm, ["stop"]),
                       type: "button",
-                      class: "btn-emerald rounded-2xl px-5 font-extrabold"
-                    }, "Добавить семестр " + _toDisplayString(nextTermNumber), 9 /* TEXT, PROPS */, ["onClick"])
+                      disabled: !activeYear,
+                      class: "btn-emerald disabled:opacity-50 rounded-2xl px-5 font-extrabold"
+                    }, "Добавить семестр " + _toDisplayString(nextTermNumber), 9 /* TEXT, PROPS */, ["onClick", "disabled"])
                   ]))
                 : (_openBlock(), _createElementBlock("p", {
                     key: 3,
@@ -3017,7 +3032,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, resolveComponent: _resolveComponent, createVNode: _createVNode, createTextVNode: _createTextVNode, toDisplayString: _toDisplayString, renderList: _renderList, Fragment: _Fragment, openBlock: _openBlock, createElementBlock: _createElementBlock, vModelSelect: _vModelSelect, withDirectives: _withDirectives, createCommentVNode: _createCommentVNode, normalizeStyle: _normalizeStyle, normalizeClass: _normalizeClass } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, resolveComponent: _resolveComponent, createVNode: _createVNode, createTextVNode: _createTextVNode, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect, withDirectives: _withDirectives, normalizeStyle: _normalizeStyle, normalizeClass: _normalizeClass } = _Vue
 
     const _component_date_field = _resolveComponent("date-field")
     const _component_searchable_select = _resolveComponent("searchable-select")
@@ -3027,7 +3042,13 @@ return function render(_ctx, _cache) {
         _createElementVNode("div", null, [
           _createElementVNode("p", { class: "page-eyebrow" }, "Контроль нагрузки"),
           _createElementVNode("h1", { class: "page-title" }, "Аналитика часов"),
-          _createElementVNode("p", { class: "page-subtitle" }, "Проведено по дату включительно, будущие занятия показаны отдельно. Учёт основан на датах расписания.")
+          _createElementVNode("p", { class: "page-subtitle" }, "Проведено по дату включительно, будущие занятия показаны отдельно. Учёт основан на датах расписания."),
+          activeYear
+            ? (_openBlock(), _createElementBlock("p", {
+                key: 0,
+                class: "mt-2 text-sm font-bold text-slate-600"
+              }, "Учебный год: " + _toDisplayString(activeYear.name), 1 /* TEXT */))
+            : _createCommentVNode("v-if", true)
         ]),
         _createElementVNode("div", { class: "progress-filters mt-6 md:mt-0 flex flex-wrap items-center gap-3 w-full md:w-auto md:max-w-[900px]" }, [
           _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
@@ -3191,12 +3212,18 @@ return function render(_ctx, _cache) {
           ], 2 /* CLASS */))
         }), 128 /* KEYED_FRAGMENT */))
       ]),
-      (progressList.length === 0)
-        ? (_openBlock(), _createElementBlock("div", {
+      errorMessage
+        ? (_openBlock(), _createElementBlock("p", {
             key: 0,
-            class: "text-center text-slate-400 py-20 font-bold text-lg"
-          }, " Учебные планы не найдены. "))
-        : _createCommentVNode("v-if", true)
+            role: "alert",
+            class: "text-sm font-bold text-rose-600"
+          }, _toDisplayString(errorMessage), 1 /* TEXT */))
+        : (!loading && progressList.length === 0)
+          ? (_openBlock(), _createElementBlock("div", {
+              key: 1,
+              class: "text-center text-slate-400 py-20 font-bold text-lg"
+            }, _toDisplayString(activeYear ? 'Учебные планы не найдены.' : 'Учебный год не активирован.'), 1 /* TEXT */))
+          : _createCommentVNode("v-if", true)
     ], 64 /* STABLE_FRAGMENT */))
   }
 }
@@ -3347,6 +3374,12 @@ return function render(_ctx, _cache) {
                   class: "self-center text-xs text-rose-600",
                   role: "alert"
                 }, "Не удалось загрузить нагрузку"))
+              : _createCommentVNode("v-if", true),
+            (workloadStatus === 'no-year')
+              ? (_openBlock(), _createElementBlock("span", {
+                  key: 2,
+                  class: "self-center text-xs text-slate-500"
+                }, "Учебный год не активирован."))
               : _createCommentVNode("v-if", true)
           ]),
           _createElementVNode("div", { class: "grid grid-cols-1 xl:grid-cols-2 gap-4 overflow-y-auto max-h-[700px] pr-3" }, [
@@ -3424,9 +3457,10 @@ return function render(_ctx, _cache) {
                       ? (_openBlock(), _createElementBlock("button", {
                           key: 0,
                           onClick: $event => (openVacationEditor(t)),
+                          disabled: !activeYear,
                           type: "button",
-                          class: "rounded-xl bg-white px-3 py-2 text-[11px] font-black text-slate-600 border border-slate-200 hover:border-emerald-300"
-                        }, "Добавить", 8 /* PROPS */, ["onClick"]))
+                          class: "rounded-xl disabled:opacity-50 bg-white px-3 py-2 text-[11px] font-black text-slate-600 border border-slate-200 hover:border-emerald-300"
+                        }, "Добавить", 8 /* PROPS */, ["onClick", "disabled"]))
                       : _createCommentVNode("v-if", true)
                   ]),
                   (vacationEditorId === t.id)
@@ -3716,13 +3750,19 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, normalizeClass: _normalizeClass, renderList: _renderList, Fragment: _Fragment, openBlock: _openBlock, createElementBlock: _createElementBlock, toDisplayString: _toDisplayString, vModelSelect: _vModelSelect, withDirectives: _withDirectives, createCommentVNode: _createCommentVNode, withModifiers: _withModifiers, Transition: _Transition, withCtx: _withCtx, createVNode: _createVNode, Teleport: _Teleport, createBlock: _createBlock } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, normalizeClass: _normalizeClass, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect, withDirectives: _withDirectives, withModifiers: _withModifiers, Transition: _Transition, withCtx: _withCtx, createVNode: _createVNode, Teleport: _Teleport, createBlock: _createBlock } = _Vue
 
     return (_openBlock(), _createElementBlock(_Fragment, null, [
       _createElementVNode("header", { class: "page-hero" }, [
         _createElementVNode("p", { class: "page-eyebrow" }, "Учёт проведённых занятий"),
         _createElementVNode("h1", { class: "page-title" }, "Ведомость часов"),
-        _createElementVNode("p", { class: "page-subtitle" }, "Экспорт проведённых занятий группы за выбранный календарный период.")
+        _createElementVNode("p", { class: "page-subtitle" }, "Экспорт проведённых занятий группы за выбранный календарный период."),
+        activeYear
+          ? (_openBlock(), _createElementBlock("p", {
+              key: 0,
+              class: "mt-2 text-sm font-bold text-slate-600"
+            }, "Учебный год: " + _toDisplayString(activeYear.name), 1 /* TEXT */))
+          : _createCommentVNode("v-if", true)
       ]),
       _createElementVNode("section", { class: "bento-card p-7 lg:p-9" }, [
         _createElementVNode("div", {
@@ -3803,7 +3843,7 @@ return function render(_ctx, _cache) {
           _createElementVNode("button", {
             type: "button",
             onClick: openCalendar,
-            disabled: mode === 'group' ? !selectedGroupId : !selectedTeacherId,
+            disabled: !currentRange || (mode === 'group' ? !selectedGroupId : !selectedTeacherId),
             class: "btn-emerald statement-download rounded-2xl px-7 py-4 font-black disabled:opacity-45 disabled:cursor-not-allowed"
           }, " Скачать ведомость PDF ", 8 /* PROPS */, ["onClick", "disabled"])
         ]),
@@ -3823,7 +3863,12 @@ return function render(_ctx, _cache) {
                     class: "range-chip"
                   }, "Преподаватель: " + _toDisplayString(selectedTeacher?.name || '—'), 1 /* TEXT */))
             ]))
-          : _createCommentVNode("v-if", true)
+          : (!loading && !errorMessage)
+            ? (_openBlock(), _createElementBlock("p", {
+                key: 1,
+                class: "mt-6 text-sm font-bold text-slate-500"
+              }, _toDisplayString(activeYear ? 'Нет семестров для ведомости в активном учебном году.' : 'Учебный год не активирован.'), 1 /* TEXT */))
+            : _createCommentVNode("v-if", true)
       ]),
       _createElementVNode("section", { class: "statement-notes mt-7 grid gap-5 md:grid-cols-3" }, [
         _createElementVNode("article", { class: "statement-note" }, [

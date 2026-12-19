@@ -407,6 +407,42 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(next(row for row in hidden if row['id'] == item.teacher.id)['week_hours'], 2)
         self.assertEqual(self.client.get('/teachers-workload/week', params={'week_start': '2026-09-01'}).status_code, 400)
 
+    def test_year_scoped_views_keep_previous_plans_and_hours_out_of_an_empty_year(self):
+        item = self.fixture()
+        item.plan.academic_year_id = None  # Older records may only carry the term.
+        empty = models.AcademicYear(
+            name="Пустой год", start_date=item.year.start_date, end_date=item.year.end_date, is_active=False,
+        )
+        self.db.add(empty)
+        self.db.add(models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, plan_id=item.plan.id, teacher_id=item.teacher.id,
+            schedule_date=date(2026, 9, 1), week_number=1, day_of_week=2, time_slot=1,
+            subject_name=item.plan.subject_name, room_name=item.room.name,
+        ))
+        self.db.commit()
+
+        for year_id, expected in ((empty.id, 0), (item.year.id, 1)):
+            with self.subTest(year_id=year_id):
+                self.assertEqual(self.client.post(f"/academic-years/{year_id}/activate").status_code, 200)
+                query = {"academic_year_id": year_id}
+                plans = self.client.get("/course_plans/", params=query).json()
+                progress = self.client.get("/plans-progress/", params=query).json()
+                self.assertEqual([row["id"] for row in plans], [item.plan.id] if expected else [])
+                self.assertEqual(sum(row["scheduled_hours"] for row in progress), expected)
+                self.assertEqual(len(self.client.get("/schedule/", params=query).json()), expected)
+                workload = self.client.get("/teachers-workload/week", params={**query, "week_start": "2026-08-31"}).json()
+                self.assertEqual(next(row for row in workload if row["id"] == item.teacher.id)["lesson_hours"], expected)
+
+                period = {"start_date": "2026-09-01", "end_date": "2026-09-01", **query}
+                for endpoint, resource, label in (
+                    ("/export/hours-statement.pdf", {"group_id": item.group.id}, item.plan.subject_name),
+                    ("/export/teacher-hours-statement.pdf", {"teacher_id": item.teacher.id}, str(item.group.number)),
+                ):
+                    response = self.client.get(endpoint, params={**period, **resource})
+                    self.assertEqual(response.status_code, 200)
+                    pdf_text = PdfReader(io.BytesIO(response.content)).pages[0].extract_text()
+                    self.assertEqual(label in pdf_text, bool(expected))
+
     def test_progress_separates_past_future_and_legacy_dates(self):
         item = self.fixture()
         for day, slot, lesson_date in ((1, 1, date(2026, 8, 31)), (2, 1, date(2026, 9, 1)), (3, 1, None)):

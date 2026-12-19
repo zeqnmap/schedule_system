@@ -12,7 +12,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from .. import database, models, schemas, solver
-from ..data_access import group_has_classes_on_date, plan_scope, PlanAssignments
+from ..data_access import group_has_classes_on_date, in_academic_year, plan_scope, PlanAssignments
 from ..schedule_slots import MAX_GRID_SLOTS
 from ..security import require_admin, require_user, verify_password
 from ..services.academic_calendar import ensure_week_editable
@@ -57,7 +57,7 @@ def get_schedule(group_id: Optional[int] = None, week_number: int = 1, term_id: 
     query = db.query(models.ScheduleEntry).filter(models.ScheduleEntry.week_number == week_number)
     if group_id: query = query.filter(models.ScheduleEntry.group_id == group_id)
     if term_id: query = query.filter(models.ScheduleEntry.term_id == term_id)
-    if academic_year_id: query = query.filter(models.ScheduleEntry.academic_year_id == academic_year_id)
+    if academic_year_id is not None: query = query.filter(in_academic_year(models.ScheduleEntry, academic_year_id))
     entries = query.order_by(models.ScheduleEntry.day_of_week, models.ScheduleEntry.time_slot).all()
     legacy_groups = {entry.group_id for entry in entries if entry.plan_id is None}
     if not legacy_groups:

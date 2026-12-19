@@ -104,10 +104,7 @@ function useScheduleCalendar({
         return Promise.all([plansResponse.json(), termsResponse.json()]);
     };
     const fetchData = async () => {
-        const yearResponse = await fetch('/academic-years/');
-        if (!yearResponse.ok) throw new Error('Не удалось загрузить список учебных годов.');
-        const years = await yearResponse.json();
-        currentAcademicYear.value = years.find(year => year.is_active) || null;
+        currentAcademicYear.value = await fetchActiveAcademicYear();
         const [gRes, tRes, rRes, cRes, [yearPlans, yearTerms]] = await Promise.all([
             fetch('/groups/'), fetch('/teachers/'), fetch('/rooms/'), fetch('/curator-hours/'),
             fetchYearData(selectedAcademicYearId.value),
@@ -129,10 +126,10 @@ function useScheduleCalendar({
         const groupId = Number(selectedGroupId.value), termId = Number(selectedTermId.value), week = Number(selectedWeek.value);
         const yearId = selectedAcademicYearId.value;
         const requestId = ++scheduleRequestId;
-        if (!groupId || !termId) { schedule.value = []; allSchedule.value = []; return; }
+        if (!groupId || !termId || !yearId) { schedule.value = []; allSchedule.value = []; return; }
         const [res, allRes] = await Promise.all([
-            fetch(`/schedule/?group_id=${groupId}&week_number=${week}&term_id=${termId}`),
-            fetch(`/schedule/?week_number=${week}&academic_year_id=${yearId || ''}`),
+            fetch(`/schedule/?group_id=${groupId}&week_number=${week}&term_id=${termId}&academic_year_id=${yearId}`),
+            fetch(`/schedule/?week_number=${week}&academic_year_id=${yearId}`),
         ]);
         if (requireSuccess && (!res.ok || !allRes.ok)) throw new Error('Не удалось обновить расписание');
         const [termSchedule, weekSchedule] = await Promise.all([

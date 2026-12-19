@@ -137,6 +137,8 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
         if (activeYear.value) {
             daysOff.value = await request(`/academic-days-off/?academic_year_id=${activeYear.value.id}`);
             if (!calendarMonth.value) calendarMonth.value = activeYear.value.start_date.slice(0, 7);
+        } else {
+            daysOff.value = [];
         }
         const failed = results.find(result => result.status === 'rejected');
         if (failed) error.value = failed.reason.message;

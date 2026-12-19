@@ -38,8 +38,13 @@ createApp({ render: window.elunaviRenders["teachers.html"],
 
         const fetchWorkloads = async () => {
             const request = ++workloadRequest;
+            if (!activeYear.value) {
+                workloads.value = {};
+                workloadStatus.value = 'no-year';
+                return;
+            }
             workloadStatus.value = 'loading';
-            const params = new URLSearchParams({ week_start: workloadWeek.value });
+            const params = new URLSearchParams({ week_start: workloadWeek.value, academic_year_id: activeYear.value.id });
             try {
                 const response = await fetch(`/teachers-workload/week?${params}`);
                 if (!response.ok) throw new Error('Workload request failed');
@@ -54,12 +59,18 @@ createApp({ render: window.elunaviRenders["teachers.html"],
         };
 
         const fetchData = async () => {
-            const [rRes, tRes, yRes] = await Promise.all([fetch('/rooms/'), fetch('/teachers/'), fetch('/academic-years/')]);
+            const [rRes, tRes] = await Promise.all([fetch('/rooms/'), fetch('/teachers/')]);
             if (rRes.ok) rooms.value = await rRes.json();
             if (tRes.ok) teachers.value = await tRes.json();
-            if (yRes.ok) {
-                const years = await yRes.json();
-                activeYear.value = years.find(year => year.is_active) || null;
+            vacations.value = [];
+            try {
+                activeYear.value = await fetchActiveAcademicYear();
+            } catch (error) {
+                activeYear.value = null;
+                workloads.value = {};
+                workloadStatus.value = 'error';
+                errorMessage.value = error.message;
+                return;
             }
             const refreshVacations = async () => {
                 if (!activeYear.value) return;

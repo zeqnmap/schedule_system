@@ -5,7 +5,7 @@ from collections import defaultdict
 from typing import Optional
 
 from fastapi import HTTPException
-from sqlalchemy import or_
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from . import models
@@ -15,6 +15,16 @@ def plan_scope(row):
     # A term already identifies its academic year. Year is needed for plans
     # and lessons outside a term, where group and subject can recur each year.
     return row.group_id, row.subject_name, row.term_id, None if row.term_id else row.academic_year_id
+
+
+def in_academic_year(model, academic_year_id: int):
+    """Include older records whose year is recorded on their term only."""
+    term = models.GroupTerm
+    terms = select(term.id).where(term.academic_year_id == academic_year_id)
+    return or_(
+        model.academic_year_id == academic_year_id,
+        model.academic_year_id.is_(None) & model.term_id.in_(terms),
+    )
 
 
 class PlanAssignments:

@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -26,16 +26,22 @@ def pdf_grid(
     return PdfGrid(get_default_grid_slots(db), grid_slots, grid_week_number, grid_group_id)
 
 
+def statement_academic_year(academic_year_id: int | None = None, db: Session = Depends(database.get_db)) -> int | None:
+    if academic_year_id is not None and db.get(models.AcademicYear, academic_year_id) is None:
+        raise HTTPException(status_code=404, detail="Учебный год не найден")
+    return academic_year_id
+
+
 @router.get("/export/hours-statement.pdf")
-def export_hours_statement_pdf(group_id: int, start_date: date, end_date: date, _: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
+def export_hours_statement_pdf(group_id: int, start_date: date, end_date: date, _: models.User = Depends(require_user), db: Session = Depends(database.get_db), academic_year_id: int | None = Depends(statement_academic_year)):
     filename = f"vedomost_group_{group_id}_{start_date:%d.%m.%Y}_{end_date:%d.%m.%Y}.pdf"
-    return StreamingResponse(build_hours_statement_pdf(db, group_id, start_date, end_date), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    return StreamingResponse(build_hours_statement_pdf(db, group_id, start_date, end_date, academic_year_id), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @router.get("/export/teacher-hours-statement.pdf")
-def export_teacher_hours_statement_pdf(teacher_id: int, start_date: date, end_date: date, _: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
+def export_teacher_hours_statement_pdf(teacher_id: int, start_date: date, end_date: date, _: models.User = Depends(require_user), db: Session = Depends(database.get_db), academic_year_id: int | None = Depends(statement_academic_year)):
     filename = f"vedomost_teacher_{teacher_id}_{start_date:%d.%m.%Y}_{end_date:%d.%m.%Y}.pdf"
-    return StreamingResponse(build_teacher_hours_statement_pdf(db, teacher_id, start_date, end_date), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    return StreamingResponse(build_teacher_hours_statement_pdf(db, teacher_id, start_date, end_date, academic_year_id), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 def resolved_export_schedule_date(db: Session, week_number: int, day: Optional[int], academic_year_id: Optional[int], fallback: Optional[date]) -> Optional[date]:

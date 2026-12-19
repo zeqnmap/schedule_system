@@ -114,10 +114,12 @@ def delete_teacher(teacher_id: int, _: models.User = Depends(require_admin), db:
 
 
 @router.get("/teachers-workload/week")
-def get_teachers_week_workload(week_start: date, _: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
+def get_teachers_week_workload(week_start: date, academic_year_id: Optional[int] = None, _: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
     if week_start.weekday() != 0:
         raise HTTPException(status_code=400, detail="Начало недели должно приходиться на понедельник")
-    return scheduled_week_workload(db, week_start)
+    if academic_year_id is not None and db.get(models.AcademicYear, academic_year_id) is None:
+        raise HTTPException(status_code=404, detail="Учебный год не найден")
+    return scheduled_week_workload(db, week_start, academic_year_id)
 
 
 @router.get("/teachers-workload/")

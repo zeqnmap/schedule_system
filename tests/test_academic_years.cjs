@@ -14,7 +14,7 @@ const respond = data => ({ ok: true, json: async () => data });
 
 function mountPage(t, page, fetch, setup = () => {}) {
   const dom = new JSDOM(fs.readFileSync(`frontend/html/${page}.html`, 'utf8'), {
-    url: `http://localhost/html/${page}.html`, runScripts: 'outside-only',
+    url: `http://localhost/html/${page}.html`, runScripts: 'outside-only', pretendToBeVisual: true,
   });
   t.after(() => dom.window.close());
   const { window } = dom;
@@ -96,6 +96,52 @@ test('calendar shows the active year even when its semester is closed', async t 
   await wait();
   assert.equal(noYear.document.querySelector('#schedule-active-year').textContent.trim(), 'Учебный год не активирован');
   assert.equal(noYear.document.querySelector('#open-generation-dialog'), null);
+});
+
+test('plans, hours and statements use the server year even with an older browser preference', async t => {
+  const active = { ...years[0], is_active: false };
+  const previous = { ...years[1], is_active: true };
+  const group = { id: 11, number: 345 };
+  const plan = { id: 12, plan_id: 12, academic_year_id: previous.id, group_id: group.id,
+    subject_name: 'Дисциплина прошлого года', total_hours: 36, diff: -36 };
+  const term = { id: 19, group_id: group.id, start_date: previous.start_date, end_date: previous.end_date };
+  for (const yearId of [active.id, previous.id, null]) {
+    const activeYears = [active, previous].map(year => ({ ...year, is_active: year.id === yearId }));
+    for (const name of ['admin', 'progress', 'vedomost']) {
+      const requests = [];
+      const window = mountPage(t, name, async url => {
+        requests.push(url);
+        const request = new URL(url, 'http://localhost');
+        if (request.pathname === '/academic-years/') return respond(activeYears);
+        if (request.pathname === '/groups/') return respond([group]);
+        if (request.pathname === '/teachers/') return respond([{ id: 5, name: 'Преподаватель' }]);
+        if (request.pathname === '/group-terms/') return respond(yearId === previous.id ? [term] : []);
+        if (['/course_plans/', '/plans-progress/'].includes(request.pathname)) return respond(yearId === previous.id ? [plan] : []);
+        return respond([]);
+      }, window => window.localStorage.setItem(yearKey, String(previous.id)));
+      await wait();
+      const scoped = requests.map(url => new URL(url, 'http://localhost')).filter(url =>
+        ['/course_plans/', '/plans-progress/', '/group-terms/'].includes(url.pathname));
+      const expectedRequestCount = name === 'vedomost' ? 1 : 2;
+      assert.equal(scoped.length, yearId === null ? 0 : expectedRequestCount, name);
+      assert.ok(scoped.every(url => url.searchParams.get('academic_year_id') === String(yearId)), name);
+      if (name === 'vedomost') {
+        const download = [...window.document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Скачать ведомость PDF');
+        assert.equal(download.disabled, yearId !== previous.id);
+        if (!download.disabled) {
+          let opened;
+          window.open = url => { opened = new URL(url, 'http://localhost'); };
+          download.click();
+          await wait();
+          [...window.document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Скачать PDF').click();
+          assert.equal(opened.searchParams.get('academic_year_id'), String(previous.id));
+        }
+      } else {
+        const rendered = window.document.body.textContent.includes(plan.subject_name);
+        assert.equal(rendered, yearId === previous.id, name);
+      }
+    }
+  }
 });
 
 test('editing a year keeps its active status and activation is a separate confirmed action', async t => {

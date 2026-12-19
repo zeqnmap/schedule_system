@@ -9,7 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .. import database, models, schemas, solver
-from ..data_access import plan_scope, PlanAssignments, schedule_entries_for_plans
+from ..data_access import in_academic_year, plan_scope, PlanAssignments, schedule_entries_for_plans
 from ..security import require_admin
 
 router = APIRouter()
@@ -65,7 +65,7 @@ def create_course_plan(plan: schemas.CoursePlanCreate, _: models.User = Depends(
 @router.get("/course_plans/", response_model=List[schemas.CoursePlanOut])
 def read_course_plans(skip: int = 0, limit: Optional[int] = None, academic_year_id: Optional[int] = None, db: Session = Depends(database.get_db)):
     query = db.query(models.CoursePlan)
-    if academic_year_id: query = query.filter(models.CoursePlan.academic_year_id == academic_year_id)
+    if academic_year_id is not None: query = query.filter(in_academic_year(models.CoursePlan, academic_year_id))
     return query.order_by(models.CoursePlan.id).offset(skip).limit(limit).all()
 
 
@@ -122,9 +122,10 @@ def get_plans_progress(group_id: Optional[int] = None, academic_year_id: Optiona
     query = db.query(models.CoursePlan)
     if group_id: query = query.filter(models.CoursePlan.group_id == group_id)
     if term_id: query = query.filter(models.CoursePlan.term_id == term_id)
-    candidates = query.all()
-    plans = [plan for plan in candidates if not academic_year_id or plan.academic_year_id == academic_year_id]
-    assignments = PlanAssignments(candidates)
+    if academic_year_id is not None:
+        query = query.filter(in_academic_year(models.CoursePlan, academic_year_id))
+    plans = query.all()
+    assignments = PlanAssignments(plans)
     entries_by_plan = defaultdict(list)
     ambiguous_hours = Counter()
     for entry in schedule_entries_for_plans(db, plans).yield_per(500):
@@ -144,7 +145,7 @@ def get_plans_progress(group_id: Optional[int] = None, academic_year_id: Optiona
         completed_count = future_count = undated_count = 0
         for entry in entries:
             entry_date = entry.schedule_date
-            year = years.get(entry.academic_year_id)
+            year = years.get(entry.academic_year_id or p.academic_year_id or academic_year_id)
             if entry_date is None and year and entry.week_number and entry.day_of_week:
                 entry_date = solver.calendar_date_for_slot(year, entry.week_number, entry.day_of_week - 1)
             if entry_date is None:
