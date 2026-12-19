@@ -2,6 +2,7 @@
 
 from typing import List
 from datetime import datetime, timezone
+import logging
 import os
 import time
 
@@ -31,6 +32,7 @@ from ..security import (
 )
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 _DUMMY_PASSWORD_HASH = hash_password("elunavi-dummy-password")
 
 
@@ -47,6 +49,7 @@ def _limit(request: Request, login: str, db: Session) -> str:
                                    status_code=429, details=f"source={address_hash}",
                                    created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
             db.commit()
+            logger.warning("event=auth_rate_limited status=429")
         raise HTTPException(status_code=429, detail="Слишком много попыток. Повторите позже.", headers={"Retry-After": str(retry)})
     return address_hash
 

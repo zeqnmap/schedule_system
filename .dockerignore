@@ -18,5 +18,6 @@ __pycache__/
 *.bak
 backups/
 data/
+logs/
 проблемы_второго_семестра.html
 semester1.txt

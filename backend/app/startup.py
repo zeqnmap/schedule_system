@@ -1,5 +1,6 @@
 """Application configuration, database checks, and startup lifecycle."""
 
+import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -11,6 +12,8 @@ from .container_start import is_bootstrap_password_configured
 from .security import hash_password, OWNER_ROLE
 from .services.database_backup import backup_lifespan
 from .services.generation_jobs import acquire_generation_lock, interrupt_unfinished_generation_jobs
+
+logger = logging.getLogger(__name__)
 
 def load_env_file():
     env_path = Path(__file__).resolve().parents[2] / ".env"
@@ -42,13 +45,20 @@ def validate_security_configuration() -> None:
 
 @asynccontextmanager
 async def application_lifespan(app: FastAPI):
-    with database.SessionLocal() as db:
-        lock = acquire_generation_lock(db)
-        if lock is not None:
-            with lock:
-                interrupt_unfinished_generation_jobs(db)
-                db.commit()
+    try:
+        with database.SessionLocal() as db:
+            lock = acquire_generation_lock(db)
+            if lock is not None:
+                with lock:
+                    interrupted = interrupt_unfinished_generation_jobs(db)
+                    db.commit()
+                    if interrupted:
+                        logger.warning("event=generation_jobs_interrupted count=%s", interrupted)
+    except Exception:
+        logger.exception("event=application_start_failed phase=generation_recovery")
+        raise
     async with backup_lifespan(app):
+        logger.info("event=application_started")
         yield
 
 

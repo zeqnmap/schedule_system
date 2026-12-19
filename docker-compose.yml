@@ -13,6 +13,7 @@ services:
           create_host_path: ${ELUNAVI_DEMO:-false}
     environment:
       SCHEDULE_DATABASE_URL: sqlite:////app/data/schedule.db
+      ELUNAVI_LOG_DIR: /app/data/logs
       APP_ENV: production
       ADMIN_LOGIN: ${ADMIN_LOGIN:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}

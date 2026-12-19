@@ -1128,6 +1128,14 @@ def prepare_generation(db, term_number, academic_year_id, start_date, end_date, 
                                  rules, archived, skipped_subjects, checks)
 
 
+@dataclass
+class GenerationDiagnostics:
+    reason: str = "unspecified"
+    week: int | None = None
+    checks: tuple[str, ...] = ()
+    unplaced_hours: int = 0
+
+
 def trigger_global_generation(
     db: Session,
     approve_adjustments: bool = False,
@@ -1140,8 +1148,10 @@ def trigger_global_generation(
     force: bool = False,
     control: GenerationControl | None = None,
     group_settings: list[schemas.GroupScheduleSetting] | None = None,
+    diagnostics: GenerationDiagnostics | None = None,
 ):
     """Stage schedule changes. The caller commits on success or rolls back."""
+    diagnostics = diagnostics if diagnostics is not None else GenerationDiagnostics()
     if control and control.cancelled.is_set():
         return False, CANCELLED_GENERATION
     if db.get_bind().dialect.name == "sqlite":
@@ -1150,9 +1160,13 @@ def trigger_global_generation(
     try:
         prepared = prepare_generation(db, term_number, academic_year_id, start_date, end_date, group_ids)
     except ValueError as error:
+        diagnostics.reason = "invalid_scope"
         return False, str(error)
     blocked = prepared.blocking_message(force)
     if blocked:
+        diagnostics.reason = "preflight_blocked"
+        diagnostics.checks = tuple(check["key"] for check in prepared.checks
+                                   if not check["ok"] and (not force or not check["skippable"]))
         return False, blocked
 
     year, date_range = prepared.year, prepared.date_range
@@ -1213,6 +1227,7 @@ def trigger_global_generation(
             terms_by_group=terms_by_group, archived=archived_groups, date_range=date_range,
         )
         if not success:
+            diagnostics.reason, diagnostics.week = "weekly_solve_failed", week
             return False, message
         if progress:
             progress(completed, total_steps)
@@ -1225,12 +1240,14 @@ def trigger_global_generation(
             strict_load=False, terms_by_group=terms_by_group, archived=archived_groups, supplement=True, date_range=date_range,
         )
         if not success:
+            diagnostics.reason, diagnostics.week = "weekly_supplement_failed", week
             return False, message
         if progress:
             progress(completed, total_steps)
 
     count = sum(1 for _ in replaceable_entries())
     if not count:
+        diagnostics.reason = "no_lessons_placed"
         scope = "На выбранные даты" if date_range else "В выбранных семестрах"
         return False, f"{scope} не удалось поставить ни одного занятия. Проверьте остаток часов, правила и доступность преподавателей. Расписание не изменено."
     if date_range:
@@ -1247,6 +1264,7 @@ def trigger_global_generation(
             continue
         missing = max(0, planned_lessons(plan) - consumed[plan.id])
         if missing:
+            diagnostics.unplaced_hours += missing
             group = next((item for item in groups if item.id == plan.group_id), None)
             shortages.append(f"Гр. {group.number if group else plan.group_id}, {plan.subject_name}: не доставлено {missing} ч.")
 
@@ -1254,6 +1272,7 @@ def trigger_global_generation(
         numbers = ", ".join(map(str, sorted(group.number or group.id for group in groups if group.id in group_ids)))
         result += f" Группы: {numbers}."
     if force and not prepared.ready:
+        diagnostics.checks = tuple(check["key"] for check in prepared.checks if not check["ok"])
         skipped = [check["detail"] for check in prepared.checks if not check["ok"]]
         result += "\n\nПропущены семестры или предметы с проблемами. Их расписание сохранено.\n" + "\n".join(skipped)
     if shortages:

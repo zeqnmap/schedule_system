@@ -38,9 +38,9 @@ def acquire_generation_lock(db: Session) -> ExitStack | None:
         return stack.pop_all()
 
 
-def interrupt_unfinished_generation_jobs(db: Session) -> None:
+def interrupt_unfinished_generation_jobs(db: Session) -> int:
     """Reconcile the job history only while holding the generation lock."""
-    db.query(models.GenerationJob).filter(models.GenerationJob.status.in_(("queued", "running"))).update(
+    return db.query(models.GenerationJob).filter(models.GenerationJob.status.in_(("queued", "running"))).update(
         {
             "status": "interrupted",
             "message": "Генерация прервана до завершения.",

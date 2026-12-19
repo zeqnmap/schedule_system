@@ -5,6 +5,7 @@ import logging
 import queue
 import threading
 from datetime import date
+from time import monotonic
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -22,6 +23,26 @@ from ..services.generation_jobs import (
 )
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
+
+
+def log_generation_result(job_id: int, status: str, started: float, progress: list[int],
+                          diagnostics: solver.GenerationDiagnostics) -> None:
+    if status == "cancelled":
+        reason = "cancelled_by_user"
+    elif status == "failed":
+        reason = diagnostics.reason
+    elif diagnostics.checks or diagnostics.unplaced_hours:
+        reason = "incomplete_coverage"
+    else:
+        reason = "none"
+    logger.log(
+        logging.INFO if reason == "none" else logging.WARNING,
+        "event=generation_finished job_id=%s status=%s reason=%s steps=%s/%s duration_ms=%s "
+        "week=%s checks=%s unplaced_hours=%s",
+        job_id, status, reason, *progress, round((monotonic() - started) * 1000),
+        diagnostics.week, ",".join(diagnostics.checks) or "-", diagnostics.unplaced_hours,
+    )
 
 
 @router.get("/generate_schedule/preflight")
@@ -77,30 +98,48 @@ def trigger_generation(approve_adjustments: bool = False, force: bool = False, t
     if lock is None:
         raise HTTPException(status_code=409, detail="Генерация уже выполняется")
     job = None
+    job_id = None
     result_recorded = False
+    started = monotonic()
+    diagnostics = solver.GenerationDiagnostics()
+    progress = [0, 0]
+    phase = "create"
+
+    def report(completed, total):
+        progress[:] = [completed, total]
+
     try:
         job = create_generation_job(db, term_number, current.id)
+        job_id = job.id
+        phase = "start"
         job.status = "running"; job.started_at = utc_now(); db.commit()
-        success, msg = solver.trigger_global_generation(db, approve_adjustments=approve_adjustments, term_number=term_number, academic_year_id=academic_year_id, start_date=start_date, end_date=end_date, group_ids=group_ids, force=force)
+        logger.info("event=generation_started job_id=%s mode=sync", job_id)
+        phase = "solve"
+        success, msg = solver.trigger_global_generation(db, approve_adjustments=approve_adjustments, term_number=term_number, academic_year_id=academic_year_id, start_date=start_date, end_date=end_date, group_ids=group_ids, force=force, progress=report, diagnostics=diagnostics)
+        phase = "persist_result"
         if not success:
             db.rollback()
         finish_generation_job(job, "completed" if success else "failed", msg)
         db.commit()
         result_recorded = True
+        log_generation_result(job_id, "completed" if success else "failed", started, progress, diagnostics)
         if not success:
             raise HTTPException(status_code=400, detail=msg)
         return {"status": "success", "message": msg}
     except Exception:
+        if not result_recorded:
+            logger.exception("event=generation_failed job_id=%s phase=%s steps=%s/%s",
+                             job_id, phase, *progress)
         db.rollback()
-        if job is not None and not result_recorded:
+        if job_id is not None and not result_recorded:
             try:
-                failed_job = db.query(models.GenerationJob).filter_by(id=job.id).first()
+                failed_job = db.get(models.GenerationJob, job_id)
                 if failed_job:
                     finish_generation_job(failed_job, "failed", "Ошибка генерации расписания")
                     db.commit()
             except Exception:
                 db.rollback()
-                logging.exception("Failed to record schedule generation failure")
+                logger.exception("event=generation_failure_status_not_saved job_id=%s", job_id)
         raise
     finally:
         lock.close()
@@ -156,6 +195,9 @@ def stream_generation(
 
     def run_generation():
         worker_db = None
+        phase = "start"
+        started = monotonic()
+        diagnostics = solver.GenerationDiagnostics()
         result = {"type": "result", "ok": False, "message": "Ошибка генерации расписания"}
         try:
             worker_db = database.SessionLocal()
@@ -163,18 +205,22 @@ def stream_generation(
             row.status = "running"
             row.started_at = utc_now()
             worker_db.commit()
+            logger.info("event=generation_started job_id=%s mode=stream", job_id)
             record_request_audit(owner_id, "POST", "/generate_schedule/stream", 200)
 
             def report(completed, total):
                 progress_state[:] = [completed, total]
                 updates.put({"type": "progress", "completed": completed, "total": total})
 
+            phase = "solve"
             success, message = solver.trigger_global_generation(
                 worker_db, term_number=term_number, progress=report, academic_year_id=academic_year_id,
                 start_date=start_date, end_date=end_date, group_ids=group_ids, force=force,
-                control=control, group_settings=settings,
+                control=control, group_settings=settings, diagnostics=diagnostics,
             )
+            phase = "persist_result"
             cancelled = False
+            status = "completed"
             if success:
                 # The job result and the generated lessons become visible together.
                 finish_generation_job(row, "completed", message)
@@ -185,13 +231,16 @@ def stream_generation(
                 if cancelled:
                     message = solver.CANCELLED_GENERATION
                 worker_db.rollback()
-                finish_generation_job(row, "cancelled" if cancelled else "failed", message)
+                status = "cancelled" if cancelled else "failed"
+                finish_generation_job(row, status, message)
                 row.completed, row.total = progress_state
                 worker_db.commit()
             result = {"type": "result", "ok": success, "cancelled": cancelled, "message": message}
+            log_generation_result(job_id, status, started, progress_state, diagnostics)
         except Exception:
             control.finish()
-            logging.exception("Schedule generation failed")
+            logger.exception("event=generation_failed job_id=%s phase=%s steps=%s/%s",
+                             job_id, phase, *progress_state)
             if worker_db is not None:
                 try:
                     worker_db.rollback()
@@ -200,7 +249,7 @@ def stream_generation(
                         finish_generation_job(row, "failed", result["message"])
                         worker_db.commit()
                 except Exception:
-                    logging.exception("Failed to record schedule generation failure")
+                    logger.exception("event=generation_failure_status_not_saved job_id=%s", job_id)
         finally:
             try:
                 if worker_db is not None:
@@ -221,12 +270,13 @@ def stream_generation(
     try:
         threading.Thread(target=run_generation, name="elunavi-generation", daemon=True).start()
     except Exception:
+        logger.exception("event=generation_failed job_id=%s phase=worker_start", job_id)
         try:
             job.status = "failed"
             job.message, job.finished_at = "Не удалось запустить генерацию", utc_now()
             db.commit()
         except Exception:
-            logging.exception("Failed to record schedule generation startup failure")
+            logger.exception("event=generation_failure_status_not_saved job_id=%s", job_id)
         finally:
             generation_controls.pop(job_id, None)
             lock.close()

@@ -1,43 +1,64 @@
 """Compose the ASGI application, middleware, routes, and frontend."""
 
+import logging
 import os
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
+from .log_config import configure_logging
 
-from .api import (
-    academic_calendar,
-    archives,
-    auth,
-    course_plans,
-    curator_hours,
-    exports,
-    generation,
-    groups,
-    rooms,
-    rules,
-    schedule,
-    system,
-    teachers,
-)
-from .api.publication import create_publication_router
-from .middleware import browser_security_headers, protect_site
-from .migrations import require_current
-from .security import configure as configure_security
-from .services.audit import write_audit
-from .services.publication_service import publish_pdf, publish_student_package
-from .services.schedule_pdf import build_schedule_pdf, build_teachers_schedule_pdf
-from .startup import application_lifespan, bootstrap_admin, load_env_file, validate_security_configuration
+logger = logging.getLogger(__name__)
 
+try:
+    from fastapi import FastAPI
+    from fastapi.staticfiles import StaticFiles
+    from starlette.exceptions import HTTPException
 
-load_env_file()
-validate_security_configuration()
-configure_security(os.getenv("SESSION_SECRET", "change-this-session-secret"))
-require_current()
-bootstrap_admin()
+    from .api import (
+        academic_calendar,
+        archives,
+        auth,
+        course_plans,
+        curator_hours,
+        exports,
+        generation,
+        groups,
+        rooms,
+        rules,
+        schedule,
+        system,
+        teachers,
+    )
+    from .api.publication import create_publication_router
+    from .middleware import browser_security_headers, log_http_error, log_server_error, protect_site
+    from .migrations import require_current
+    from .security import configure as configure_security
+    from .services.audit import write_audit
+    from .services.publication_service import publish_pdf, publish_student_package
+    from .services.schedule_pdf import build_schedule_pdf, build_teachers_schedule_pdf
+    from .startup import application_lifespan, bootstrap_admin, load_env_file, validate_security_configuration
+
+    load_env_file()
+except Exception:
+    configure_logging()
+    logger.exception("event=application_start_failed phase=load_application")
+    raise
+
+configure_logging()
+phase = "security_configuration"
+try:
+    validate_security_configuration()
+    configure_security(os.getenv("SESSION_SECRET", "change-this-session-secret"))
+    phase = "database_schema"
+    require_current()
+    phase = "bootstrap_admin"
+    bootstrap_admin()
+except Exception:
+    logger.exception("event=application_start_failed phase=%s", phase)
+    raise
 
 app = FastAPI(title="Schedule System API", lifespan=application_lifespan)
+app.add_exception_handler(HTTPException, log_http_error)
+app.add_exception_handler(Exception, log_server_error)
 app.middleware("http")(protect_site)
 app.middleware("http")(browser_security_headers)
 

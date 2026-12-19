@@ -1,13 +1,50 @@
 """Session, CSRF, audit, and browser security middleware."""
 
 import hmac
+import logging
+from threading import Lock
+from time import monotonic
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, Response
+from fastapi.exception_handlers import http_exception_handler
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.responses import PlainTextResponse
 
 from . import database
 from .security import can_manage_schedule, csrf_token, current_user, is_owner
 from .services.audit import record_request_audit
+
+logger = logging.getLogger(__name__)
+_csrf_warning_lock = Lock()
+_last_csrf_warning: dict[str, float] = {}
+
+
+def _warn_csrf(reason: str) -> None:
+    now = monotonic()
+    with _csrf_warning_lock:
+        if now - _last_csrf_warning.get(reason, float("-inf")) < 60:
+            return
+        _last_csrf_warning[reason] = now
+    logger.warning("event=csrf_rejected reason=%s status=403", reason)
+
+
+def _request_route(request: Request) -> str:
+    return getattr(request.scope.get("route"), "path", "<unmatched>")
+
+
+async def log_http_error(request: Request, exc: StarletteHTTPException):
+    if exc.status_code >= 500:
+        logger.error("event=http_failure method=%s route=%s status=%s",
+                     request.method, _request_route(request), exc.status_code, exc_info=exc)
+    return await http_exception_handler(request, exc)
+
+
+async def log_server_error(request: Request, exc: Exception):
+    logger.error("event=http_failure method=%s route=%s status=500",
+                 request.method, _request_route(request), exc_info=exc)
+    return PlainTextResponse("Internal Server Error", status_code=500)
+
 
 async def protect_site(request: Request, call_next):
     public_paths = {"/login.html", "/html/login.html", "/auth/login", "/auth/csrf", "/health", "/docs", "/openapi.json", "/redoc", "/favicon.ico"}
@@ -25,14 +62,17 @@ async def protect_site(request: Request, call_next):
                 if parsed.username is not None or parsed.password is not None:
                     raise ValueError
             except ValueError:
+                _warn_csrf("invalid_origin")
                 return Response(content='{"detail":"Недопустимый источник запроса"}', status_code=403, media_type="application/json")
         if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+            _warn_csrf("cross_site")
             return Response(content='{"detail":"Недопустимый источник запроса"}', status_code=403, media_type="application/json")
         nonce = request.cookies.get("schedule_csrf", "")
         token = request.headers.get("x-csrf-token", "")
         if (len(nonce) != 64 or any(c not in "0123456789abcdef" for c in nonce)
                 or len(token) != 64 or any(c not in "0123456789abcdef" for c in token)
                 or not hmac.compare_digest(token, csrf_token(nonce, request.cookies.get("schedule_session", "")))):
+            _warn_csrf("missing_or_invalid_token")
             return Response(content='{"detail":"Неверный или отсутствующий CSRF-токен"}', status_code=403, media_type="application/json")
     if request.url.path not in public_paths and not public_asset and not request.url.path.startswith(("/docs/", "/redoc/")):
         db = database.SessionLocal()

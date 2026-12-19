@@ -114,7 +114,7 @@ def create_publication_router(*, build_schedule_pdf: Callable, build_teachers_sc
             db.commit()
             raise
         except Exception as exc:
-            logger.exception("Could not confirm Telegram publication %s", request_key)
+            logger.exception("Could not confirm Telegram publication")
             raise HTTPException(status_code=503, detail=UNCONFIRMED) from exc
 
         # The bot accepted the request. Report that result even if the local
@@ -124,13 +124,13 @@ def create_publication_router(*, build_schedule_pdf: Callable, build_teachers_sc
                 receipt_db.get(models.TelegramPublicationRequest, key).result = result
                 receipt_db.commit()
         except Exception:
-            logger.exception("Could not save Telegram publication receipt %s", request_key)
+            logger.exception("Could not save Telegram publication receipt")
         try:
             with database.SessionLocal() as audit_db:
                 write_audit(audit_db, user_id, "publish_schedule", "POST", PUBLICATION_PATH, 200, entity_type, entity_id, caption)
                 audit_db.commit()
         except Exception:
-            logger.exception("Could not audit Telegram publication %s", request_key)
+            logger.exception("Could not audit Telegram publication")
         return result
 
     return router
