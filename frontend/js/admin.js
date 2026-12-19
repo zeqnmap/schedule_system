@@ -32,7 +32,6 @@ createApp({ render: window.elunaviRenders["admin.html"], setup() {
     ));
     watch(selectedGroupId, () => { selectedTermId.value = null; });
     const getTermName = id => terms.value.find(term => Number(term.id) === Number(id))?.name || 'Семестр не выбран';
-    const formatDate = value => value ? new Date(`${value}T00:00:00`).toLocaleDateString('ru-RU') : '—';
     const savePlan = async () => { errorMessage.value = ''; try {
         const url = editingPlanId.value ? `/course_plans/${editingPlanId.value}` : '/course_plans/';
         const res = await fetch(url, { method: editingPlanId.value ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form.value) });
@@ -51,5 +50,5 @@ createApp({ render: window.elunaviRenders["admin.html"], setup() {
             errorMessage.value = 'Ошибка связи с сервером';
         }
     };
-    return { groups, subjects, teachers, rooms, availableSecondRooms, plans, terms, auditLogs, form, editingPlanId, errorMessage, selectedGroupId, selectedTermId, filterGroupSearch, filteredGroups, availableFilterTerms, filteredPlans, termsForForm, getTermName, formatDate, savePlan, editPlan, resetForm, deletePlan, getGroupNumber, getTeacherName, fetchAudit };
+    return { groups, subjects, teachers, rooms, availableSecondRooms, plans, terms, auditLogs, form, editingPlanId, errorMessage, selectedGroupId, selectedTermId, filterGroupSearch, filteredGroups, availableFilterTerms, filteredPlans, termsForForm, getTermName, formatDate, formatDateTime, savePlan, editPlan, resetForm, deletePlan, getGroupNumber, getTeacherName, fetchAudit };
 } }).component('searchable-select', SearchableSelect).mount('#app');

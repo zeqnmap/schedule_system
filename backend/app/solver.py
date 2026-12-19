@@ -1070,8 +1070,12 @@ def prepare_generation(db, term_number, academic_year_id, start_date, end_date, 
     invalid_terms = [term for term in terms if not (term.start_date and term.end_date
                      and year.start_date <= term.start_date <= term.end_date <= year.end_date)]
     valid_term_ids = terms_by_id.keys() - {term.id for term in invalid_terms}
-    dates_errors = [f"{label(term)}: {term.start_date or 'без начала'} — {term.end_date or 'без окончания'}. "
-                    f"Границы года: {year.start_date} — {year.end_date}." for term in invalid_terms]
+    dates_errors = [
+        f"{label(term)}: {term.start_date.strftime('%d.%m.%Y') if term.start_date else 'без начала'} — "
+        f"{term.end_date.strftime('%d.%m.%Y') if term.end_date else 'без окончания'}. "
+        f"Границы года: {year.start_date:%d.%m.%Y} — {year.end_date:%d.%m.%Y}."
+        for term in invalid_terms
+    ]
     check("term_dates", "Границы семестров", not dates_errors,
           "\n".join(dates_errors) or "Даты семестров в пределах учебного года.", skippable=True)
 

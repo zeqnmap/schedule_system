@@ -30,4 +30,4 @@ createApp({
             errorMessage,
         };
     },
-}).component('searchable-select', SearchableSelect).mount('#app');
+}).component('searchable-select', SearchableSelect).component('date-field', DateField).mount('#app');

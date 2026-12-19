@@ -45,9 +45,9 @@ test('delete button previews its scope and confirms before sending the deletion'
   assert.ok(password());
   assert.doesNotMatch(panel().textContent, /Что удалить|Предварительный просмотр/);
   update(field('select'), '1');
-  const dates = panel().querySelectorAll('input[type="date"]');
-  update(dates[0], '2026-12-01', 'input');
-  update(dates[1], '2026-12-02', 'input');
+  const dates = panel().querySelectorAll('.date-field__text');
+  update(dates[0], '01.12.2026', 'input');
+  update(dates[1], '02.12.2026', 'input');
   field('input[value="selected"]').click();
   await wait();
   assert.equal(submit().disabled, true);

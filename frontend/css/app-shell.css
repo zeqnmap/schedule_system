@@ -1,5 +1,34 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
 
+.date-field { position: relative; display: block; min-width: 0; }
+.date-field__text { width: 100%; padding-inline-end: 2.45rem !important; }
+.date-field__text[aria-invalid="true"] { border-color: #e11d48 !important; }
+.date-field__picker {
+    position: absolute;
+    inset: 0 .25rem 0 auto;
+    width: 2rem;
+    height: 100%;
+    padding: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+.date-field__picker::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: auto; height: auto; cursor: pointer; }
+.date-field__icon {
+    position: absolute;
+    top: 50%;
+    right: .78rem;
+    width: 15px;
+    height: 14px;
+    border: 1.5px solid currentColor;
+    border-radius: 3px;
+    color: #64748b;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+.date-field__icon::before { content: ''; position: absolute; top: 3px; inset-inline: 0; border-top: 1.5px solid currentColor; }
+.date-field:has(.date-field__picker:focus-visible) .date-field__icon { outline: 2px solid #10b981; outline-offset: 3px; }
+.date-field:has(.date-field__picker:disabled) .date-field__icon { opacity: .5; }
+
 :root {
     --ink: #0f172a;
     --muted: #64748b;

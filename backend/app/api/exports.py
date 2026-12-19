@@ -28,13 +28,13 @@ def pdf_grid(
 
 @router.get("/export/hours-statement.pdf")
 def export_hours_statement_pdf(group_id: int, start_date: date, end_date: date, _: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
-    filename = f"vedomost_group_{group_id}_{start_date.isoformat()}_{end_date.isoformat()}.pdf"
+    filename = f"vedomost_group_{group_id}_{start_date:%d.%m.%Y}_{end_date:%d.%m.%Y}.pdf"
     return StreamingResponse(build_hours_statement_pdf(db, group_id, start_date, end_date), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @router.get("/export/teacher-hours-statement.pdf")
 def export_teacher_hours_statement_pdf(teacher_id: int, start_date: date, end_date: date, _: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
-    filename = f"vedomost_teacher_{teacher_id}_{start_date.isoformat()}_{end_date.isoformat()}.pdf"
+    filename = f"vedomost_teacher_{teacher_id}_{start_date:%d.%m.%Y}_{end_date:%d.%m.%Y}.pdf"
     return StreamingResponse(build_teacher_hours_statement_pdf(db, teacher_id, start_date, end_date), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
@@ -48,15 +48,24 @@ def resolved_export_schedule_date(db: Session, week_number: int, day: Optional[i
     return first_monday + timedelta(days=(week_number - 1) * 7 + day - 1)
 
 
+def schedule_filename(prefix: str, week_number: int, day: int | None, schedule_date: date | None,
+                      start_date: date | None, end_date: date | None) -> str:
+    if start_date and end_date:
+        return f"{prefix}_{start_date:%d.%m.%Y}_{end_date:%d.%m.%Y}"
+    date_label = schedule_date.strftime("%d.%m.%Y") if schedule_date else ""
+    day_label = f"_day_{day}" if day else ""
+    return f"{prefix}_week_{week_number}_{date_label}{day_label}"
+
+
 @router.get("/export/schedule.pdf")
 def export_schedule_pdf(week_number: int = 1, day: Optional[int] = None, schedule_date: Optional[date] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, _: models.User = Depends(require_user), db: Session = Depends(database.get_db), grid: PdfGrid = Depends(pdf_grid)):
     if not (start_date and end_date): schedule_date = resolved_export_schedule_date(db, week_number, day, academic_year_id, schedule_date)
-    filename = f"schedule_{start_date.isoformat()}_{end_date.isoformat()}" if start_date and end_date else f"schedule_week_{week_number}_{schedule_date.isoformat() if schedule_date else ''}" + (f"_day_{day}" if day else "")
+    filename = schedule_filename("schedule", week_number, day, schedule_date, start_date, end_date)
     return StreamingResponse(build_schedule_pdf(db, week_number, day, schedule_date, academic_year_id, start_date, end_date, grid=grid), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}.pdf"'})
 
 
 @router.get("/export/teachers.pdf")
 def export_teachers_schedule_pdf(week_number: int = 1, day: Optional[int] = None, schedule_date: Optional[date] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, _: models.User = Depends(require_user), db: Session = Depends(database.get_db), grid: PdfGrid = Depends(pdf_grid)):
     if not (start_date and end_date): schedule_date = resolved_export_schedule_date(db, week_number, day, academic_year_id, schedule_date)
-    filename = f"teachers_schedule_{start_date.isoformat()}_{end_date.isoformat()}" if start_date and end_date else f"teachers_schedule_week_{week_number}_{schedule_date.isoformat() if schedule_date else ''}" + (f"_day_{day}" if day else "")
+    filename = schedule_filename("teachers_schedule", week_number, day, schedule_date, start_date, end_date)
     return StreamingResponse(build_teachers_schedule_pdf(db, week_number, day, schedule_date, academic_year_id, start_date, end_date, grid=grid), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}.pdf"'})

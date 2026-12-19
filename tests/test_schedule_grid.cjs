@@ -57,14 +57,16 @@ test('the main grid adds and remembers one editable slot at a time through slot 
   assert.ok(requests.some(url => url.startsWith('/schedule/available-options') && url.includes('time_slot=13')));
   document.querySelector('#lesson-dialog-title').closest('[role="dialog"]').querySelector('button[aria-label="Закрыть"]').click();
 
-  const date = document.querySelector('input[type="date"]');
-  date.value = '2020-09-14';
+  const date = document.querySelector('.schedule-toolbar__date .date-field__text');
+  date.value = '14.09.2020';
   date.dispatchEvent(new window.Event('input', { bubbles: true }));
   await wait();
   assert.equal(firstDaySlots(window).length, 12);
-  date.value = '2020-09-07';
-  date.dispatchEvent(new window.Event('input', { bubbles: true }));
+  const picker = document.querySelector('.schedule-toolbar__date .date-field__picker');
+  picker.value = '2020-09-07';
+  picker.dispatchEvent(new window.Event('change', { bubbles: true }));
   await wait();
+  assert.equal(date.value, '07.09.2020');
   assert.equal(firstDaySlots(window).length, 13);
 
   for (let count = 14; count <= 30; count++) {

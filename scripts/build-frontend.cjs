@@ -13,9 +13,11 @@ for (const filename of fs.readdirSync(htmlDir).filter(name => name.endsWith('.ht
   const code = compile(app.innerHTML, { mode: 'function' }).code;
   output += `window.elunaviRenders[${JSON.stringify(filename)}] = (() => {\n${code}\n})();\n`;
 }
-const component = fs.readFileSync(path.join(__dirname, '../frontend/js/searchable-select.js'), 'utf8');
-const match = component.match(/template:\s*`([\s\S]*?)`\s*\n\s*}/);
-if (!match) throw new Error('SearchableSelect template not found');
-output += `window.elunaviRenders.searchableSelect = (() => {\n${compile(match[1], { mode: 'function' }).code}\n})();\n`;
+for (const [file, name] of [['searchable-select', 'searchableSelect'], ['date-field', 'dateField']]) {
+  const component = fs.readFileSync(path.join(__dirname, `../frontend/js/${file}.js`), 'utf8');
+  const match = component.match(/template:\s*`([\s\S]*?)`\s*\n\s*}/);
+  if (!match) throw new Error(`${name} template not found`);
+  output += `window.elunaviRenders[${JSON.stringify(name)}] = (() => {\n${compile(match[1], { mode: 'function' }).code}\n})();\n`;
+}
 fs.writeFileSync(path.join(__dirname, '../frontend/vendor/templates.js'), output);
 fs.copyFileSync(require.resolve('vue/dist/vue.runtime.global.prod.js'), path.join(__dirname, '../frontend/vendor/vue.runtime.global.prod.js'));

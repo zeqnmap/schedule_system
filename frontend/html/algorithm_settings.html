@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Прочее | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
     <link rel="stylesheet" href="/vendor/tailwind.css?v=20261218-grid-slots">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261219-generation-location"></script>
-    <link rel="stylesheet" href="../css/app-shell.css?v=20261206-glow">
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261219-day-month-year"></script>
+    <link rel="stylesheet" href="../css/app-shell.css?v=20261219-day-month-year">
     <link rel="stylesheet" href="../css/algorithm-settings.css?v=20261219-generation-location">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,8 +14,9 @@
     <script src="../js/auth.js" defer></script>
     <script src="../js/app-nav.js?v=20261207-nav" defer></script>
     <script src="../js/schedule-grid.js?v=20261218-grid-slots" defer></script>
-    <script src="../js/schedule-generation.js?v=20261219-generation-location" defer></script>
-    <script src="../js/algorithm-settings.js?v=20261219-generation-location" defer></script>
+    <script src="../js/schedule-generation.js?v=20261219-day-month-year" defer></script>
+    <script src="../js/date-field.js?v=20261219-day-month-year" defer></script>
+    <script src="../js/algorithm-settings.js?v=20261219-day-month-year" defer></script>
 </head>
 <body class="page-algorithm min-h-screen text-slate-900">
     <nav class="site-nav" aria-label="Основная навигация"></nav>
@@ -38,20 +39,20 @@
                         <option v-for="group in groups" :key="group.id" :value="String(group.id)">Группа {{ group.number }} · {{ group.course }} курс</option>
                     </select>
                     <p class="mt-3 text-xs font-semibold leading-relaxed text-slate-500">{{ calendarScope === 'all' ? 'Нажмите на дату, чтобы сделать её общим выходным. Занятия всех групп в этот день будут удалены.' : 'Нажмите дату начала, затем дату конца. Доступны только учебные дни выбранной группы.' }}</p>
-                    <div v-if="calendarScope !== 'all' && breakRangeStart" class="group-break-range mt-3">Начало: {{ formatBreakDate(breakRangeStart) }} <button type="button" @click="breakRangeStart = ''">Сбросить</button></div>
+                    <div v-if="calendarScope !== 'all' && breakRangeStart" class="group-break-range mt-3">Начало: {{ formatDate(breakRangeStart) }} <button type="button" @click="breakRangeStart = ''">Сбросить</button></div>
                     <div v-if="calendarScope !== 'all' && groupBreaks.length" class="group-break-list mt-4">
-                        <button v-for="item in groupBreaks" :key="item.id" type="button" @click="toggleCalendarDay({ value: item.day_date, outside: false })" class="group-break-chip" :title="`Убрать перерыв: ${formatBreakDate(item.day_date)}`">{{ formatBreakDate(item.day_date) }} <span>×</span></button>
+                        <button v-for="item in groupBreaks" :key="item.id" type="button" @click="toggleCalendarDay({ value: item.day_date, outside: false })" class="group-break-chip" :title="`Убрать перерыв: ${formatDate(item.day_date)}`">{{ formatDate(item.day_date) }} <span>×</span></button>
                     </div>
                 </div>
                 <div class="calendar-management-grid">
                     <div class="mb-4 flex items-center justify-between gap-2">
                         <button @click="previousMonth" type="button" class="calendar-nav" aria-label="Предыдущий месяц">‹</button>
-                        <input v-model="calendarMonth" type="month" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold">
+                        <date-field v-model="calendarMonth" month aria-label="Месяц календаря" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold"></date-field>
                         <button @click="nextMonth" type="button" class="calendar-nav" aria-label="Следующий месяц">›</button>
                     </div>
                     <h3 class="mb-4 text-center font-bold capitalize">{{ calendarTitle }}</h3>
                     <div class="mb-2 grid grid-cols-7 gap-2 text-center text-xs font-black text-slate-400"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
-                    <div class="grid grid-cols-7 gap-2"><button v-for="(day,index) in calendarDays" :key="day?.value || index" @click="toggleCalendarDay(day)" type="button" :class="['algorithm-calendar-day', { 'algorithm-calendar-day--off': day?.off, 'group-break-calendar-day--selected': day?.selected, 'group-break-calendar-day--range-start': day?.rangeStart, 'group-break-calendar-day--common-off': day?.commonOff, 'algorithm-calendar-day--disabled': day?.outside }]">{{ day?.number }}</button></div>
+                    <div class="grid grid-cols-7 gap-2"><button v-for="(day,index) in calendarDays" :key="day?.value || index" :title="day && formatDate(day.value)" :aria-label="day && formatDate(day.value)" @click="toggleCalendarDay(day)" type="button" :class="['algorithm-calendar-day', { 'algorithm-calendar-day--off': day?.off, 'group-break-calendar-day--selected': day?.selected, 'group-break-calendar-day--range-start': day?.rangeStart, 'group-break-calendar-day--common-off': day?.commonOff, 'algorithm-calendar-day--disabled': day?.outside }]">{{ day?.number }}</button></div>
                     <p v-if="notice" class="mt-4 text-sm font-bold text-emerald-700">{{ notice }}</p>
                 </div>
             </div>
@@ -109,10 +110,10 @@
                         </label>
                         <div v-if="deletePeriod === 'range'" class="grid gap-3 sm:grid-cols-2">
                             <label class="text-sm font-bold text-slate-600">С
-                                <input v-model="deleteStart" type="date" :min="deleteYear?.start_date" :max="deleteEnd || deleteYear?.end_date" class="mt-1 block w-full rounded-lg border border-slate-300 p-2">
+                                <date-field v-model="deleteStart" :min="deleteYear?.start_date" :max="deleteEnd || deleteYear?.end_date" class="mt-1 block w-full rounded-lg border border-slate-300 p-2"></date-field>
                             </label>
                             <label class="text-sm font-bold text-slate-600">По включительно
-                                <input v-model="deleteEnd" type="date" :min="deleteStart || deleteYear?.start_date" :max="deleteYear?.end_date" class="mt-1 block w-full rounded-lg border border-slate-300 p-2">
+                                <date-field v-model="deleteEnd" :min="deleteStart || deleteYear?.start_date" :max="deleteYear?.end_date" class="mt-1 block w-full rounded-lg border border-slate-300 p-2"></date-field>
                             </label>
                         </div>
                     </fieldset>
@@ -196,10 +197,10 @@
                             <div v-if="generationScope === 'range'" class="mx-4 sm:mx-6 mb-4 rounded-2xl border border-slate-200 bg-white p-5">
                                 <div class="grid gap-3 sm:grid-cols-2">
                                     <label class="block text-sm font-semibold text-slate-700">С
-                                        <input type="date" name="generation-start" :value="generationDates.start" :min="activeYear?.start_date" :max="generationDates.end || activeYear?.end_date" @input="setGenerationDate('start', $event.target.value)" class="mt-1 block w-full rounded-lg border border-slate-300 p-2">
+                                        <date-field name="generation-start" :model-value="generationDates.start" :min="activeYear?.start_date" :max="generationDates.end || activeYear?.end_date" @update:model-value="setGenerationDate('start', $event)" class="mt-1 block w-full rounded-lg border border-slate-300 p-2"></date-field>
                                     </label>
                                     <label class="block text-sm font-semibold text-slate-700">По включительно
-                                        <input type="date" name="generation-end" :value="generationDates.end" :min="generationDates.start || activeYear?.start_date" :max="activeYear?.end_date" @input="setGenerationDate('end', $event.target.value)" class="mt-1 block w-full rounded-lg border border-slate-300 p-2">
+                                        <date-field name="generation-end" :model-value="generationDates.end" :min="generationDates.start || activeYear?.start_date" :max="activeYear?.end_date" @update:model-value="setGenerationDate('end', $event)" class="mt-1 block w-full rounded-lg border border-slate-300 p-2"></date-field>
                                     </label>
                                 </div>
                                 <p class="mt-3 text-xs text-slate-600">Ручные занятия в выбранных открытых днях нужно сначала удалить или перенести. Архивные недели пропускаются.</p>

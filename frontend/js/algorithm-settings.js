@@ -162,10 +162,9 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
         if (groups.value.length && !form.value.group_id) form.value.group_id = groups.value[0].id;
         await selectCalendarScope();
     };
-    const toggleDayOff = async day => { if (!day || day.sunday || day.outside) return; notice.value = ''; const item = daysOff.value.find(value => value.day_date === day.value); if (!item && !confirm(`Точно сделать выходной на ${day.value}?`)) return; try { const response = await fetch(item ? `/academic-days-off/${item.id}` : '/academic-days-off/', item ? { method: 'DELETE' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ academic_year_id: activeYear.value.id, day_date: day.value, title: 'Общий выходной' }) }); if (!response.ok) throw new Error((await response.json()).detail); notice.value = item ? 'Дата снова доступна для расписания.' : `Дата стала общим выходным. Удалено занятий: ${response.headers.get('X-Removed-Schedule-Entries') || 0}.`; const result = await request(`/academic-days-off/?academic_year_id=${activeYear.value.id}`); daysOff.value = result; } catch (err) { error.value = err.message; } };
+    const toggleDayOff = async day => { if (!day || day.sunday || day.outside) return; notice.value = ''; const item = daysOff.value.find(value => value.day_date === day.value); if (!item && !confirm(`Точно сделать выходной на ${formatDate(day.value)}?`)) return; try { const response = await fetch(item ? `/academic-days-off/${item.id}` : '/academic-days-off/', item ? { method: 'DELETE' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ academic_year_id: activeYear.value.id, day_date: day.value, title: 'Общий выходной' }) }); if (!response.ok) throw new Error((await response.json()).detail); notice.value = item ? 'Дата снова доступна для расписания.' : `Дата стала общим выходным. Удалено занятий: ${response.headers.get('X-Removed-Schedule-Entries') || 0}.`; const result = await request(`/academic-days-off/?academic_year_id=${activeYear.value.id}`); daysOff.value = result; } catch (err) { error.value = err.message; } };
     const previousMonth = () => { const value = selectedMonth.value; calendarMonth.value = localDate(new Date(value.getFullYear(), value.getMonth() - 1, 1)).slice(0, 7); };
     const nextMonth = () => { const value = selectedMonth.value; calendarMonth.value = localDate(new Date(value.getFullYear(), value.getMonth() + 1, 1)).slice(0, 7); };
-    const formatBreakDate = value => new Date(`${value}T00:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
     const toggleGroupBreak = async day => {
         if (!day || day.outside) return;
         const item = groupBreaks.value.find(value => value.day_date === day.value);
@@ -181,11 +180,11 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
         }
         if (!breakRangeStart.value) {
             breakRangeStart.value = day.value;
-            notice.value = `Начало периода: ${formatBreakDate(day.value)}. Теперь выберите последнюю дату.`;
+            notice.value = `Начало периода: ${formatDate(day.value)}. Теперь выберите последнюю дату.`;
             return;
         }
         const [start_date, end_date] = [breakRangeStart.value, day.value].sort();
-        if (!confirm(`Сделать перерыв для группы ${selectedGroup.value?.number || ''} с ${formatBreakDate(start_date)} по ${formatBreakDate(end_date)}?`)) return;
+        if (!confirm(`Сделать перерыв для группы ${selectedGroup.value?.number || ''} с ${formatDate(start_date)} по ${formatDate(end_date)}?`)) return;
         notice.value = '';
         try {
             const response = await fetch('/group-break-days/range/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ academic_year_id: activeYear.value.id, group_id: selectedGroup.value.id, start_date, end_date, title: 'Перерыв группы' }) });
@@ -254,6 +253,6 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
     onMounted(loadGridSettings);
     return { ...generation, activeYear, generationDataLoading, generationDataError, generationError,
         defaultGridSlots, maxGridSlots: MAX_GRID_SLOTS, gridSettingsBusy, gridSettingsLoaded, gridSettingsMessage, gridSettingsError, saveGridSettings,
-        subjects, groups, teachers, rooms, rules, curatorHours, curatorAssignments, days, daysOff, curatorCount, curatorForms, curatorForm: curatorForms.value[0], error, notice, curatorNotice, curatorError, scope, form, courses, termNumbers, calendarScope, calendarMonth, calendarTitle, calendarDays, groupBreaks, breakRangeStart, selectCalendarScope, toggleCalendarDay, formatBreakDate, load, createRule, removeRule, createCuratorHours, createCuratorHour, removeCuratorHour, previousMonth, nextMonth, scopeLabel, termLabel, modeLabel, availableCuratorRooms, generatedDeleteMode, generatedDeletePassword, generatedDeleteError, generatedDeleteNotice, generatedDeleteBusy, deleteYearId, deleteYear, years, deletePeriod, deleteStart, deleteEnd, deleteTermNumber, deleteTerms,
+        subjects, groups, teachers, rooms, rules, curatorHours, curatorAssignments, days, daysOff, curatorCount, curatorForms, curatorForm: curatorForms.value[0], error, notice, curatorNotice, curatorError, scope, form, courses, termNumbers, calendarScope, calendarMonth, calendarTitle, calendarDays, groupBreaks, breakRangeStart, selectCalendarScope, toggleCalendarDay, formatDate, load, createRule, removeRule, createCuratorHours, createCuratorHour, removeCuratorHour, previousMonth, nextMonth, scopeLabel, termLabel, modeLabel, availableCuratorRooms, generatedDeleteMode, generatedDeletePassword, generatedDeleteError, generatedDeleteNotice, generatedDeleteBusy, deleteYearId, deleteYear, years, deletePeriod, deleteStart, deleteEnd, deleteTermNumber, deleteTerms,
         deleteGroupMode, deleteGroupIds, deleteGroupSearch, deleteGroups, canDeleteSchedule, deleteGeneratedSchedule };
-} }).mount('#app');
+} }).component('date-field', DateField).mount('#app');

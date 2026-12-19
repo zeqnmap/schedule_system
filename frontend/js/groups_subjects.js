@@ -34,7 +34,6 @@ createApp({ render: window.elunaviRenders["groups_subjects.html"], setup() {
     const editGroup = async g => { editingGroupId.value = g.id; newGroup.value = { number: g.number, course: g.course || 1, has_saturday: Boolean(g.has_saturday), semester_weeks: g.semester_weeks || 20, curator_teacher_id: g.curator_teacher_id || null, curator_room_name: g.curator_room_name || '' }; await loadTerms(); };
     const resetGroupForm = () => { editingGroupId.value = null; groupTerms.value = []; termForm.value = { start_date: '', end_date: '' }; newTermForm.value = { start_date: '', end_date: '' }; editingTermId.value = null; newGroup.value = { number: null, course: 1, has_saturday: false, semester_weeks: 20, curator_teacher_id: null, curator_room_name: '' }; };
     const nextTermNumber = computed(() => Math.max(0, ...groupTerms.value.map(term => term.term_number)) + 1);
-    const formatDate = value => value ? new Date(`${value}T00:00:00`).toLocaleDateString('ru-RU') : '—';
     const dateAfterWeeks = (startDate, weeks) => {
         if (!startDate) return '';
         const date = new Date(`${startDate}T00:00:00`);
@@ -56,4 +55,4 @@ createApp({ render: window.elunaviRenders["groups_subjects.html"], setup() {
     const availableCuratorRooms = computed(() => rooms.value.filter(r => !groups.value.some(g => g.id !== editingGroupId.value && (g.curator_room_name || '').trim() === r.name)));
     const deleteSubject = async id => { if (!confirm('Удалить предмет?')) return; await fetch(`/subjects/${id}`, { method: 'DELETE' }); fetchData(); };
     return { groups, subjects, teachers, rooms, newRoom, editingRoomId, saveRoom, editRoom, resetRoomForm, deleteRoom, getRoomOccupant, newGroup, editingGroupId, newSubject, errorMessage, groupTerms, termForm, newTermForm, editingTermId, editingTermName, nextTermNumber, calculatedTermEnd, formatDate, termWeeks, termEnd, addTerm, editTerm, cancelTermEdit, saveTermDates, lockTerm, saveGroup, editGroup, resetGroupForm, deleteGroup, toggleSaturday, addSubject, deleteSubject, availableCuratorTeachers, availableCuratorRooms };
-} }).mount('#app');
+} }).component('date-field', DateField).mount('#app');

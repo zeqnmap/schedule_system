@@ -77,7 +77,6 @@ createApp({ render: window.elunaviRenders["teachers.html"],
         const getRoomName = id => rooms.value.find(r => r.id === id)?.name || '???';
         const emptyWorkload = { week_hours: 0, lesson_hours: 0, curator_hours: 0, subjects: [] };
         const workload = teacher => workloads.value[teacher.id] || emptyWorkload;
-        const formatDate = value => value.split('-').reverse().join('.');
         const selectedVacationMonth = computed(() => new Date(`${vacationMonth.value || activeYear.value?.start_date?.slice(0, 7) || new Date().toISOString().slice(0, 7)}-01T00:00:00`));
         const vacationMonthTitle = computed(() => selectedVacationMonth.value.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }));
         const vacationCalendarDays = computed(() => { const month = selectedVacationMonth.value, first = new Date(month.getFullYear(), month.getMonth(), 1), offset = (first.getDay() + 6) % 7, count = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); return Array.from({ length: offset + count }, (_, index) => { if (index < offset) return null; const value = localDate(new Date(month.getFullYear(), month.getMonth(), index - offset + 1)); return { value, number: Number(value.slice(-2)), outside: !activeYear.value || value < activeYear.value.start_date || value > activeYear.value.end_date, selected: value === vacationForm.value.start_date || value === vacationForm.value.end_date, between: Boolean(vacationForm.value.start_date && vacationForm.value.end_date && value > vacationForm.value.start_date && value < vacationForm.value.end_date) }; }); });
@@ -130,4 +129,4 @@ createApp({ render: window.elunaviRenders["teachers.html"],
 
         return { rooms, teachers, weekDays, newTeacher, editingTeacherId, teacherForm, teacherNameInput, vacationEditorId, vacationForm, activeYear, vacationMonth, vacationMonthTitle, vacationCalendarDays, availableRooms, saveTeacher, editTeacher, resetTeacherForm, deleteTeacher, openVacationEditor, closeVacationEditor, saveVacation, deleteVacation, selectVacationDate, previousVacationMonth, nextVacationMonth, teacherVacations, getRoomName, formatWorkingDays, workload, workloadDate, workloadWeek, workloadWeekEnd, selectWorkloadWeek, workloadStatus, formatDate, errorMessage };
     }
-}).component('searchable-select', SearchableSelect).mount('#app');
+}).component('searchable-select', SearchableSelect).component('date-field', DateField).mount('#app');

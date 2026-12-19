@@ -76,7 +76,7 @@ function useScheduleExports({
         const period = {
             day: formatDayDate(action.day),
             week: 'всю неделю',
-            range: [action.startDate, action.endDate].map(date => date.split('-').reverse().join('.')).join(' — '),
+            range: [action.startDate, action.endDate].map(date => formatDate(date)).join(' — '),
         }[action.period];
         if (!confirm(`Отправить PDF расписания ${target} за ${period}?`)) return;
         const params = new URLSearchParams(scheduleExportParams.value);

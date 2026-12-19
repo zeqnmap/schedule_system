@@ -6,13 +6,14 @@
     <title>Учебные планы | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
     <link rel="stylesheet" href="/vendor/tailwind.css">
     <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js"></script>
-    <link rel="stylesheet" href="../css/app-shell.css?v=20261206-glow">
+    <link rel="stylesheet" href="../css/app-shell.css?v=20261219-day-month-year">
     <link rel="stylesheet" href="../css/admin.css?v=20261001-plan-filters">
     <script src="../js/csrf.js?v=1" defer></script>
     <script src="../js/auth.js" defer></script>
     <script src="../js/app-nav.js?v=20261207-nav" defer></script>
     <script src="../js/searchable-select.js"></script>
-    <script src="../js/admin.js?v=20261206-elunavi" defer></script>
+    <script src="../js/date-field.js?v=20261219-day-month-year" defer></script>
+    <script src="../js/admin.js?v=20261219-day-month-year" defer></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 </head>
 <body class="page-plans text-slate-800 antialiased min-h-screen">
@@ -175,7 +176,7 @@
                 <div><h2 class="text-2xl font-extrabold text-slate-900 tracking-tight">Журнал действий</h2><p class="mt-1 text-sm font-semibold text-slate-500">Последние изменения, генерации и публикации.</p></div>
                 <button @click="fetchAudit" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2.5 rounded-xl text-sm font-bold">Обновить</button>
             </div>
-            <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-400"><th class="py-3 pr-4">Время</th><th class="py-3 pr-4">Пользователь</th><th class="py-3 pr-4">Действие</th><th class="py-3 pr-4">Запрос</th><th class="py-3">Результат</th></tr></thead><tbody><tr v-for="row in auditLogs" :key="row.id" class="border-b border-slate-100"><td class="py-3 pr-4 whitespace-nowrap text-slate-500">{{ row.created_at ? new Date(row.created_at).toLocaleString('ru-RU') : '—' }}</td><td class="py-3 pr-4 font-bold text-slate-700">{{ row.user }}</td><td class="py-3 pr-4 font-semibold text-slate-700">{{ row.action }}</td><td class="py-3 pr-4 font-mono text-xs text-slate-500">{{ row.method }} {{ row.path }}</td><td class="py-3" :class="row.status_code >= 400 ? 'text-rose-600' : 'text-emerald-700'">{{ row.status_code || '—' }}</td></tr><tr v-if="!auditLogs.length"><td colspan="5" class="py-8 text-center font-semibold text-slate-400">Записей пока нет.</td></tr></tbody></table></div>
+            <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-400"><th class="py-3 pr-4">Время</th><th class="py-3 pr-4">Пользователь</th><th class="py-3 pr-4">Действие</th><th class="py-3 pr-4">Запрос</th><th class="py-3">Результат</th></tr></thead><tbody><tr v-for="row in auditLogs" :key="row.id" class="border-b border-slate-100"><td class="py-3 pr-4 whitespace-nowrap text-slate-500">{{ formatDateTime(row.created_at) }}</td><td class="py-3 pr-4 font-bold text-slate-700">{{ row.user }}</td><td class="py-3 pr-4 font-semibold text-slate-700">{{ row.action }}</td><td class="py-3 pr-4 font-mono text-xs text-slate-500">{{ row.method }} {{ row.path }}</td><td class="py-3" :class="row.status_code >= 400 ? 'text-rose-600' : 'text-emerald-700'">{{ row.status_code || '—' }}</td></tr><tr v-if="!auditLogs.length"><td colspan="5" class="py-8 text-center font-semibold text-slate-400">Записей пока нет.</td></tr></tbody></table></div>
         </section>
 
         <Transition name="fade">

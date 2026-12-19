@@ -87,10 +87,10 @@ test('generation dialog uses the preflight result for the currently selected sem
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
   };
   assert.equal(button('Сгенерировать').disabled, true);
-  setDate('start', '2026-09-04');
-  setDate('end', '2026-09-08');
+  setDate('start', '04.09.2026');
+  setDate('end', '08.09.2026');
   const oldRange = '?academic_year_id=8&start_date=2026-09-04&end_date=2026-09-08';
-  setDate('end', '2026-09-09');
+  setDate('end', '09.09.2026');
   const currentRange = '?academic_year_id=8&start_date=2026-09-04&end_date=2026-09-09';
   checks.get('/generate_schedule/preflight' + oldRange)(true);
   await wait();

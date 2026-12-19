@@ -220,7 +220,6 @@ function useScheduleGeneration({
             return;
         }
         const dates = generationDates.value;
-        const formatDate = value => value.split('-').reverse().join('.');
         const confirmation = byDate
             ? `Сгенерировать расписание с ${formatDate(dates.start)} по ${formatDate(dates.end)} включительно? Будут заменены автоматически созданные занятия на открытых датах диапазона.`
             : `Сгенерировать расписание: ${generationLabel(scope)}?\nИзменения затронут только выбранные открытые семестры.`;

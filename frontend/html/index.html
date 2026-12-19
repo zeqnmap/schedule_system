@@ -5,19 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Сетка расписания | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
     <link rel="stylesheet" href="/vendor/tailwind.css?v=20261218-grid-slots">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261219-active-year"></script>
-    <link rel="stylesheet" href="../css/app-shell.css?v=20261206-glow">
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261219-day-month-year"></script>
+    <link rel="stylesheet" href="../css/app-shell.css?v=20261219-day-month-year">
     <link rel="stylesheet" href="../css/index.css?v=20261219-generation-location">
     <script src="../js/searchable-select.js?v=20261215-lesson-dialog"></script>
     <script src="../js/csrf.js?v=1" defer></script>
     <script src="../js/auth.js" defer></script>
     <script src="../js/app-nav.js?v=20261207-nav" defer></script>
-    <script src="../js/schedule-calendar.js?v=20261218-active-semester" defer></script>
+    <script src="../js/schedule-calendar.js?v=20261219-day-month-year" defer></script>
     <script src="../js/schedule-curator-hours.js?v=20261218-grid-slots" defer></script>
     <script src="../js/schedule-grid.js?v=20261218-grid-controls" defer></script>
     <script src="../js/schedule-lesson-editor.js?v=20261218-grid-slots" defer></script>
-    <script src="../js/schedule-exports.js?v=20261218-pdf-grid" defer></script>
-    <script src="../js/index.js?v=20261219-generation-location" defer></script>
+    <script src="../js/schedule-exports.js?v=20261219-day-month-year" defer></script>
+    <script src="../js/date-field.js?v=20261219-day-month-year" defer></script>
+    <script src="../js/index.js?v=20261219-day-month-year" defer></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 </head>
 <body class="page-schedule text-slate-800 antialiased min-h-screen">
@@ -64,10 +65,10 @@
                             <p v-if="scheduleAction.period === 'week'" class="mt-2 text-sm text-slate-500">{{ formatDayDate(1) }} — {{ formatDayDate(7) }}</p>
                             <div v-if="scheduleAction.period === 'range'" class="mt-3 grid grid-cols-2 gap-3">
                                 <label class="min-w-0 text-sm font-semibold text-slate-700">С
-                                    <input v-model="scheduleAction.startDate" type="date" :min="currentAcademicYear?.start_date" :max="currentAcademicYear?.end_date" class="input-modern mt-1 w-full px-3 py-2">
+                                    <date-field v-model="scheduleAction.startDate" :min="currentAcademicYear?.start_date" :max="currentAcademicYear?.end_date" class="input-modern mt-1 w-full px-3 py-2"></date-field>
                                 </label>
                                 <label class="min-w-0 text-sm font-semibold text-slate-700">По
-                                    <input v-model="scheduleAction.endDate" type="date" :min="scheduleAction.startDate || currentAcademicYear?.start_date" :max="currentAcademicYear?.end_date" class="input-modern mt-1 w-full px-3 py-2">
+                                    <date-field v-model="scheduleAction.endDate" :min="scheduleAction.startDate || currentAcademicYear?.start_date" :max="currentAcademicYear?.end_date" class="input-modern mt-1 w-full px-3 py-2"></date-field>
                                 </label>
                             </div>
                             <p v-if="scheduleRangeError" role="alert" class="mt-2 text-sm font-semibold text-rose-600">{{ scheduleRangeError }}</p>
@@ -97,7 +98,7 @@
                 </button>
             </div>
             <div v-else class="schedule-toolbar__term input-modern px-5 py-3 text-slate-400 font-bold text-sm">Семестры не заданы</div>
-            <label class="schedule-toolbar__date relative"><span class="sr-only">Выберите дату недели</span><input v-model="selectedDate" :min="currentTerm?.start_date" :max="currentTerm?.end_date" type="date" class="input-modern px-5 py-3 text-slate-900 font-black text-base w-full cursor-pointer" title="Выберите любой день: откроется вся неделя"></label>
+            <label class="schedule-toolbar__date relative"><span class="sr-only">Выберите дату недели</span><date-field v-model="selectedDate" :min="currentTerm?.start_date" :max="currentTerm?.end_date" class="input-modern px-5 py-3 text-slate-900 font-black text-base w-full cursor-pointer" title="Выберите любой день: откроется вся неделя"></date-field></label>
             <button @click="changeWeeklyHoursPrompt" class="schedule-toolbar__hours bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 px-5 py-3.5 rounded-2xl font-extrabold text-sm transition-all flex items-center justify-center gap-2">
                 Уроков за неделю: <span class="text-emerald-600">{{ currentWeekActualHours }}</span> / {{ currentGroupWeeklyHours }}
             </button>

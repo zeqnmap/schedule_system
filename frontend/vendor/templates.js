@@ -5,7 +5,9 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, vModelText: _vModelText, withDirectives: _withDirectives, withModifiers: _withModifiers, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, vModelText: _vModelText, withDirectives: _withDirectives, resolveComponent: _resolveComponent, createVNode: _createVNode, withModifiers: _withModifiers, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect } = _Vue
+
+    const _component_date_field = _resolveComponent("date-field")
 
     return (_openBlock(), _createElementBlock(_Fragment, null, [
       _createElementVNode("header", { class: "page-hero" }, [
@@ -27,22 +29,20 @@ return function render(_ctx, _cache) {
           }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
             [_vModelText, form.name]
           ]),
-          _withDirectives(_createElementVNode("input", {
+          _createVNode(_component_date_field, {
+            modelValue: form.start_date,
             "onUpdate:modelValue": $event => ((form.start_date) = $event),
+            "aria-label": "Начало учебного года",
             required: "",
-            type: "date",
             class: "input-modern px-4 py-3 font-bold"
-          }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-            [_vModelText, form.start_date]
-          ]),
-          _withDirectives(_createElementVNode("input", {
+          }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"]),
+          _createVNode(_component_date_field, {
+            modelValue: form.end_date,
             "onUpdate:modelValue": $event => ((form.end_date) = $event),
+            "aria-label": "Окончание учебного года",
             required: "",
-            type: "date",
             class: "input-modern px-4 py-3 font-bold"
-          }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-            [_vModelText, form.end_date]
-          ]),
+          }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"]),
           _createElementVNode("button", { class: "btn-emerald rounded-2xl px-6 font-extrabold" }, _toDisplayString(editingId ? 'Сохранить' : 'Добавить'), 1 /* TEXT */)
         ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"]),
         yearError
@@ -76,22 +76,18 @@ return function render(_ctx, _cache) {
               { number: true }
             ]
           ]),
-          _withDirectives(_createElementVNode("input", {
+          _createVNode(_component_date_field, {
+            modelValue: termForm.start_date,
             "onUpdate:modelValue": $event => ((termForm.start_date) = $event),
-            type: "date",
             class: "input-modern px-4 py-3 font-bold",
             "aria-label": "Дата начала"
-          }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-            [_vModelText, termForm.start_date]
-          ]),
-          _withDirectives(_createElementVNode("input", {
+          }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"]),
+          _createVNode(_component_date_field, {
+            modelValue: termForm.end_date,
             "onUpdate:modelValue": $event => ((termForm.end_date) = $event),
-            type: "date",
             class: "input-modern px-4 py-3 font-bold",
             "aria-label": "Дата окончания"
-          }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-            [_vModelText, termForm.end_date]
-          ]),
+          }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"]),
           _withDirectives(_createElementVNode("input", {
             "onUpdate:modelValue": $event => ((termForm.weekly_hours_limit) = $event),
             type: "number",
@@ -143,7 +139,7 @@ return function render(_ctx, _cache) {
             }, [
               _createElementVNode("div", null, [
                 _createElementVNode("strong", null, _toDisplayString(term.name), 1 /* TEXT */),
-                _createElementVNode("p", { class: "text-sm text-slate-400 mt-1" }, _toDisplayString(term.start_date) + " — " + _toDisplayString(term.end_date) + " · " + _toDisplayString(term.weeks) + " нед.", 1 /* TEXT */)
+                _createElementVNode("p", { class: "text-sm text-slate-400 mt-1" }, _toDisplayString(formatDate(term.start_date)) + " — " + _toDisplayString(formatDate(term.end_date)) + " · " + _toDisplayString(term.weeks) + " нед.", 1 /* TEXT */)
               ]),
               _createElementVNode("div", { class: "flex gap-2" }, [
                 (!term.is_locked)
@@ -178,7 +174,7 @@ return function render(_ctx, _cache) {
           }, [
             _createElementVNode("div", null, [
               _createElementVNode("h3", { class: "font-black text-lg" }, _toDisplayString(year.name), 1 /* TEXT */),
-              _createElementVNode("p", { class: "text-sm text-slate-400 font-semibold" }, _toDisplayString(year.start_date) + " — " + _toDisplayString(year.end_date), 1 /* TEXT */)
+              _createElementVNode("p", { class: "text-sm text-slate-400 font-semibold" }, _toDisplayString(formatDate(year.start_date)) + " — " + _toDisplayString(formatDate(year.end_date)), 1 /* TEXT */)
             ]),
             _createElementVNode("div", { class: "flex flex-wrap gap-2" }, [
               (year.is_active)
@@ -590,7 +586,7 @@ return function render(_ctx, _cache) {
                   key: row.id,
                   class: "border-b border-slate-100"
                 }, [
-                  _createElementVNode("td", { class: "py-3 pr-4 whitespace-nowrap text-slate-500" }, _toDisplayString(row.created_at ? new Date(row.created_at).toLocaleString('ru-RU') : '—'), 1 /* TEXT */),
+                  _createElementVNode("td", { class: "py-3 pr-4 whitespace-nowrap text-slate-500" }, _toDisplayString(formatDateTime(row.created_at)), 1 /* TEXT */),
                   _createElementVNode("td", { class: "py-3 pr-4 font-bold text-slate-700" }, _toDisplayString(row.user), 1 /* TEXT */),
                   _createElementVNode("td", { class: "py-3 pr-4 font-semibold text-slate-700" }, _toDisplayString(row.action), 1 /* TEXT */),
                   _createElementVNode("td", { class: "py-3 pr-4 font-mono text-xs text-slate-500" }, _toDisplayString(row.method) + " " + _toDisplayString(row.path), 1 /* TEXT */),
@@ -640,7 +636,9 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, renderList: _renderList, Fragment: _Fragment, openBlock: _openBlock, createElementBlock: _createElementBlock, vModelSelect: _vModelSelect, withDirectives: _withDirectives, createTextVNode: _createTextVNode, createCommentVNode: _createCommentVNode, vModelText: _vModelText, normalizeClass: _normalizeClass, withModifiers: _withModifiers, vModelRadio: _vModelRadio, vModelCheckbox: _vModelCheckbox, Transition: _Transition, withCtx: _withCtx, createVNode: _createVNode, normalizeStyle: _normalizeStyle, withKeys: _withKeys, Teleport: _Teleport, createBlock: _createBlock } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, renderList: _renderList, Fragment: _Fragment, openBlock: _openBlock, createElementBlock: _createElementBlock, vModelSelect: _vModelSelect, withDirectives: _withDirectives, createTextVNode: _createTextVNode, createCommentVNode: _createCommentVNode, resolveComponent: _resolveComponent, createVNode: _createVNode, normalizeClass: _normalizeClass, vModelText: _vModelText, withModifiers: _withModifiers, vModelRadio: _vModelRadio, vModelCheckbox: _vModelCheckbox, Transition: _Transition, withCtx: _withCtx, normalizeStyle: _normalizeStyle, withKeys: _withKeys, Teleport: _Teleport, createBlock: _createBlock } = _Vue
+
+    const _component_date_field = _resolveComponent("date-field")
 
     return (_openBlock(), _createElementBlock(_Fragment, null, [
       _createElementVNode("header", { class: "page-hero" }, [
@@ -681,7 +679,7 @@ return function render(_ctx, _cache) {
                   key: 0,
                   class: "group-break-range mt-3"
                 }, [
-                  _createTextVNode("Начало: " + _toDisplayString(formatBreakDate(breakRangeStart)) + " ", 1 /* TEXT */),
+                  _createTextVNode("Начало: " + _toDisplayString(formatDate(breakRangeStart)) + " ", 1 /* TEXT */),
                   _createElementVNode("button", {
                     type: "button",
                     onClick: $event => (breakRangeStart = '')
@@ -699,9 +697,9 @@ return function render(_ctx, _cache) {
                       type: "button",
                       onClick: $event => (toggleCalendarDay({ value: item.day_date, outside: false })),
                       class: "group-break-chip",
-                      title: `Убрать перерыв: ${formatBreakDate(item.day_date)}`
+                      title: `Убрать перерыв: ${formatDate(item.day_date)}`
                     }, [
-                      _createTextVNode(_toDisplayString(formatBreakDate(item.day_date)) + " ", 1 /* TEXT */),
+                      _createTextVNode(_toDisplayString(formatDate(item.day_date)) + " ", 1 /* TEXT */),
                       _createElementVNode("span", null, "×")
                     ], 8 /* PROPS */, ["onClick", "title"]))
                   }), 128 /* KEYED_FRAGMENT */))
@@ -716,13 +714,13 @@ return function render(_ctx, _cache) {
                 class: "calendar-nav",
                 "aria-label": "Предыдущий месяц"
               }, "‹", 8 /* PROPS */, ["onClick"]),
-              _withDirectives(_createElementVNode("input", {
+              _createVNode(_component_date_field, {
+                modelValue: calendarMonth,
                 "onUpdate:modelValue": $event => ((calendarMonth) = $event),
-                type: "month",
+                month: "",
+                "aria-label": "Месяц календаря",
                 class: "rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold"
-              }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                [_vModelText, calendarMonth]
-              ]),
+              }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"]),
               _createElementVNode("button", {
                 onClick: nextMonth,
                 type: "button",
@@ -744,10 +742,12 @@ return function render(_ctx, _cache) {
               (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(calendarDays, (day, index) => {
                 return (_openBlock(), _createElementBlock("button", {
                   key: day?.value || index,
+                  title: day && formatDate(day.value),
+                  "aria-label": day && formatDate(day.value),
                   onClick: $event => (toggleCalendarDay(day)),
                   type: "button",
                   class: _normalizeClass(['algorithm-calendar-day', { 'algorithm-calendar-day--off': day?.off, 'group-break-calendar-day--selected': day?.selected, 'group-break-calendar-day--range-start': day?.rangeStart, 'group-break-calendar-day--common-off': day?.commonOff, 'algorithm-calendar-day--disabled': day?.outside }])
-                }, _toDisplayString(day?.number), 11 /* TEXT, CLASS, PROPS */, ["onClick"]))
+                }, _toDisplayString(day?.number), 11 /* TEXT, CLASS, PROPS */, ["title", "aria-label", "onClick"]))
               }), 128 /* KEYED_FRAGMENT */))
             ]),
             notice
@@ -1061,27 +1061,23 @@ return function render(_ctx, _cache) {
                   }, [
                     _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
                       _createTextVNode("С "),
-                      _withDirectives(_createElementVNode("input", {
+                      _createVNode(_component_date_field, {
+                        modelValue: deleteStart,
                         "onUpdate:modelValue": $event => ((deleteStart) = $event),
-                        type: "date",
                         min: deleteYear?.start_date,
                         max: deleteEnd || deleteYear?.end_date,
                         class: "mt-1 block w-full rounded-lg border border-slate-300 p-2"
-                      }, null, 8 /* PROPS */, ["onUpdate:modelValue", "min", "max"]), [
-                        [_vModelText, deleteStart]
-                      ])
+                      }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "min", "max"])
                     ]),
                     _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
                       _createTextVNode("По включительно "),
-                      _withDirectives(_createElementVNode("input", {
+                      _createVNode(_component_date_field, {
+                        modelValue: deleteEnd,
                         "onUpdate:modelValue": $event => ((deleteEnd) = $event),
-                        type: "date",
                         min: deleteStart || deleteYear?.start_date,
                         max: deleteYear?.end_date,
                         class: "mt-1 block w-full rounded-lg border border-slate-300 p-2"
-                      }, null, 8 /* PROPS */, ["onUpdate:modelValue", "min", "max"]), [
-                        [_vModelText, deleteEnd]
-                      ])
+                      }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "min", "max"])
                     ])
                   ]))
                 : _createCommentVNode("v-if", true)
@@ -1553,27 +1549,25 @@ return function render(_ctx, _cache) {
                             _createElementVNode("div", { class: "grid gap-3 sm:grid-cols-2" }, [
                               _createElementVNode("label", { class: "block text-sm font-semibold text-slate-700" }, [
                                 _createTextVNode("С "),
-                                _createElementVNode("input", {
-                                  type: "date",
+                                _createVNode(_component_date_field, {
                                   name: "generation-start",
-                                  value: generationDates.start,
+                                  "model-value": generationDates.start,
                                   min: activeYear?.start_date,
                                   max: generationDates.end || activeYear?.end_date,
-                                  onInput: $event => (setGenerationDate('start', $event.target.value)),
+                                  "onUpdate:modelValue": $event => (setGenerationDate('start', $event)),
                                   class: "mt-1 block w-full rounded-lg border border-slate-300 p-2"
-                                }, null, 40 /* PROPS, NEED_HYDRATION */, ["value", "min", "max", "onInput"])
+                                }, null, 8 /* PROPS */, ["model-value", "min", "max", "onUpdate:modelValue"])
                               ]),
                               _createElementVNode("label", { class: "block text-sm font-semibold text-slate-700" }, [
                                 _createTextVNode("По включительно "),
-                                _createElementVNode("input", {
-                                  type: "date",
+                                _createVNode(_component_date_field, {
                                   name: "generation-end",
-                                  value: generationDates.end,
+                                  "model-value": generationDates.end,
                                   min: generationDates.start || activeYear?.start_date,
                                   max: activeYear?.end_date,
-                                  onInput: $event => (setGenerationDate('end', $event.target.value)),
+                                  "onUpdate:modelValue": $event => (setGenerationDate('end', $event)),
                                   class: "mt-1 block w-full rounded-lg border border-slate-300 p-2"
-                                }, null, 40 /* PROPS, NEED_HYDRATION */, ["value", "min", "max", "onInput"])
+                                }, null, 8 /* PROPS */, ["model-value", "min", "max", "onUpdate:modelValue"])
                               ])
                             ]),
                             _createElementVNode("p", { class: "mt-3 text-xs text-slate-600" }, "Ручные занятия в выбранных открытых днях нужно сначала удалить или перенести. Архивные недели пропускаются.")
@@ -1816,7 +1810,9 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, vModelText: _vModelText, withDirectives: _withDirectives, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect, withModifiers: _withModifiers, normalizeClass: _normalizeClass, createTextVNode: _createTextVNode, Transition: _Transition, withCtx: _withCtx, createVNode: _createVNode } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, vModelText: _vModelText, withDirectives: _withDirectives, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect, withModifiers: _withModifiers, resolveComponent: _resolveComponent, createVNode: _createVNode, normalizeClass: _normalizeClass, createTextVNode: _createTextVNode, Transition: _Transition, withCtx: _withCtx } = _Vue
+
+    const _component_date_field = _resolveComponent("date-field")
 
     return (_openBlock(), _createElementBlock(_Fragment, null, [
       _createElementVNode("header", { class: "page-hero" }, [
@@ -1988,13 +1984,11 @@ return function render(_ctx, _cache) {
                     _createElementVNode("div", { class: "grid gap-3 md:grid-cols-[1fr_1fr_auto]" }, [
                       _createElementVNode("label", null, [
                         _createElementVNode("span", null, "Начало семестра"),
-                        _withDirectives(_createElementVNode("input", {
+                        _createVNode(_component_date_field, {
+                          modelValue: termForm.start_date,
                           "onUpdate:modelValue": $event => ((termForm.start_date) = $event),
-                          type: "date",
                           class: "input-modern px-4 py-3 text-sm font-bold"
-                        }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                          [_vModelText, termForm.start_date]
-                        ])
+                        }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"])
                       ]),
                       _createElementVNode("label", null, [
                         _createElementVNode("span", null, "Окончание рассчитывается автоматически"),
@@ -2018,20 +2012,18 @@ return function render(_ctx, _cache) {
                     key: 2,
                     class: "grid gap-3 mt-4 md:grid-cols-[1fr_1fr_auto]"
                   }, [
-                    _withDirectives(_createElementVNode("input", {
+                    _createVNode(_component_date_field, {
+                      modelValue: newTermForm.start_date,
                       "onUpdate:modelValue": $event => ((newTermForm.start_date) = $event),
-                      type: "date",
+                      "aria-label": "Начало нового семестра",
                       class: "input-modern px-4 py-3 text-sm font-bold"
-                    }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                      [_vModelText, newTermForm.start_date]
-                    ]),
-                    _withDirectives(_createElementVNode("input", {
+                    }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"]),
+                    _createVNode(_component_date_field, {
+                      modelValue: newTermForm.end_date,
                       "onUpdate:modelValue": $event => ((newTermForm.end_date) = $event),
-                      type: "date",
+                      "aria-label": "Окончание нового семестра",
                       class: "input-modern px-4 py-3 text-sm font-bold"
-                    }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                      [_vModelText, newTermForm.end_date]
-                    ]),
+                    }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"]),
                     _createElementVNode("button", {
                       onClick: _withModifiers(addTerm, ["stop"]),
                       type: "button",
@@ -2256,8 +2248,9 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, vModelText: _vModelText, withDirectives: _withDirectives, createTextVNode: _createTextVNode, withModifiers: _withModifiers, withKeys: _withKeys, Transition: _Transition, withCtx: _withCtx, createVNode: _createVNode, Teleport: _Teleport, createBlock: _createBlock, resolveComponent: _resolveComponent, normalizeClass: _normalizeClass, vModelSelect: _vModelSelect } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, resolveComponent: _resolveComponent, createVNode: _createVNode, createTextVNode: _createTextVNode, withModifiers: _withModifiers, withKeys: _withKeys, Transition: _Transition, withCtx: _withCtx, Teleport: _Teleport, createBlock: _createBlock, normalizeClass: _normalizeClass, vModelSelect: _vModelSelect, withDirectives: _withDirectives } = _Vue
 
+    const _component_date_field = _resolveComponent("date-field")
     const _component_searchable_select = _resolveComponent("searchable-select")
 
     return (_openBlock(), _createElementBlock(_Fragment, null, [
@@ -2353,27 +2346,23 @@ return function render(_ctx, _cache) {
                             }, [
                               _createElementVNode("label", { class: "min-w-0 text-sm font-semibold text-slate-700" }, [
                                 _createTextVNode("С "),
-                                _withDirectives(_createElementVNode("input", {
+                                _createVNode(_component_date_field, {
+                                  modelValue: scheduleAction.startDate,
                                   "onUpdate:modelValue": $event => ((scheduleAction.startDate) = $event),
-                                  type: "date",
                                   min: currentAcademicYear?.start_date,
                                   max: currentAcademicYear?.end_date,
                                   class: "input-modern mt-1 w-full px-3 py-2"
-                                }, null, 8 /* PROPS */, ["onUpdate:modelValue", "min", "max"]), [
-                                  [_vModelText, scheduleAction.startDate]
-                                ])
+                                }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "min", "max"])
                               ]),
                               _createElementVNode("label", { class: "min-w-0 text-sm font-semibold text-slate-700" }, [
                                 _createTextVNode("По "),
-                                _withDirectives(_createElementVNode("input", {
+                                _createVNode(_component_date_field, {
+                                  modelValue: scheduleAction.endDate,
                                   "onUpdate:modelValue": $event => ((scheduleAction.endDate) = $event),
-                                  type: "date",
                                   min: scheduleAction.startDate || currentAcademicYear?.start_date,
                                   max: currentAcademicYear?.end_date,
                                   class: "input-modern mt-1 w-full px-3 py-2"
-                                }, null, 8 /* PROPS */, ["onUpdate:modelValue", "min", "max"]), [
-                                  [_vModelText, scheduleAction.endDate]
-                                ])
+                                }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "min", "max"])
                               ])
                             ]))
                           : _createCommentVNode("v-if", true),
@@ -2452,16 +2441,14 @@ return function render(_ctx, _cache) {
             }, "Семестры не заданы")),
         _createElementVNode("label", { class: "schedule-toolbar__date relative" }, [
           _createElementVNode("span", { class: "sr-only" }, "Выберите дату недели"),
-          _withDirectives(_createElementVNode("input", {
+          _createVNode(_component_date_field, {
+            modelValue: selectedDate,
             "onUpdate:modelValue": $event => ((selectedDate) = $event),
             min: currentTerm?.start_date,
             max: currentTerm?.end_date,
-            type: "date",
             class: "input-modern px-5 py-3 text-slate-900 font-black text-base w-full cursor-pointer",
             title: "Выберите любой день: откроется вся неделя"
-          }, null, 8 /* PROPS */, ["onUpdate:modelValue", "min", "max"]), [
-            [_vModelText, selectedDate]
-          ])
+          }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "min", "max"])
         ]),
         _createElementVNode("button", {
           onClick: changeWeeklyHoursPrompt,
@@ -3030,8 +3017,9 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, vModelText: _vModelText, withDirectives: _withDirectives, createTextVNode: _createTextVNode, resolveComponent: _resolveComponent, createVNode: _createVNode, toDisplayString: _toDisplayString, renderList: _renderList, Fragment: _Fragment, openBlock: _openBlock, createElementBlock: _createElementBlock, vModelSelect: _vModelSelect, createCommentVNode: _createCommentVNode, normalizeStyle: _normalizeStyle, normalizeClass: _normalizeClass } = _Vue
+    const { createElementVNode: _createElementVNode, resolveComponent: _resolveComponent, createVNode: _createVNode, createTextVNode: _createTextVNode, toDisplayString: _toDisplayString, renderList: _renderList, Fragment: _Fragment, openBlock: _openBlock, createElementBlock: _createElementBlock, vModelSelect: _vModelSelect, withDirectives: _withDirectives, createCommentVNode: _createCommentVNode, normalizeStyle: _normalizeStyle, normalizeClass: _normalizeClass } = _Vue
 
+    const _component_date_field = _resolveComponent("date-field")
     const _component_searchable_select = _resolveComponent("searchable-select")
 
     return (_openBlock(), _createElementBlock(_Fragment, null, [
@@ -3044,13 +3032,11 @@ return function render(_ctx, _cache) {
         _createElementVNode("div", { class: "progress-filters mt-6 md:mt-0 flex flex-wrap items-center gap-3 w-full md:w-auto md:max-w-[900px]" }, [
           _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
             _createTextVNode("На дату "),
-            _withDirectives(_createElementVNode("input", {
+            _createVNode(_component_date_field, {
+              modelValue: asOf,
               "onUpdate:modelValue": $event => ((asOf) = $event),
-              type: "date",
               class: "input-modern px-4 py-3 text-slate-900"
-            }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-              [_vModelText, asOf]
-            ])
+            }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"])
           ]),
           _createVNode(_component_searchable_select, {
             modelValue: selectedGroupId,
@@ -3223,6 +3209,7 @@ return function render(_ctx, _cache) {
     const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, vModelText: _vModelText, withDirectives: _withDirectives, resolveComponent: _resolveComponent, createVNode: _createVNode, renderList: _renderList, Fragment: _Fragment, vModelCheckbox: _vModelCheckbox, withModifiers: _withModifiers, createTextVNode: _createTextVNode, normalizeClass: _normalizeClass, normalizeStyle: _normalizeStyle } = _Vue
 
     const _component_searchable_select = _resolveComponent("searchable-select")
+    const _component_date_field = _resolveComponent("date-field")
 
     return (_openBlock(), _createElementBlock(_Fragment, null, [
       _createElementVNode("header", { class: "page-hero" }, [
@@ -3338,15 +3325,13 @@ return function render(_ctx, _cache) {
           _createElementVNode("div", { class: "flex flex-wrap gap-3 mb-4" }, [
             _createElementVNode("label", { class: "flex flex-wrap items-center gap-2 text-sm font-bold text-slate-600" }, [
               _createTextVNode(" Выберите дату "),
-              _withDirectives(_createElementVNode("input", {
+              _createVNode(_component_date_field, {
+                modelValue: workloadDate,
                 "onUpdate:modelValue": $event => ((workloadDate) = $event),
                 onChange: selectWorkloadWeek,
-                type: "date",
                 class: "input-modern px-4 py-2 text-slate-900",
                 "aria-label": "Дата недели нагрузки"
-              }, null, 40 /* PROPS, NEED_HYDRATION */, ["onUpdate:modelValue", "onChange"]), [
-                [_vModelText, workloadDate]
-              ]),
+              }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "onChange"]),
               _createElementVNode("span", null, "Неделя " + _toDisplayString(formatDate(workloadWeek)) + " — " + _toDisplayString(formatDate(workloadWeekEnd)), 1 /* TEXT */)
             ]),
             (workloadStatus === 'loading')
@@ -3476,28 +3461,28 @@ return function render(_ctx, _cache) {
                             (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(vacationCalendarDays, (day, index) => {
                               return (_openBlock(), _createElementBlock("button", {
                                 key: day?.value || index,
+                                title: day && formatDate(day.value),
+                                "aria-label": day && formatDate(day.value),
                                 onClick: $event => (selectVacationDate(day)),
                                 type: "button",
                                 class: _normalizeClass(['teacher-calendar-day', { 'teacher-calendar-day--disabled': day?.outside, 'teacher-calendar-day--selected': day?.selected, 'teacher-calendar-day--between': day?.between }])
-                              }, _toDisplayString(day?.number), 11 /* TEXT, CLASS, PROPS */, ["onClick"]))
+                              }, _toDisplayString(day?.number), 11 /* TEXT, CLASS, PROPS */, ["title", "aria-label", "onClick"]))
                             }), 128 /* KEYED_FRAGMENT */))
                           ])
                         ]),
                         _createElementVNode("div", { class: "grid grid-cols-2 gap-2 mt-3" }, [
-                          _withDirectives(_createElementVNode("input", {
+                          _createVNode(_component_date_field, {
+                            modelValue: vacationForm.start_date,
                             "onUpdate:modelValue": $event => ((vacationForm.start_date) = $event),
-                            type: "date",
+                            "aria-label": "Начало отпуска",
                             class: "input-modern px-2 py-2 text-xs font-bold"
-                          }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                            [_vModelText, vacationForm.start_date]
-                          ]),
-                          _withDirectives(_createElementVNode("input", {
+                          }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"]),
+                          _createVNode(_component_date_field, {
+                            modelValue: vacationForm.end_date,
                             "onUpdate:modelValue": $event => ((vacationForm.end_date) = $event),
-                            type: "date",
+                            "aria-label": "Окончание отпуска",
                             class: "input-modern px-2 py-2 text-xs font-bold"
-                          }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                            [_vModelText, vacationForm.end_date]
-                          ])
+                          }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"])
                         ]),
                         _createElementVNode("div", { class: "mt-3 flex gap-2" }, [
                           _createElementVNode("button", {
@@ -3523,7 +3508,7 @@ return function render(_ctx, _cache) {
                             key: vacation.id,
                             class: "flex justify-between gap-2 text-[10px] font-bold text-emerald-700"
                           }, [
-                            _createElementVNode("span", null, _toDisplayString(vacation.start_date) + " — " + _toDisplayString(vacation.end_date), 1 /* TEXT */),
+                            _createElementVNode("span", null, _toDisplayString(formatDate(vacation.start_date)) + " — " + _toDisplayString(formatDate(vacation.end_date)), 1 /* TEXT */),
                             _createElementVNode("button", {
                               onClick: $event => (deleteVacation(vacation.id)),
                               class: "text-rose-600"
@@ -3894,11 +3879,11 @@ return function render(_ctx, _cache) {
                     _createElementVNode("div", { class: "mt-5 grid grid-cols-2 gap-3" }, [
                       _createElementVNode("div", { class: "date-summary" }, [
                         _createElementVNode("span", null, "С"),
-                        _createElementVNode("strong", null, _toDisplayString(formatDate(startDate)), 1 /* TEXT */)
+                        _createElementVNode("strong", null, _toDisplayString(formatDate(startDate, 'не выбрано')), 1 /* TEXT */)
                       ]),
                       _createElementVNode("div", { class: "date-summary" }, [
                         _createElementVNode("span", null, "По"),
-                        _createElementVNode("strong", null, _toDisplayString(formatDate(endDate)), 1 /* TEXT */)
+                        _createElementVNode("strong", null, _toDisplayString(formatDate(endDate, 'не выбрано')), 1 /* TEXT */)
                       ])
                     ]),
                     _createElementVNode("div", { class: "mt-6 teacher-vacation-calendar" }, [
@@ -3930,11 +3915,13 @@ return function render(_ctx, _cache) {
                         (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(calendarDays, (day, index) => {
                           return (_openBlock(), _createElementBlock("button", {
                             key: day?.value || index,
+                            title: day && formatDate(day.value),
+                            "aria-label": day && formatDate(day.value),
                             type: "button",
                             onClick: $event => (selectDate(day)),
                             disabled: !day || day.disabled,
                             class: _normalizeClass(['statement-calendar-day', { 'statement-calendar-day--selected': day?.selected, 'statement-calendar-day--between': day?.between, 'statement-calendar-day--disabled': day?.disabled }])
-                          }, _toDisplayString(day?.number), 11 /* TEXT, CLASS, PROPS */, ["onClick", "disabled"]))
+                          }, _toDisplayString(day?.number), 11 /* TEXT, CLASS, PROPS */, ["title", "aria-label", "onClick", "disabled"]))
                         }), 128 /* KEYED_FRAGMENT */))
                       ])
                     ]),
@@ -3962,7 +3949,7 @@ return function render(_ctx, _cache) {
   }
 }
 })();
-window.elunaviRenders.searchableSelect = (() => {
+window.elunaviRenders["searchableSelect"] = (() => {
 const _Vue = Vue
 
 return function render(_ctx, _cache) {
@@ -3994,6 +3981,51 @@ return function render(_ctx, _cache) {
         }), 128 /* KEYED_FRAGMENT */))
       ], 16 /* FULL_PROPS */, ["value", "onChange"])
     ], 2 /* CLASS */))
+  }
+}
+})();
+window.elunaviRenders["dateField"] = (() => {
+const _Vue = Vue
+
+return function render(_ctx, _cache) {
+  with (_ctx) {
+    const { mergeProps: _mergeProps, createElementVNode: _createElementVNode, withModifiers: _withModifiers, withKeys: _withKeys, openBlock: _openBlock, createElementBlock: _createElementBlock } = _Vue
+
+    return (_openBlock(), _createElementBlock("span", { class: "date-field" }, [
+      _createElementVNode("input", _mergeProps({ ref: "textInput" }, $attrs, {
+        type: "text",
+        inputmode: "numeric",
+        autocomplete: "off",
+        placeholder: month ? 'ММ.ГГГГ' : 'ДД.ММ.ГГГГ',
+        value: draft,
+        required: required,
+        disabled: disabled,
+        "aria-invalid": draft && validationMessage ? 'true' : null,
+        class: "date-field__text",
+        onInput: typeDate,
+        onBlur: formatOnBlur
+      }), null, 16 /* FULL_PROPS */, ["placeholder", "value", "required", "disabled", "aria-invalid", "onInput", "onBlur"]),
+      _createElementVNode("span", {
+        class: "date-field__icon",
+        "aria-hidden": "true"
+      }),
+      _createElementVNode("input", {
+        ref: "picker",
+        class: "date-field__picker",
+        type: month ? 'month' : 'date',
+        "aria-label": month ? 'Выбрать месяц в календаре' : 'Выбрать дату в календаре',
+        value: modelValue || '',
+        min: min,
+        max: max,
+        disabled: disabled,
+        onClick: showCalendar,
+        onKeydown: [
+          _withKeys(_withModifiers(showCalendar, ["prevent"]), ["enter"]),
+          _withKeys(_withModifiers(showCalendar, ["prevent"]), ["space"])
+        ],
+        onChange: chooseDate
+      }, null, 40 /* PROPS, NEED_HYDRATION */, ["type", "aria-label", "value", "min", "max", "disabled", "onClick", "onKeydown", "onChange"])
+    ]))
   }
 }
 })();

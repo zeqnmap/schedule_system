@@ -2589,7 +2589,8 @@ class ScheduleSystemTests(unittest.TestCase):
         checks = {check['key']: check for check in preflight['checks']}
         self.assertIn('Гр. 346', checks['plans']['detail'])
         self.assertIn('Гр. 347', checks['term_dates']['detail'])
-        self.assertIn('2027-09-03', checks['term_dates']['detail'])
+        self.assertIn('03.09.2027', checks['term_dates']['detail'])
+        self.assertIn('01.09.2026 — 31.08.2027', checks['term_dates']['detail'])
         self.assertIn('Гр. 345', checks['teachers']['detail'])
         self.assertIn('Вакансия', checks['teachers']['detail'])
         self.assertFalse(self.client.get('/generate_schedule/preflight?term_number=2').json()['can_force'])

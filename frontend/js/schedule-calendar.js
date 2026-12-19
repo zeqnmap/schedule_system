@@ -69,7 +69,7 @@ function useScheduleCalendar({
     };
     const formatDayDate = day => {
         const value = calendarDateForDay(day);
-        return value ? value.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' }) : '';
+        return value ? formatDate(localDate(value)) : '';
     };
     const isBeforeTermStart = day => {
         const value = calendarDateForDay(day), term = currentTerm.value;

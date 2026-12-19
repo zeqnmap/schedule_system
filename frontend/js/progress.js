@@ -11,4 +11,4 @@ createApp({ render: window.elunaviRenders["progress.html"], setup() {
     watch(selectedGroupId, () => { selectedTermId.value = null; fetchProgress(); }); watch([selectedTermId, asOf], fetchProgress);
     onMounted(async () => { await fetchGroups(); await loadTerms(); await fetchProgress(); });
     return { groups, terms, availableTerms, selectedGroupId, selectedTermId, progressList, asOf, progressPercent, fetchProgress };
-} }).component('searchable-select', SearchableSelect).mount('#app');
+} }).component('searchable-select', SearchableSelect).component('date-field', DateField).mount('#app');

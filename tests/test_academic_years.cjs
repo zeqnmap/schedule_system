@@ -20,12 +20,7 @@ function mountPage(t, page, fetch, setup = () => {}) {
   const { window } = dom;
   window.fetch = fetch;
   setup(window);
-  if (page === 'index') {
-    loadSchedulePage(window);
-  } else {
-    const assets = ['vendor/vue.runtime.global.prod.js', 'vendor/templates.js', 'js/searchable-select.js', `js/${page}.js`];
-    window.eval(assets.map(path => fs.readFileSync(`frontend/${path}`, 'utf8')).join('\n;\n'));
-  }
+  loadSchedulePage(window);
   return window;
 }
 
@@ -69,7 +64,7 @@ test('calendar shows the active year as text even when the displayed semester ch
   assert.equal(document.querySelector('#open-generation-dialog'), null);
   assert.doesNotMatch(document.body.textContent, /Учебный год для просмотра/);
   assert.equal(document.querySelector('[role="tab"][aria-selected="true"]').textContent.trim(), 'Весенний семестр');
-  assert.equal(document.querySelector('input[type="date"]').value, '2027-02-02');
+  assert.equal(document.querySelector('.schedule-toolbar__date .date-field__text').value, '02.02.2027');
   assert.ok(requests.some(req => req.url === '/course_plans/?academic_year_id=8'));
   assert.ok(requests.some(req => req.url === '/schedule/?week_number=23&academic_year_id=8'));
   assert.ok(requests.every(req => req.method === 'GET' && !req.url.includes('academic_year_id=7')));
@@ -177,6 +172,38 @@ test('only an eligible year shows delete and a stale permission refreshes the li
   assert.deepEqual(requests, ['/academic-years/10', '/academic-years/9']);
 });
 
+test('year date fields validate the calendar and submit day-first input as ISO', async t => {
+  let saved;
+  const window = mountPage(t, 'academic_years', async (url, options) => {
+    if (url === '/academic-years/' && options?.method === 'POST') saved = JSON.parse(options.body);
+    return respond([]);
+  });
+  await wait();
+  const form = window.document.querySelector('form');
+  const start = form.querySelector('[aria-label="Начало учебного года"]');
+  const end = form.querySelector('[aria-label="Окончание учебного года"]');
+  const fill = (input, value) => {
+    input.value = value;
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  };
+  fill(form.querySelector('input[placeholder^="Напр."]'), 'Тестовый год');
+  fill(start, '29.02.2027');
+  fill(end, '31.08.2027');
+  await wait();
+  assert.equal(start.checkValidity(), false);
+  form.querySelector('button').click();
+  assert.equal(saved, undefined);
+  fill(start, '01092026');
+  start.dispatchEvent(new window.Event('blur'));
+  await wait();
+  assert.equal(start.value, '01.09.2026');
+  form.querySelector('button').click();
+  await wait();
+  assert.deepEqual(saved, {
+    name: 'Тестовый год', start_date: '2026-09-01', end_date: '2027-08-31', is_active: true,
+  });
+});
+
 test('calendar conflicts appear next to the year and semester forms', async t => {
   const yearConflict = 'Новое начало учебного года изменит нумерацию недель.';
   const termConflict = 'Занятие №1 группы 345 от 01.09.2026 окажется за пределами семестра.';
@@ -197,6 +224,8 @@ test('calendar conflicts appear next to the year and semester forms', async t =>
     .find(card => card.textContent.includes(text)).querySelector('button').click();
   edit(years[0].name);
   await wait();
+  assert.equal(window.document.querySelector('input[aria-label="Начало учебного года"]').value, '01.09.2026');
+  assert.match(window.document.querySelector('article').textContent, /01\.09\.2026 — 30\.12\.2026/);
   window.document.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
   await wait();
   assert.equal(window.document.querySelector('form + [role="alert"]').textContent, yearConflict);
