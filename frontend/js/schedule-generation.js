@@ -1,5 +1,5 @@
 function useScheduleGeneration({
-    groups, terms, selectedAcademicYearId, errorMessage, fetchSchedule,
+    groups, terms, selectedAcademicYearId, errorMessage,
 }) {
     const { ref, computed, watch, nextTick } = Vue;
 
@@ -260,15 +260,14 @@ function useScheduleGeneration({
             generationProgress.value = 100;
             generationScope.value = null;
             generationNotice.value = { ...parseGenerationResult(result.message), byDate, partial: force };
-            try {
-                await fetchSchedule({ requireSuccess: true });
-                if (!byDate) {
+            if (!byDate) {
+                try {
                     const response = await fetch('/groups/');
                     if (!response.ok) throw new Error('Не удалось обновить настройки групп');
                     groups.value = await response.json();
+                } catch {
+                    errorMessage.value = 'Расписание сохранено. Не удалось обновить настройки групп. Перезагрузите страницу.';
                 }
-            } catch {
-                errorMessage.value = 'Расписание сохранено. Не удалось обновить данные на экране. Перезагрузите страницу.';
             }
         } catch (e) { errorMessage.value = e.message || 'Ошибка связи с сервером.'; }
         finally {

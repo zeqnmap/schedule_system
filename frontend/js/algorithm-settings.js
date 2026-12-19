@@ -75,6 +75,12 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
     const courses = computed(() => [...new Set(groups.value.map(group => group.course))].sort((a, b) => a - b));
     const termNumbers = computed(() => [...new Set(groupTerms.value.map(term => term.term_number))].sort((a, b) => a - b));
     const activeYear = computed(() => years.value.find(year => year.is_active) || null);
+    const activeYearId = computed(() => activeYear.value?.id ?? null);
+    const activeYearTerms = computed(() => groupTerms.value.filter(term => term.academic_year_id === activeYearId.value));
+    const generationDataLoading = ref(true), generationDataError = ref(''), generationError = ref('');
+    const generation = useScheduleGeneration({
+        groups, terms: activeYearTerms, selectedAcademicYearId: activeYearId, errorMessage: generationError,
+    });
     const localDate = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
     const selectedMonth = computed(() => new Date(`${calendarMonth.value || activeYear.value?.start_date?.slice(0, 7) || new Date().toISOString().slice(0, 7)}-01T00:00:00`));
     const calendarTitle = computed(() => selectedMonth.value.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }));
@@ -107,7 +113,55 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
         calendarMonth.value = selectedGroupTerms.value[0]?.start_date?.slice(0, 7) || activeYear.value?.start_date?.slice(0, 7) || '';
         try { await loadGroupBreaks(); } catch (err) { error.value = err.message; }
     };
-    const load = async () => { error.value = ''; const results = await Promise.allSettled([request('/subjects/'), request('/groups/'), request('/teachers/'), request('/rooms/'), request('/algorithm-rules/'), request('/curator-hours/'), request('/academic-years/'), request('/group-terms/')]); const [subjectResult, groupResult, teacherResult, roomResult, ruleResult, curatorResult, yearResult, termResult] = results; subjects.value = subjectResult.status === 'fulfilled' ? subjectResult.value : []; groups.value = groupResult.status === 'fulfilled' ? groupResult.value : []; teachers.value = teacherResult.status === 'fulfilled' ? teacherResult.value : []; rooms.value = roomResult.status === 'fulfilled' ? roomResult.value : []; rules.value = ruleResult.status === 'fulfilled' ? ruleResult.value : []; curatorHours.value = curatorResult.status === 'fulfilled' ? curatorResult.value : []; years.value = yearResult.status === 'fulfilled' ? yearResult.value : []; groupTerms.value = termResult.status === 'fulfilled' ? termResult.value : []; if (activeYear.value) { const dayResult = await request(`/academic-days-off/?academic_year_id=${activeYear.value.id}`); daysOff.value = dayResult; if (!calendarMonth.value) calendarMonth.value = activeYear.value.start_date.slice(0, 7); } const failed = results.find(result => result.status === 'rejected'); if (failed) error.value = failed.reason.message; const globalHours = curatorHours.value.filter(hour => !Number(hour.group_id)); curatorCount.value = Math.min(2, Math.max(1, globalHours.length || 1)); if (globalHours.length) curatorForms.value = [0, 1].map(index => ({ day_of_week: globalHours[index]?.day_of_week || 1, time_slot: globalHours[index]?.time_slot || 1, duration: globalHours[index]?.duration || 1, hour_type: globalHours[index]?.hour_type || 'curator' })); const next = {}; groups.value.forEach(group => { const items = curatorHours.value.filter(hour => Number(hour.group_id) === Number(group.id)); next[group.id] = [0, 1].map(index => ({ teacher_id: items[index]?.teacher_id || null, room_name: items[index]?.room_name || '' })); }); curatorAssignments.value = next; if (courses.value.length && !courses.value.includes(form.value.course)) form.value.course = courses.value[0]; if (groups.value.length && !form.value.group_id) form.value.group_id = groups.value[0].id; await selectCalendarScope(); };
+    const load = async () => {
+        error.value = '';
+        generationDataLoading.value = true;
+        const results = await Promise.allSettled([
+            request('/subjects/'), request('/groups/'), request('/teachers/'), request('/rooms/'),
+            request('/algorithm-rules/'), request('/curator-hours/'), request('/academic-years/'), request('/group-terms/'),
+        ]);
+        const [subjectResult, groupResult, teacherResult, roomResult, ruleResult, curatorResult, yearResult, termResult] = results;
+        subjects.value = subjectResult.status === 'fulfilled' ? subjectResult.value : [];
+        groups.value = groupResult.status === 'fulfilled' ? groupResult.value : [];
+        teachers.value = teacherResult.status === 'fulfilled' ? teacherResult.value : [];
+        rooms.value = roomResult.status === 'fulfilled' ? roomResult.value : [];
+        rules.value = ruleResult.status === 'fulfilled' ? ruleResult.value : [];
+        curatorHours.value = curatorResult.status === 'fulfilled' ? curatorResult.value : [];
+        years.value = yearResult.status === 'fulfilled' ? yearResult.value : [];
+        groupTerms.value = termResult.status === 'fulfilled' ? termResult.value : [];
+        generationDataError.value = [groupResult, yearResult, termResult].some(result => result.status === 'rejected')
+            ? 'Не удалось загрузить данные для генерации. Обновите страницу.'
+            : '';
+        generationDataLoading.value = false;
+
+        if (activeYear.value) {
+            daysOff.value = await request(`/academic-days-off/?academic_year_id=${activeYear.value.id}`);
+            if (!calendarMonth.value) calendarMonth.value = activeYear.value.start_date.slice(0, 7);
+        }
+        const failed = results.find(result => result.status === 'rejected');
+        if (failed) error.value = failed.reason.message;
+        const globalHours = curatorHours.value.filter(hour => !Number(hour.group_id));
+        curatorCount.value = Math.min(2, Math.max(1, globalHours.length || 1));
+        if (globalHours.length) {
+            curatorForms.value = [0, 1].map(index => ({
+                day_of_week: globalHours[index]?.day_of_week || 1,
+                time_slot: globalHours[index]?.time_slot || 1,
+                duration: globalHours[index]?.duration || 1,
+                hour_type: globalHours[index]?.hour_type || 'curator',
+            }));
+        }
+        const next = {};
+        groups.value.forEach(group => {
+            const items = curatorHours.value.filter(hour => Number(hour.group_id) === Number(group.id));
+            next[group.id] = [0, 1].map(index => ({
+                teacher_id: items[index]?.teacher_id || null, room_name: items[index]?.room_name || '',
+            }));
+        });
+        curatorAssignments.value = next;
+        if (courses.value.length && !courses.value.includes(form.value.course)) form.value.course = courses.value[0];
+        if (groups.value.length && !form.value.group_id) form.value.group_id = groups.value[0].id;
+        await selectCalendarScope();
+    };
     const toggleDayOff = async day => { if (!day || day.sunday || day.outside) return; notice.value = ''; const item = daysOff.value.find(value => value.day_date === day.value); if (!item && !confirm(`Точно сделать выходной на ${day.value}?`)) return; try { const response = await fetch(item ? `/academic-days-off/${item.id}` : '/academic-days-off/', item ? { method: 'DELETE' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ academic_year_id: activeYear.value.id, day_date: day.value, title: 'Общий выходной' }) }); if (!response.ok) throw new Error((await response.json()).detail); notice.value = item ? 'Дата снова доступна для расписания.' : `Дата стала общим выходным. Удалено занятий: ${response.headers.get('X-Removed-Schedule-Entries') || 0}.`; const result = await request(`/academic-days-off/?academic_year_id=${activeYear.value.id}`); daysOff.value = result; } catch (err) { error.value = err.message; } };
     const previousMonth = () => { const value = selectedMonth.value; calendarMonth.value = localDate(new Date(value.getFullYear(), value.getMonth() - 1, 1)).slice(0, 7); };
     const nextMonth = () => { const value = selectedMonth.value; calendarMonth.value = localDate(new Date(value.getFullYear(), value.getMonth() + 1, 1)).slice(0, 7); };
@@ -198,7 +252,8 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
     };
     onMounted(load);
     onMounted(loadGridSettings);
-    return { defaultGridSlots, maxGridSlots: MAX_GRID_SLOTS, gridSettingsBusy, gridSettingsLoaded, gridSettingsMessage, gridSettingsError, saveGridSettings,
+    return { ...generation, activeYear, generationDataLoading, generationDataError, generationError,
+        defaultGridSlots, maxGridSlots: MAX_GRID_SLOTS, gridSettingsBusy, gridSettingsLoaded, gridSettingsMessage, gridSettingsError, saveGridSettings,
         subjects, groups, teachers, rooms, rules, curatorHours, curatorAssignments, days, daysOff, curatorCount, curatorForms, curatorForm: curatorForms.value[0], error, notice, curatorNotice, curatorError, scope, form, courses, termNumbers, calendarScope, calendarMonth, calendarTitle, calendarDays, groupBreaks, breakRangeStart, selectCalendarScope, toggleCalendarDay, formatBreakDate, load, createRule, removeRule, createCuratorHours, createCuratorHour, removeCuratorHour, previousMonth, nextMonth, scopeLabel, termLabel, modeLabel, availableCuratorRooms, generatedDeleteMode, generatedDeletePassword, generatedDeleteError, generatedDeleteNotice, generatedDeleteBusy, deleteYearId, deleteYear, years, deletePeriod, deleteStart, deleteEnd, deleteTermNumber, deleteTerms,
         deleteGroupMode, deleteGroupIds, deleteGroupSearch, deleteGroups, canDeleteSchedule, deleteGeneratedSchedule };
 } }).mount('#app');

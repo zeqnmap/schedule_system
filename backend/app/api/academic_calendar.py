@@ -4,20 +4,42 @@ from datetime import date, timedelta
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import or_, text
+from sqlalchemy import and_, delete, exists, or_, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import database, models, schemas, solver
 from ..data_access import remove_entries_for_dates
-from ..security import require_admin
+from ..security import can_manage_schedule, require_admin, require_user
 from ..services.academic_calendar import calendar_week_for_date, ensure_lessons_fit_calendar
 
 router = APIRouter()
 
 
-@router.get("/academic-years/", response_model=List[schemas.AcademicYearOut])
-def read_academic_years(db: Session = Depends(database.get_db)):
-    return db.query(models.AcademicYear).order_by(models.AcademicYear.start_date.desc(), models.AcademicYear.id.desc()).all()
+def academic_year_is_deletable():
+    year = models.AcademicYear
+    dependent_models = (
+        models.GroupTerm, models.CoursePlan, models.ScheduleEntry, models.ArchivedWeek,
+        models.AcademicDayOff, models.GroupBreakDay, models.TeacherVacation,
+    )
+    return and_(
+        year.is_active.is_(False),
+        *(~exists().where(model.academic_year_id == year.id) for model in dependent_models),
+    )
+
+
+@router.get("/academic-years/", response_model=List[schemas.AcademicYearListItem])
+def read_academic_years(current: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
+    year = models.AcademicYear
+    rows = db.query(year, academic_year_is_deletable()).order_by(year.start_date.desc(), year.id.desc())
+    can_manage = can_manage_schedule(current)
+    return [
+        schemas.AcademicYearListItem(
+            **schemas.AcademicYearOut.model_validate(item).model_dump(),
+            can_delete=can_manage and deletable,
+        )
+        for item, deletable in rows
+    ]
 
 
 def set_active_academic_year(db: Session, year_id: int) -> None:
@@ -96,10 +118,33 @@ def update_academic_year(year_id: int, data: schemas.AcademicYearCreate, _: mode
 
 @router.post("/academic-years/{year_id}/activate", response_model=schemas.AcademicYearOut)
 def activate_academic_year(year_id: int, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().execute(text("BEGIN IMMEDIATE"))
     year = db.query(models.AcademicYear).filter_by(id=year_id).first()
     if not year: raise HTTPException(status_code=404, detail="Учебный год не найден")
     set_active_academic_year(db, year_id)
     db.commit(); db.refresh(year); return year
+
+
+@router.delete("/academic-years/{year_id}", status_code=204)
+def delete_academic_year(year_id: int, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    year = models.AcademicYear
+    # Keep the eligibility check and the write in the same SQL statement.
+    statement = delete(year).where(year.id == year_id, academic_year_is_deletable()).returning(year.id)
+    try:
+        deleted_id = db.execute(statement).scalar_one_or_none()
+        if deleted_id is None:
+            existing = db.get(year, year_id)
+            if existing is None:
+                raise HTTPException(status_code=404, detail="Учебный год не найден.")
+            if existing.is_active:
+                raise HTTPException(status_code=409, detail="Активный учебный год удалить нельзя.")
+            raise HTTPException(status_code=409, detail="В учебном году есть связанные данные.")
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="В учебном году есть связанные данные.") from error
+    return Response(status_code=204)
 
 
 @router.get("/academic-days-off/", response_model=List[schemas.AcademicDayOffOut])

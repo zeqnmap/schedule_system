@@ -2,7 +2,7 @@ const { createApp, ref, computed, onMounted, watch } = Vue;
 document.body.classList.add('academic-years-page');
 createApp({ render: window.elunaviRenders["academic_years.html"], setup() {
     const years=ref([]), groups=ref([]), terms=ref([]), daysOff=ref([]), selectedGroupId=ref(null), editingId=ref(null), editingTermId=ref(null), errorMessage=ref(''), notice=ref('');
-    const yearError = ref(''), termError = ref('');
+    const yearError = ref(''), termError = ref(''), deletingYearId = ref(null);
     const form=ref({name:'',start_date:'',end_date:''}), termForm=ref({start_date:'',end_date:'',weekly_hours_limit:null}), calendarMonth=ref('');
     const activeYear=computed(()=>years.value.find(year=>year.is_active)||null), activeYearId=computed(()=>activeYear.value?.id||null);
     const groupTerms=computed(()=>terms.value.filter(term=>Number(term.group_id)===Number(selectedGroupId.value)).sort((a,b)=>a.term_number-b.term_number));
@@ -35,6 +35,26 @@ createApp({ render: window.elunaviRenders["academic_years.html"], setup() {
         calendarMonth.value = year.start_date.slice(0, 7);
         await load();
     };
+    const removeYear = async year => {
+        if (!year.can_delete || deletingYearId.value !== null) return;
+        if (!confirm(`Удалить пустой учебный год «${year.name}»?`)) return;
+        deletingYearId.value = year.id;
+        errorMessage.value = '';
+        try {
+            const response = await fetch(`/academic-years/${year.id}`, { method: 'DELETE' });
+            if (!response.ok) {
+                await failed(response);
+                if (response.status === 404 || response.status === 409) await load();
+                return;
+            }
+            years.value = years.value.filter(item => item.id !== year.id);
+            if (editingId.value === year.id) reset();
+        } catch {
+            if (!errorMessage.value) errorMessage.value = 'Не удалось удалить учебный год. Обновите страницу.';
+        } finally {
+            deletingYearId.value = null;
+        }
+    };
     const addTerm=async()=>{const n=Math.max(0,...groupTerms.value.map(term=>term.term_number))+1;if(!selectedGroupId.value||!termForm.value.start_date||!termForm.value.end_date||!activeYearId.value)return;const r=await fetch('/group-terms/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({group_id:selectedGroupId.value,academic_year_id:activeYearId.value,term_number:n,name:`${n} семестр`,...termForm.value,weekly_hours_limit:termForm.value.weekly_hours_limit || null})});if(!r.ok)return failed(r);termForm.value={start_date:'',end_date:'',weekly_hours_limit:null};await loadTerms()};
     const lockTerm=async t=>{if(!confirm(`Завершить ${t.name}?`))return;const r=await fetch(`/group-terms/${t.id}/lock`,{method:'POST'});if(r.ok)await loadTerms()};
     const editTerm=t=>{termError.value='';termForm.value={start_date:t.start_date,end_date:t.end_date,weekly_hours_limit:t.weekly_hours_limit};editingTermId.value=t.id};
@@ -61,5 +81,5 @@ createApp({ render: window.elunaviRenders["academic_years.html"], setup() {
     const nextMonth=()=>{const d=new Date(selectedMonth.value.getFullYear(),selectedMonth.value.getMonth()+1,1);calendarMonth.value=localDate(d).slice(0,7)};
     const edit=y=>{yearError.value='';editingId.value=y.id;form.value={name:y.name,start_date:y.start_date,end_date:y.end_date}}, reset=()=>{editingId.value=null;form.value={name:'',start_date:'',end_date:''}};
     watch(selectedGroupId,()=>{termError.value='';termForm.value={start_date:'',end_date:'',weekly_hours_limit:null};editingTermId.value=null});onMounted(load);
-    return {years,groups,selectedGroupId,groupTerms,termForm,termWeeks,form,editingId,editingTermId,errorMessage,yearError,termError,notice,calendarMonth,calendarTitle,calendarDays,save,activate,edit,reset,addTerm,lockTerm,editTerm,saveTerm,deleteTerm,toggleDayOff,previousMonth,nextMonth};
+    return {years,groups,selectedGroupId,groupTerms,termForm,termWeeks,form,editingId,editingTermId,errorMessage,yearError,termError,notice,calendarMonth,calendarTitle,calendarDays,save,activate,edit,reset,removeYear,deletingYearId,addTerm,lockTerm,editTerm,saveTerm,deleteTerm,toggleDayOff,previousMonth,nextMonth};
 } }).mount('#app');

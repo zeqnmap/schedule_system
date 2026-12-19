@@ -1417,6 +1417,62 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403, response.text)
         self.assertEqual(self.db.query(models.AcademicYear.id).filter_by(is_active=True).scalar(), item.year.id)
 
+    def test_only_admin_can_delete_an_empty_inactive_academic_year(self):
+        year_data = {"name": "Проверка удаления", "start_date": "2027-09-01", "end_date": "2028-08-31"}
+        active = self.client.post("/academic-years/", json={**year_data, "name": "Действующий год"}).json()
+        empty = self.client.post("/academic-years/", json={**year_data, "is_active": False}).json()
+        active_path = f"/academic-years/{active['id']}"
+        empty_path = f"/academic-years/{empty['id']}"
+        flags = {row["id"]: row["can_delete"] for row in self.client.get("/academic-years/").json()}
+        self.assertEqual(flags, {active["id"]: False, empty["id"]: True})
+        self.assertEqual(self.client.delete(active_path).status_code, 409)
+        self.assertEqual(TestClient.request(self.client, "DELETE", empty_path).status_code, 403)
+
+        reader = models.User(login="year-reader", password_hash="unused", role="user", is_active=True)
+        self.db.add(reader)
+        self.db.commit()
+        with CsrfTestClient(main.app) as viewer:
+            viewer.cookies.set("schedule_session", self.session_token(reader.id))
+            self.assertTrue(all(not row["can_delete"] for row in viewer.get("/academic-years/").json()))
+            self.assertEqual(viewer.delete(empty_path).status_code, 403)
+
+        self.assertEqual(self.client.delete(empty_path).status_code, 204)
+        self.assertEqual(self.client.delete(empty_path).status_code, 404)
+        self.assertEqual([row["id"] for row in self.client.get("/academic-years/").json()], [active["id"]])
+
+    def test_academic_year_deletion_rechecks_every_kind_of_linked_data(self):
+        item = self.fixture(with_plan=False)
+        day = date(2027, 9, 1)
+        dependencies = [
+            models.GroupTerm(group_id=item.group.id, term_number=1, name="Семестр", start_week=1, weeks=1),
+            models.CoursePlan(group_id=item.group.id, subject_name="Математика"),
+            models.ScheduleEntry(group_id=item.group.id, subject_name="Математика"),
+            models.ArchivedWeek(group_id=item.group.id, week_number=1, is_archived=False),
+            models.AcademicDayOff(day_date=day),
+            models.GroupBreakDay(group_id=item.group.id, day_date=day),
+            models.TeacherVacation(teacher_id=item.teacher.id, start_date=day, end_date=day),
+        ]
+        for dependency in dependencies:
+            with self.subTest(table=dependency.__tablename__):
+                created = self.client.post("/academic-years/", json={
+                    "name": dependency.__tablename__, "start_date": "2027-09-01",
+                    "end_date": "2028-08-31", "is_active": False,
+                })
+                self.assertEqual(created.status_code, 200)
+                year_id = created.json()["id"]
+
+                def can_delete():
+                    years = self.client.get("/academic-years/").json()
+                    return next(year["can_delete"] for year in years if year["id"] == year_id)
+
+                self.assertTrue(can_delete())
+                dependency.academic_year_id = year_id
+                self.db.add(dependency)
+                self.db.commit()
+                self.assertEqual(self.client.delete(f"/academic-years/{year_id}").status_code, 409)
+                self.assertFalse(can_delete())
+                self.assertEqual(self.db.get(type(dependency), dependency.id).academic_year_id, year_id)
+
     def test_group_create_update_schedule_settings_and_saturday_toggle(self):
         self.fixture(with_plan=False)
         created = self.client.post("/groups/", json={

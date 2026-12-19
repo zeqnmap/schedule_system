@@ -5,8 +5,8 @@ const { JSDOM } = require('jsdom');
 const { loadSchedulePage } = require('./schedule_page.cjs');
 
 test('generation dialog uses the preflight result for the currently selected semester', async t => {
-  const dom = new JSDOM(fs.readFileSync('frontend/html/index.html', 'utf8'), {
-    url: 'http://localhost/html/index.html',
+  const dom = new JSDOM(fs.readFileSync('frontend/html/algorithm_settings.html', 'utf8'), {
+    url: 'http://localhost/html/algorithm_settings.html',
     runScripts: 'outside-only',
     pretendToBeVisual: true
   });
@@ -17,12 +17,17 @@ test('generation dialog uses the preflight result for the currently selected sem
   let savedSettings;
   window.confirm = () => true;
   window.fetch = async (url, options) => {
-    if (url === '/academic-years/') return { ok: true, json: async () => [{ id: 8, is_active: true }] };
+    if (url === '/academic-years/') return { ok: true, json: async () => [{ id: 8, is_active: true, start_date: '2026-09-01', end_date: '2027-08-31' }] };
     if (url === '/groups/') {
       return { ok: true, json: async () => [{ id: 11, number: 345 }, { id: 12, number: 346 }] };
     }
-    if (url === '/group-terms/?academic_year_id=8') {
-      return { ok: true, json: async () => [{ term_number: 1, group_id: 11 }, { term_number: 3, group_id: 12 }] };
+    if (url === '/group-terms/') {
+      return { ok: true, json: async () => [
+        { term_number: 1, group_id: 11, academic_year_id: 8 },
+        { term_number: 3, group_id: 12, academic_year_id: 8 },
+        { term_number: 2, group_id: 12, academic_year_id: 7 },
+        { term_number: 4, group_id: 12, academic_year_id: 8, is_locked: true },
+      ] };
     }
     if (url.startsWith('/generate_schedule/preflight')) {
       return new Promise(resolve => checks.set(url, ready => resolve({
@@ -43,7 +48,9 @@ test('generation dialog uses the preflight result for the currently selected sem
     .find(item => item.textContent.trim() === label);
 
   await wait();
-  button('Сгенерировать расписание').click();
+  const trigger = button('Сгенерировать расписание');
+  assert.equal(trigger.closest('section').nextElementSibling.querySelector('h2').textContent, 'Активные правила');
+  trigger.click();
   await wait();
   assert.match(window.document.body.textContent, /Проверяем/);
   const dialog = window.document.getElementById('generation-dialog-title').closest('[role="dialog"]');
@@ -51,6 +58,8 @@ test('generation dialog uses the preflight result for the currently selected sem
   assert.equal(window.document.documentElement.classList.contains('generation-scroll-locked'), true);
   assert.equal(window.document.activeElement.id, 'generation-dialog-title');
   assert.ok(dialog.querySelector('.generation-dialog__content'));
+  assert.equal(button('Семестр 2Только выбранный'), undefined);
+  assert.equal(button('Семестр 4Только выбранный'), undefined);
   assert.equal(button('Сгенерировать').disabled, true);
 
   button('Семестр 3Только выбранный').click();
@@ -115,25 +124,27 @@ test('generation dialog uses the preflight result for the currently selected sem
   assert.equal(window.document.activeElement.id, 'open-generation-dialog');
 });
 
-test('generation reports a failed result and refreshes the schedule after a successful retry', async t => {
-  const dom = new JSDOM(fs.readFileSync('frontend/html/index.html', 'utf8'), {
-    url: 'http://localhost/html/index.html', runScripts: 'outside-only', pretendToBeVisual: true,
+test('generation reports a failed result and refreshes group settings after a successful retry', async t => {
+  const dom = new JSDOM(fs.readFileSync('frontend/html/algorithm_settings.html', 'utf8'), {
+    url: 'http://localhost/html/algorithm_settings.html', runScripts: 'outside-only', pretendToBeVisual: true,
   });
   t.after(() => dom.window.close());
   const { window } = dom;
   const wait = () => new Promise(resolve => setImmediate(resolve));
   const reply = json => ({ ok: true, json: async () => json });
   let attempts = 0;
-  let scheduleReads = 0;
+  let groupReads = 0;
   window.TextDecoder = TextDecoder;
   window.confirm = () => true;
   window.fetch = async url => {
-    if (url === '/academic-years/') return reply([{ id: 8, is_active: true }]);
-    if (url === '/groups/') return reply([{ id: 11, number: 345 }]);
-    if (url === '/group-terms/?academic_year_id=8') {
-      return reply([{ id: 21, group_id: 11, term_number: 1, start_week: 1, weeks: 1 }]);
+    if (url === '/academic-years/') return reply([{ id: 8, is_active: true, start_date: '2026-09-01', end_date: '2027-08-31' }]);
+    if (url === '/groups/') {
+      groupReads++;
+      return reply([{ id: 11, number: 345 }]);
     }
-    if (url.startsWith('/schedule/?')) scheduleReads++;
+    if (url === '/group-terms/') {
+      return reply([{ id: 21, group_id: 11, term_number: 1, academic_year_id: 8, start_week: 1, weeks: 1 }]);
+    }
     if (url.startsWith('/generate_schedule/preflight')) return reply({ ready: true, checks: [] });
     if (url.startsWith('/generate_schedule/stream')) {
       const ok = ++attempts > 1;
@@ -153,13 +164,13 @@ test('generation reports a failed result and refreshes the schedule after a succ
   await wait();
   button('Сгенерировать расписание').click();
   await wait();
-  const initialReads = scheduleReads;
+  const initialReads = groupReads;
   button('Сгенерировать').click();
   await wait();
 
   assert.match(window.document.querySelector('[role="alert"]').textContent, /Ошибка генерации расписания/);
   assert.equal(button('Сгенерировать').disabled, false);
-  assert.equal(scheduleReads, initialReads);
+  assert.equal(groupReads, initialReads);
 
   button('Сгенерировать').click();
   await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
@@ -167,7 +178,7 @@ test('generation reports a failed result and refreshes the schedule after a succ
   assert.match(window.document.querySelector('.generation-result').textContent, /Расписание создано полностью/);
   assert.equal(window.document.querySelector('[role="alert"]'), null);
   assert.equal(window.document.documentElement.classList.contains('generation-scroll-locked'), false);
-  assert.ok(scheduleReads > initialReads);
+  assert.ok(groupReads > initialReads);
 });
 
 test('generation checks the same job after a stream interruption', async t => {
@@ -183,8 +194,8 @@ test('generation checks the same job after a stream interruption', async t => {
     { name: 'both the stream and job ID are lost', statuses: [], noJobId: true },
   ]) {
     await t.test(scenario.name, async t => {
-      const dom = new JSDOM(fs.readFileSync('frontend/html/index.html', 'utf8'), {
-        url: 'http://localhost/html/index.html', runScripts: 'outside-only', pretendToBeVisual: true,
+      const dom = new JSDOM(fs.readFileSync('frontend/html/algorithm_settings.html', 'utf8'), {
+        url: 'http://localhost/html/algorithm_settings.html', runScripts: 'outside-only', pretendToBeVisual: true,
       });
       t.after(() => dom.window.close());
       const { window } = dom;
@@ -192,7 +203,7 @@ test('generation checks the same job after a stream interruption', async t => {
       const reply = json => ({ ok: true, json: async () => json });
       const requests = [];
       const remainingStatuses = [...scenario.statuses];
-      let scheduleReads = 0;
+      let groupReads = 0;
       let resolveNextCheck;
       window.TextDecoder = TextDecoder;
       window.confirm = () => true;
@@ -205,12 +216,14 @@ test('generation checks the same job after a stream interruption', async t => {
         return setTimeout(handler, ms, ...args);
       };
       window.fetch = async (url, options) => {
-        if (url === '/academic-years/') return reply([{ id: 8, is_active: true }]);
-        if (url === '/groups/') return reply([{ id: 11, number: 345 }]);
-        if (url === '/group-terms/?academic_year_id=8') {
-          return reply([{ id: 21, group_id: 11, term_number: 1, start_week: 1, weeks: 1 }]);
+        if (url === '/academic-years/') return reply([{ id: 8, is_active: true, start_date: '2026-09-01', end_date: '2027-08-31' }]);
+        if (url === '/groups/') {
+          groupReads++;
+          return reply([{ id: 11, number: 345 }]);
         }
-        if (url.startsWith('/schedule/?')) scheduleReads++;
+        if (url === '/group-terms/') {
+          return reply([{ id: 21, group_id: 11, term_number: 1, academic_year_id: 8, start_week: 1, weeks: 1 }]);
+        }
         if (url.startsWith('/generate_schedule/preflight')) return reply({ ready: true, checks: [] });
         if (url.startsWith('/generate_schedule/stream')) {
           requests.push([options.method, url]);
@@ -248,7 +261,7 @@ test('generation checks the same job after a stream interruption', async t => {
       await wait();
       button('Сгенерировать расписание').click();
       await wait();
-      const initialReads = scheduleReads;
+      const initialReads = groupReads;
       const { statuses } = scenario;
       button('Сгенерировать').click();
       await wait();
@@ -257,7 +270,7 @@ test('generation checks the same job after a stream interruption', async t => {
         assert.ok(resolveNextCheck, 'expected a retry for the same job');
         assert.match(window.document.body.textContent, /Проверяем состояние расчёта/);
         assert.equal(window.document.body.classList.contains('generation-active'), true);
-        assert.equal(scheduleReads, initialReads);
+        assert.equal(groupReads, initialReads);
         const resume = resolveNextCheck;
         resolveNextCheck = null;
         resume();
@@ -274,9 +287,9 @@ test('generation checks the same job after a stream interruption', async t => {
       if (status === 'completed') {
         assert.match(result.textContent, /Расписание создано полностью/);
         assert.match(result.textContent, /Итог из истории/);
-        assert.ok(scheduleReads > initialReads);
+        assert.ok(groupReads > initialReads);
       } else {
-        assert.equal(scheduleReads, initialReads);
+        assert.equal(groupReads, initialReads);
         if (status === 'cancelled') assert.match(result.textContent, /Генерация отменена/);
         if (status === 'failed') assert.match(window.document.body.textContent, /Генератор остановился/);
         if (status === 'interrupted') assert.match(window.document.body.textContent, /Итог из истории/);
@@ -288,8 +301,8 @@ test('generation checks the same job after a stream interruption', async t => {
 });
 
 test('force and cancellation are explicit actions in the generation dialog', async t => {
-  const dom = new JSDOM(fs.readFileSync('frontend/html/index.html', 'utf8'), {
-    url: 'http://localhost/html/index.html', runScripts: 'outside-only', pretendToBeVisual: true,
+  const dom = new JSDOM(fs.readFileSync('frontend/html/algorithm_settings.html', 'utf8'), {
+    url: 'http://localhost/html/algorithm_settings.html', runScripts: 'outside-only', pretendToBeVisual: true,
   });
   t.after(() => dom.window.close());
   const { window } = dom;
@@ -302,9 +315,9 @@ test('force and cancellation are explicit actions in the generation dialog', asy
   window.TextDecoder = TextDecoder;
   window.confirm = text => { confirmation.push(text); return true; };
   window.fetch = async (url, options) => {
-    if (url === '/academic-years/') return reply([{ id: 8, is_active: true }]);
+    if (url === '/academic-years/') return reply([{ id: 8, is_active: true, start_date: '2026-09-01', end_date: '2027-08-31' }]);
     if (url === '/groups/') return reply([{ id: 11, number: 345 }]);
-    if (url === '/group-terms/?academic_year_id=8') return reply([{ group_id: 11, term_number: 1 }]);
+    if (url === '/group-terms/') return reply([{ group_id: 11, term_number: 1, academic_year_id: 8 }]);
     if (url.startsWith('/generate_schedule/preflight')) return reply({
       ready: false, can_force: true,
       checks: [{ key: 'teachers', ok: false, label: 'Преподаватели', detail: 'Гр. 345, Физика: нет преподавателя.' }],

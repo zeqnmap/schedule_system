@@ -38,7 +38,7 @@ function setCalendarDate(window, isoDate) {
   };
 }
 
-test('calendar uses the active year and shows the current semester as text', async t => {
+test('calendar shows the active year as text even when the displayed semester changes', async t => {
   const requests = [];
   const fetch = async (url, options) => {
     requests.push({ url, method: options?.method || 'GET' });
@@ -61,10 +61,12 @@ test('calendar uses the active year and shows the current semester as text', asy
   await wait();
 
   const { document } = window;
-  const semester = document.querySelector('#schedule-active-semester');
-  assert.equal(semester.tagName, 'P');
-  assert.equal(semester.textContent.trim(), 'Весенний семестр');
+  const activeYear = document.querySelector('#schedule-active-year');
+  assert.equal(activeYear.tagName, 'P');
+  assert.equal(activeYear.textContent.trim(), '2026–2027');
+  assert.equal(activeYear.closest('header').querySelector('button, select, [tabindex]'), null);
   assert.equal(document.querySelector('#schedule-academic-year'), null);
+  assert.equal(document.querySelector('#open-generation-dialog'), null);
   assert.doesNotMatch(document.body.textContent, /Учебный год для просмотра/);
   assert.equal(document.querySelector('[role="tab"][aria-selected="true"]').textContent.trim(), 'Весенний семестр');
   assert.equal(document.querySelector('input[type="date"]').value, '2027-02-02');
@@ -75,10 +77,10 @@ test('calendar uses the active year and shows the current semester as text', asy
   document.querySelector('[role="tab"]').click();
   await wait();
   assert.equal(document.querySelector('[role="tab"][aria-selected="true"]').textContent.trim(), 'Осенний семестр');
-  assert.equal(semester.textContent.trim(), 'Весенний семестр');
+  assert.equal(activeYear.textContent.trim(), '2026–2027');
 });
 
-test('calendar distinguishes an inactive year and a finished semester', async t => {
+test('calendar shows the active year even when its semester is closed', async t => {
   let active = true;
   const fetch = async url => {
     if (url === '/academic-years/') return respond(active ? years : years.map(year => ({ ...year, is_active: false })));
@@ -92,13 +94,13 @@ test('calendar distinguishes an inactive year and a finished semester', async t 
   };
   const closed = mountPage(t, 'index', fetch, window => setCalendarDate(window, '2026-12-18'));
   await wait();
-  assert.equal(closed.document.querySelector('#schedule-active-semester').textContent.trim(), 'Сейчас нет активного семестра');
+  assert.equal(closed.document.querySelector('#schedule-active-year').textContent.trim(), '2026–2027');
 
   active = false;
   const noYear = mountPage(t, 'index', fetch);
   await wait();
-  assert.equal(noYear.document.querySelector('#schedule-active-semester').textContent.trim(), 'Учебный год не активирован');
-  assert.equal(noYear.document.querySelector('#open-generation-dialog').disabled, true);
+  assert.equal(noYear.document.querySelector('#schedule-active-year').textContent.trim(), 'Учебный год не активирован');
+  assert.equal(noYear.document.querySelector('#open-generation-dialog'), null);
 });
 
 test('editing a year keeps its active status and activation is a separate confirmed action', async t => {
@@ -134,6 +136,45 @@ test('editing a year keeps its active status and activation is a separate confir
   assert.match(confirmations[0], /для всех/);
   assert.deepEqual(requests[1], { url: '/academic-years/7/activate', method: 'POST', body: undefined });
   assert.equal(window.localStorage.getItem(yearKey), '8');
+});
+
+test('only an eligible year shows delete and a stale permission refreshes the list', async t => {
+  const active = { ...years[0], can_delete: false };
+  const filled = { ...years[1], can_delete: false };
+  const empty = { ...years[1], id: 9, name: 'Пустой год', can_delete: true };
+  const stale = { ...years[1], id: 10, name: 'Год со старой страницы', can_delete: true };
+  let items = [active, filled, empty, stale];
+  const requests = [];
+  let confirmed = false;
+  const window = mountPage(t, 'academic_years', async (url, options) => {
+    if (url === '/academic-years/') return respond(items);
+    if (options?.method === 'DELETE') {
+      requests.push(url);
+      if (url.endsWith('/10')) {
+        items = items.map(item => item.id === 10 ? { ...item, can_delete: false } : item);
+        return { ok: false, status: 409, json: async () => ({ detail: 'В учебном году есть связанные данные.' }) };
+      }
+      items = items.filter(item => item.id !== 9);
+      return { ok: true, status: 204 };
+    }
+    return respond([]);
+  }, window => { window.confirm = () => confirmed; });
+  await wait();
+  const card = year => [...window.document.querySelectorAll('article')].find(item => item.querySelector('h3')?.textContent === year.name);
+  const remove = year => [...card(year).querySelectorAll('button')].find(button => button.textContent === 'Удалить');
+  assert.equal(remove(active), undefined);
+  assert.equal(remove(filled), undefined);
+  remove(empty).click();
+  assert.deepEqual(requests, []);
+  confirmed = true;
+  remove(stale).click();
+  await wait();
+  assert.equal(remove(stale), undefined);
+  assert.match(window.document.querySelector('[role="alert"]').textContent, /связанные данные/);
+  remove(empty).click();
+  await wait();
+  assert.equal(card(empty), undefined);
+  assert.deepEqual(requests, ['/academic-years/10', '/academic-years/9']);
 });
 
 test('calendar conflicts appear next to the year and semester forms', async t => {

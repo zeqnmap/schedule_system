@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { JSDOM } = require('jsdom');
+const { loadSchedulePage } = require('./schedule_page.cjs');
 
 test('delete button previews its scope and confirms before sending the deletion', async t => {
   const dom = new JSDOM(fs.readFileSync('frontend/html/algorithm_settings.html', 'utf8'), {
@@ -29,8 +30,7 @@ test('delete button previews its scope and confirms before sending the deletion'
     }
     return { ok: true, json: async () => json };
   };
-  const scripts = ['vendor/vue.runtime.global.prod.js', 'vendor/templates.js', 'js/schedule-grid.js', 'js/algorithm-settings.js'];
-  window.eval(scripts.map(path => fs.readFileSync(`frontend/${path}`, 'utf8')).join('\n;\n'));
+  loadSchedulePage(window);
   const wait = () => new Promise(resolve => setImmediate(resolve));
   const panel = () => window.document.querySelector('.generated-delete-card');
   const field = selector => panel().querySelector(selector);

@@ -205,6 +205,10 @@ class AcademicYearOut(AcademicYearBase):
     model_config = ConfigDict(from_attributes=True)
 
 
+class AcademicYearListItem(AcademicYearOut):
+    can_delete: bool
+
+
 class AcademicDayOffCreate(BaseModel):
     academic_year_id: int
     day_date: date
