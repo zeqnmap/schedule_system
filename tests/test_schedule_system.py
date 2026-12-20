@@ -2961,8 +2961,13 @@ class ScheduleSystemTests(unittest.TestCase):
         processing, release = Event(), Event()
         original_solve = solver.solve_global_week
 
-        def finish_after_cancel(*args, **kwargs):
-            result = original_solve(*args, **kwargs)
+        def finish_after_cancel(db, *args, **kwargs):
+            result = original_solve(db, *args, **kwargs)
+            # Force dirty pages to exceed the cache while the transaction is open.
+            connection = db.connection()
+            connection.exec_driver_sql("PRAGMA cache_size=5")
+            connection.exec_driver_sql("CREATE TABLE spill_probe (payload BLOB)")
+            connection.exec_driver_sql("INSERT INTO spill_probe VALUES (zeroblob(262144))")
             processing.set()
             if not release.wait(10):
                 raise TimeoutError('Тест не дождался отмены')
@@ -2990,6 +2995,9 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(self.client.get(f'/generation-jobs/{job_id}').json()['status'], 'cancelled')
         self.assertEqual(self.client.post(f"/generation-jobs/{job['id']}/cancel").status_code, 409)
         self.assertEqual(self.db.execute(entries.select()).all(), before)
+        self.assertIsNone(self.db.connection().exec_driver_sql(
+            "SELECT name FROM sqlite_master WHERE name = 'spill_probe'"
+        ).scalar())
         self.db.refresh(item.group)
         self.assertEqual(item.group.weekly_hours, 4)
         self.assertFalse(item.group.has_saturday)

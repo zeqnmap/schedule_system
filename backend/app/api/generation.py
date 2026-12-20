@@ -213,6 +213,12 @@ def stream_generation(
                 updates.put({"type": "progress", "completed": completed, "total": total})
 
             phase = "solve"
+            connection = worker_db.connection()
+            if connection.dialect.name == "sqlite":
+                # Keep SQLite from taking an exclusive lock when the dirty page cache
+                # fills. Status and cancellation requests need to read during solving.
+                connection.detach()
+                connection.exec_driver_sql("PRAGMA cache_spill=OFF")
             success, message = solver.trigger_global_generation(
                 worker_db, term_number=term_number, progress=report, academic_year_id=academic_year_id,
                 start_date=start_date, end_date=end_date, group_ids=group_ids, force=force,
