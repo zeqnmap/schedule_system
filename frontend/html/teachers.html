@@ -4,17 +4,18 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Преподаватели | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
-    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261220-teacher-edit">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261220-teacher-edit-highlight"></script>
+    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261220-teacher-year-guard">
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261220-teacher-year-guard"></script>
     <link rel="stylesheet" href="../css/app-shell.css?v=20261220-college-catalog">
-    <link rel="stylesheet" href="../css/teachers.css?v=20261220-teacher-edit-highlight">
+    <link rel="stylesheet" href="../css/teachers.css?v=20261220-teacher-catalog">
     <script src="../js/csrf.js?v=1" defer></script>
     <script src="../js/auth.js" defer></script>
-    <script src="../js/app-nav.js?v=20261220-statement-location" defer></script>
+    <script src="../js/app-nav.js?v=20261220-audit-page" defer></script>
     <script src="../js/searchable-select.js"></script>
     <script src="../js/date-field.js?v=20261219-day-month-year" defer></script>
     <script src="../js/academic-year.js?v=20261219-year-catalog" defer></script>
-    <script src="../js/teachers.js?v=20261220-teacher-edit-top" defer></script>
+    <script src="../js/catalog.js?v=20261219-year-catalog" defer></script>
+    <script src="../js/teachers.js?v=20261220-teacher-year-guard" defer></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 </head>
 <body class="page-teachers text-slate-800 antialiased min-h-screen">
@@ -32,14 +33,19 @@
         <div>
 
             <div class="bento-card p-8 lg:p-10 flex flex-col">
-                <div class="flex justify-between items-center mb-8 border-b border-slate-100 pb-5">
+                <div class="flex flex-wrap gap-3 justify-between items-center mb-8 border-b border-slate-100 pb-5">
                     <h2 class="text-2xl font-extrabold text-slate-900 tracking-tight">Состав преподавателей</h2>
-                    <span class="bg-slate-100 text-slate-600 font-bold text-xs px-4 py-2 rounded-xl">Всего: {{ teachers.length }}</span>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <span class="bg-slate-100 text-slate-600 font-bold text-xs px-4 py-2 rounded-xl">Всего: {{ teachers.length }}</span>
+                        <button type="button" ref="pickerTrigger" :disabled="!activeYear || pickerBusy" @click="openTeacherPicker"
+                            class="btn-emerald rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50">Добавить из базы</button>
+                    </div>
                 </div>
 
-                <form v-if="activeYear" @submit.prevent="saveTeacher" class="mb-10 p-6 border rounded-3xl space-y-5"
+                <form v-if="activeYear || formAvailable" @submit.prevent="saveTeacher" class="mb-10 p-6 border rounded-3xl space-y-5"
                     :class="editingTeacherId ? 'teacher-form--editing' : 'bg-slate-50/50 border-slate-100'">
                     <h3 v-if="editingTeacherId" class="teacher-form__title text-base font-extrabold">Редактирование преподавателя</h3>
+                    <p v-if="formMessage" role="alert" class="rounded-xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700">{{ formMessage }}</p>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
                         <div>
                             <label for="teacher-name" class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">ФИО Преподавателя</label>
@@ -69,10 +75,10 @@
                             <input v-model.number="newTeacher.max_hours_per_week" type="number" required placeholder="30" class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-base">
                         </div>
                         <div class="flex gap-3 pt-6">
-                            <button type="submit" class="flex-1 btn-emerald font-extrabold text-base py-4 rounded-2xl">
-                                {{ editingTeacherId ? 'Сохранить изменения' : 'Добавить' }}
+                            <button type="submit" :disabled="formBusy || !activeYear" class="flex-1 btn-emerald font-extrabold text-base py-4 rounded-2xl disabled:opacity-50">
+                                {{ editingTeacherId ? 'Сохранить изменения' : 'Создать преподавателя' }}
                             </button>
-                            <button v-if="editingTeacherId" @click="resetTeacherForm" type="button" class="px-6 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-2xl transition-all">
+                            <button v-if="editingTeacherId" @click="resetTeacherForm" type="button" :disabled="formBusy" class="px-6 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-2xl transition-all">
                                 Отмена
                             </button>
                         </div>
@@ -130,7 +136,7 @@
                             <div v-if="teacherVacations(t).length" class="mt-2 space-y-1"><p v-for="vacation in teacherVacations(t)" :key="vacation.id" class="flex justify-between gap-2 text-[10px] font-bold text-emerald-700"><span>{{ formatDate(vacation.start_date) }} — {{ formatDate(vacation.end_date) }}</span><button @click="deleteVacation(vacation.id)" class="text-rose-600">Удалить</button></p></div><p v-else-if="vacationEditorId !== t.id" class="mt-2 text-[10px] font-semibold text-slate-400">Отпуск не назначен</p>
                         </div>
                         <div class="absolute top-4 right-4 flex gap-1.5">
-                            <button type="button" @click.stop="editTeacher(t)" :aria-label="`Редактировать преподавателя ${t.name}`" title="Изменить" class="bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold w-8 h-8 rounded-lg text-xs border border-slate-200">✎</button>
+                            <button type="button" :disabled="formBusy" @click.stop="editTeacher(t)" :aria-label="`Редактировать преподавателя ${t.name}`" title="Изменить" class="bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold w-8 h-8 rounded-lg text-xs border border-slate-200">✎</button>
                             <button @click.stop="deleteTeacher(t.id)" title="Убрать из учебного года" aria-label="Убрать из учебного года" class="btn-coral font-bold w-8 h-8 rounded-lg text-xs">×</button>
                         </div>
                     </div>
@@ -139,6 +145,26 @@
             </div>
 
         </div>
+
+        <dialog ref="teacherPicker" aria-labelledby="teacher-picker-title" @cancel="cancelTeacherPicker" @close="closeTeacherPicker"
+            class="teacher-picker m-auto w-[calc(100%-2rem)] max-w-lg rounded-3xl border border-slate-200 bg-white p-6 text-slate-900">
+            <h2 id="teacher-picker-title" class="text-xl font-extrabold">Добавить преподавателя из базы</h2>
+            <p v-if="activeYear" class="mt-1 text-sm text-slate-500">{{ activeYear.name }}</p>
+            <form v-if="pickerOpen" class="mt-4" @submit.prevent="addCatalogTeacher">
+                <p v-if="pickerLoading" role="status" class="text-sm text-slate-500">Загружаем преподавателей…</p>
+                <searchable-select v-else-if="catalogTeachers.length" v-model="selectedCatalogTeacher" :options="catalogTeachers"
+                    aria-label="Преподаватель из базы" search-placeholder="Найти преподавателя…" placeholder="Выберите преподавателя"
+                    :disabled="pickerBusy" class="input-modern w-full px-4 py-3 text-sm font-bold"></searchable-select>
+                <p v-else-if="!pickerError" class="text-sm text-slate-500">Все преподаватели из базы уже входят в учебный год.</p>
+                <p v-if="pickerError" role="alert" class="mt-3 text-sm font-semibold text-rose-700">{{ pickerError }}</p>
+                <div class="mt-5 flex flex-wrap justify-end gap-3">
+                    <button type="button" :disabled="pickerBusy" @click="teacherPicker.close()"
+                        class="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold">Отмена</button>
+                    <button type="submit" :disabled="!activeYear || !selectedCatalogTeacher || pickerBusy"
+                        class="btn-emerald rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50">Добавить в год</button>
+                </div>
+            </form>
+        </dialog>
 
         <div v-if="errorMessage" class="fixed bottom-8 right-8 z-50 max-w-sm rounded-2xl bg-rose-600 p-5 text-white shadow-2xl"><strong class="block mb-1">Нельзя сохранить</strong><span class="text-sm">{{ errorMessage }}</span></div>
     </main>

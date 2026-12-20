@@ -32,13 +32,13 @@ function useScheduleCuratorHours({
     const openCuratorEdit = hour => { if (isArchived.value) return; curatorEdit.value = { curator_hour_id: hour.source_id, schedule_date: hour.schedule_date, hour_type: hour.hour_type, teacher_id: hour.teacher_id || null, room_name: hour.room_name || '' }; activeCardId.value = null; };
     const saveCuratorEdit = async () => {
         if (!curatorEdit.value) return;
-        const response = await fetch(`/group-curator-hour-overrides/${selectedGroupId.value}/${curatorEdit.value.curator_hour_id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ schedule_date: curatorEdit.value.schedule_date, teacher_id: curatorEdit.value.teacher_id || null, room_name: curatorEdit.value.room_name || null, is_hidden: false }) });
+        const response = await fetch(`/group-curator-hour-overrides/${selectedGroupId.value}/${curatorEdit.value.curator_hour_id}?academic_year_id=${selectedAcademicYearId.value}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ schedule_date: curatorEdit.value.schedule_date, teacher_id: curatorEdit.value.teacher_id || null, room_name: curatorEdit.value.room_name || null, is_hidden: false }) });
         if (!response.ok) { const data = await response.json().catch(() => ({})); errorMessage.value = data.detail || 'Не удалось сохранить изменения'; return; }
         curatorEdit.value = null; await loadCuratorOverrides();
     };
     const removeCuratorHourFromGroup = async hour => {
         if (!confirm(`Удалить «${hour.hour_type === 'information' ? 'Информационный' : 'Кураторский'} час» только из расписания группы ${currentGroupNumber.value}?`)) return;
-        const response = await fetch(`/group-curator-hour-overrides/${selectedGroupId.value}/${hour.source_id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ schedule_date: hour.schedule_date, is_hidden: true }) });
+        const response = await fetch(`/group-curator-hour-overrides/${selectedGroupId.value}/${hour.source_id}?academic_year_id=${selectedAcademicYearId.value}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ schedule_date: hour.schedule_date, is_hidden: true }) });
         if (!response.ok) { const data = await response.json().catch(() => ({})); errorMessage.value = data.detail || 'Не удалось удалить час'; return; }
         activeCardId.value = null; await loadCuratorOverrides();
     };
@@ -50,7 +50,7 @@ function useScheduleCuratorHours({
         activeCardId.value = null; await loadCuratorOverrides();
     };
     const restoreCuratorHourForGroup = async hour => {
-        const response = await fetch(`/group-curator-hour-overrides/${selectedGroupId.value}/${hour.source_id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ schedule_date: hour.schedule_date, is_hidden: false }) });
+        const response = await fetch(`/group-curator-hour-overrides/${selectedGroupId.value}/${hour.source_id}?academic_year_id=${selectedAcademicYearId.value}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ schedule_date: hour.schedule_date, is_hidden: false }) });
         if (!response.ok) { const data = await response.json().catch(() => ({})); errorMessage.value = data.detail || 'Не удалось вернуть час'; return; }
         await loadCuratorOverrides();
     };

@@ -81,6 +81,55 @@ class ScheduleSystemTests(unittest.TestCase):
         finally:
             main.app.dependency_overrides[database.get_db] = previous_override
 
+    def test_audit_history_requires_the_current_password_and_lists_all_users(self):
+        admin = self.db.get(models.User, 1)
+        admin.password_hash = security.hash_password("audit-test-password")
+        reader = models.User(login="audit-reader", password_hash="unused", role="user", is_active=True)
+        self.db.add(reader)
+        self.db.flush()
+        self.db.add_all([
+            models.AuditLog(user_id=user_id, action="fixture", method="GET", path=f"/event/{index}",
+                            status_code=200, created_at=utc_now())
+            for index, user_id in enumerate((admin.id, reader.id, None))
+        ])
+        self.db.commit()
+        self.assertEqual(self.client.get("/audit-logs").status_code, 401)
+        self.assertEqual(self.client.post("/audit-logs/unlock", json={"password": "wrong"}).status_code, 401)
+
+        unlocked = self.client.post("/audit-logs/unlock", json={"password": "audit-test-password"})
+        self.assertEqual(unlocked.status_code, 200, unlocked.text)
+        self.assertEqual(unlocked.headers["Cache-Control"], "no-store")
+        headers = {"X-Audit-Access": unlocked.json()["token"]}
+        paths, users = [], []
+        before_id = None
+        while True:
+            params = {"limit": 2}
+            if before_id is not None:
+                params["before_id"] = before_id
+            response = self.client.get("/audit-logs", params=params, headers=headers)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            page = response.json()
+            paths.extend(row["path"] for row in page["items"] if row["action"] == "fixture")
+            users.extend(row["user"] for row in page["items"] if row["action"] == "fixture")
+            before_id = page["next_before_id"]
+            if before_id is None:
+                break
+        self.assertEqual(paths, ["/event/2", "/event/1", "/event/0"])
+        self.assertEqual(users, ["система", "audit-reader", "test-admin"])
+        self.assertEqual(self.client.get("/audit-logs", headers={"X-Audit-Access": headers["X-Audit-Access"] + "0"}).status_code, 401)
+
+        with CsrfTestClient(main.app) as other_session:
+            other_session.cookies.set("schedule_session", self.session_token(admin.id))
+            self.assertEqual(other_session.get("/audit-logs", headers=headers).status_code, 401)
+        with CsrfTestClient(main.app) as reader_client:
+            reader_client.cookies.set("schedule_session", self.session_token(reader.id))
+            self.assertEqual(reader_client.post("/audit-logs/unlock", json={"password": "audit-test-password"}).status_code, 403)
+            self.assertEqual(reader_client.get("/audit-logs", headers=headers).status_code, 403)
+        expires_at = int(headers["X-Audit-Access"].split(".", 1)[0])
+        with patch("backend.app.api.system.time", return_value=expires_at):
+            self.assertEqual(self.client.get("/audit-logs", headers=headers).status_code, 401)
+
     def test_login_throttle_persists_and_ignores_spoofed_forwarded_for(self):
         from backend.app.security import LOGIN_PAIR_LIMIT
         data = {"login": "unknown-user", "password": "wrong"}
@@ -1907,27 +1956,62 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertIn("toggleCalendarDay", script)
         self.assertNotIn("breakCalendarMonth", script)
 
-    def test_empty_group_can_be_deleted_with_its_automatic_term(self):
-        year = models.AcademicYear(
-            name="2026-2027", start_date=date(2026, 9, 1),
-            end_date=date(2027, 8, 31), is_active=True,
+    def test_catalog_group_deletion_preserves_terms_and_practice_days(self):
+        item = self.fixture(with_plan=False)
+        group_id = item.group.id
+        year_id = item.year.id
+        path = f"/groups/{group_id}"
+        day = models.GroupBreakDay(
+            group_id=group_id, academic_year_id=year_id, day_date=date(2026, 9, 2), title="Практика",
         )
-        group = models.Group(number=691, course=1, semester_weeks=20)
-        self.db.add_all([year, group])
-        self.db.flush()
-        self.db.add(models.GroupTerm(
-            academic_year_id=year.id, group_id=group.id, term_number=1,
-            name="1 семестр", start_week=1, weeks=20,
-            start_date=date(2026, 9, 1), end_date=date(2027, 1, 17),
-            is_active=True, is_locked=False,
-        ))
+        self.db.add(day)
         self.db.commit()
-        group_id = group.id
-        response = self.client.delete(f"/groups/{group_id}")
-        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.client.delete(f"/academic-years/{year_id}/catalog/groups/{group_id}").status_code, 409)
+        self.assertEqual(self.client.delete(path).status_code, 409)
+        self.assertEqual(self.db.query(models.GroupTerm).filter_by(group_id=group_id).count(), 1)
+        self.assertEqual(self.db.query(models.GroupBreakDay).filter_by(group_id=group_id).count(), 1)
+
+        self.assertEqual(self.client.delete(f"/group-terms/{item.term.id}").status_code, 200)
+        self.assertEqual(self.client.delete(path).status_code, 409)
+        self.assertEqual(self.client.delete(f"/group-break-days/{day.id}").status_code, 200)
+        self.assertEqual(self.client.delete(path).status_code, 200)
         self.db.expire_all()
         self.assertIsNone(self.db.get(models.Group, group_id))
-        self.assertEqual(self.db.query(models.GroupTerm).filter_by(group_id=group_id).count(), 0)
+
+    def test_catalog_group_deletion_reports_linked_generation_rule(self):
+        group = models.Group(number=691, course=1, semester_weeks=20)
+        self.db.add(group)
+        self.db.flush()
+        self.db.add(models.AlgorithmRule(group_id=group.id, subject_name="Математика", weekly_hours=2))
+        self.db.commit()
+        response = self.client.delete(f"/groups/{group.id}")
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(response.json()["detail"], "Сначала уберите правило для этой группы")
+        self.assertEqual(self.db.query(models.AlgorithmRule).filter_by(group_id=group.id).count(), 1)
+
+    def test_teacher_writes_can_require_the_year_to_still_be_active(self):
+        item = self.fixture()
+        later = models.AcademicYear(name="2027-2028", start_date=date(2027, 9, 1),
+                                    end_date=date(2028, 8, 31), is_active=False)
+        self.db.add(later)
+        self.db.commit()
+        old_id = item.year.id
+        self.assertEqual(self.client.post(f"/academic-years/{later.id}/activate").status_code, 200)
+        stale = f"academic_year_id={old_id}&active_only=true"
+        payload = {"name": "Имя для проверки"}
+        self.assertEqual(self.client.post(f"/teachers/?{stale}", json=payload).status_code, 409)
+        self.assertEqual(self.client.put(f"/teachers/{item.teacher.id}?{stale}", json=payload).status_code, 409)
+        self.assertEqual(self.client.post(
+            f"/academic-years/{old_id}/catalog/teachers?active_only=true", json={"ids": [item.teacher.id]},
+        ).status_code, 409)
+        self.db.expire_all()
+        self.assertEqual(self.db.query(models.Teacher).count(), 1)
+        self.assertEqual(item.teacher.name, "Преподаватель")
+
+        created = self.client.post(f"/teachers/?academic_year_id={later.id}&active_only=true", json=payload)
+        self.assertEqual(created.status_code, 200, created.text)
+        self.assertEqual([row["id"] for row in self.client.get(f"/teachers/?academic_year_id={later.id}").json()],
+                         [created.json()["id"]])
 
     def test_pydantic_rejects_out_of_range_schedule_coordinates(self):
         base = dict(week_number=1, day_of_week=1, time_slot=1, room_name="101", group_id=1, subject_name="Math")
@@ -2292,6 +2376,87 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(len(entries), 4)
         self.assertTrue(all(entry.subject_name == no_room.subject_name for entry in entries))
         self.assertTrue(all(entry.room_name == "Без кабинета" and entry.room2_name is None for entry in entries))
+
+    def test_renaming_a_room_protects_curator_assignments_and_keeps_capacity_editable(self):
+        item = self.fixture(with_plan=False)
+        hour = models.CuratorHour(day_of_week=2, time_slot=4, duration=1, room_name=" 101 ")
+        self.db.add(hour)
+        self.db.commit()
+        path = f"/rooms/{item.room.id}"
+        rename = {"name": "102", "max_simultaneous_groups": 2}
+
+        for source in ("common hour", "group", "date override"):
+            with self.subTest(source=source):
+                response = self.client.put(path, json=rename)
+                self.assertEqual(response.status_code, 409, response.text)
+                self.assertEqual(self.client.delete(path).status_code, 409)
+                self.assertEqual(self.client.put(path, json={**rename, "name": "101"}).json()["max_simultaneous_groups"], 2)
+                if source == "common hour":
+                    hour.room_name = None
+                    item.group.curator_room_name = "101"
+                elif source == "group":
+                    item.group.curator_room_name = None
+                    self.db.add(models.GroupCuratorHourOverride(
+                        group_id=item.group.id, curator_hour_id=hour.id,
+                        schedule_date=date(2026, 9, 1), room_name="101",
+                    ))
+                self.db.commit()
+
+    def test_common_hours_preserve_existing_slots_and_overrides_on_invalid_changes(self):
+        item = self.fixture(with_plan=False)
+        path = "/curator-hours/common"
+        slot = {"day_of_week": 2, "time_slot": 4, "duration": 1}
+        first = self.client.put(path, json=[slot])
+        self.assertEqual(first.status_code, 200, first.text)
+        original = first.json()[0]
+        self.db.add(models.GroupCuratorHourOverride(
+            group_id=item.group.id, curator_hour_id=original["id"], schedule_date=date(2026, 9, 1),
+        ))
+        self.db.commit()
+
+        unchanged = self.client.put(path, json=[slot]).json()
+        self.assertEqual(unchanged, [original])
+        self.assertEqual(self.client.put(path, json=[slot, slot]).status_code, 409)
+        self.assertEqual(self.client.put(path, json=[{**slot, "time_slot": 6}]).status_code, 409)
+        self.assertEqual(self.client.get("/curator-hours/").json(), [original])
+
+    def test_previous_curator_override_does_not_attach_resources_to_the_new_year(self):
+        item = self.fixture(with_plan=False)
+        other_year = models.AcademicYear(name="2027-2028", start_date=date(2027, 9, 1),
+                                        end_date=date(2028, 8, 31), is_active=False)
+        self.db.add(other_year)
+        self.db.flush()
+        self.db.add(models.GroupTerm(
+            academic_year_id=other_year.id, group_id=item.group.id, term_number=1, name="1 семестр",
+            start_week=1, weeks=1, start_date=date(2027, 9, 1), end_date=date(2027, 9, 7),
+        ))
+        hour = models.CuratorHour(day_of_week=2, time_slot=4, duration=1)
+        self.db.add(hour)
+        self.db.flush()
+        self.db.add(models.GroupCuratorHourOverride(
+            group_id=item.group.id, curator_hour_id=hour.id, schedule_date=date(2026, 9, 1),
+            teacher_id=item.teacher.id, room_name=item.room.name,
+        ))
+        self.db.commit()
+        year = other_year.id
+        self.assertEqual(self.client.get(f"/teachers/?academic_year_id={year}").json(), [])
+        self.assertEqual(self.client.get(f"/rooms/?academic_year_id={year}").json(), [])
+        for kind, resource in (("teachers", item.teacher), ("rooms", item.room)):
+            new_catalog = f"/academic-years/{year}/catalog/{kind}"
+            self.assertEqual(self.client.post(new_catalog, json={"ids": [resource.id]}).status_code, 204)
+            self.assertEqual(self.client.delete(f"{new_catalog}/{resource.id}").status_code, 204)
+            self.assertEqual(self.client.delete(
+                f"/academic-years/{item.year.id}/catalog/{kind}/{resource.id}",
+            ).status_code, 409)
+        path = f"/group-curator-hour-overrides/{item.group.id}/{hour.id}?academic_year_id={year}"
+        payload = {"schedule_date": "2027-09-07", "teacher_id": item.teacher.id, "room_name": item.room.name}
+        self.assertEqual(self.client.put(path, json=payload).status_code, 409)
+        for kind, resource in (("teachers", item.teacher), ("rooms", item.room)):
+            self.assertEqual(self.client.post(
+                f"/academic-years/{year}/catalog/{kind}", json={"ids": [resource.id]},
+            ).status_code, 204)
+        result = self.client.put(path, json=payload)
+        self.assertEqual(result.status_code, 200, result.text)
 
     def test_room_capacity_is_generic_for_manual_schedule(self):
         item = self.fixture(with_plan=False)

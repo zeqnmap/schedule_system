@@ -132,21 +132,24 @@ def update_group_curator_assignment(group_id: int, data: dict, _: models.User = 
 
 @router.delete("/groups/{group_id}")
 def delete_group(group_id: int, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
-    group = db.query(models.Group).filter_by(id=group_id).first()
+    db.connection().execute(text("BEGIN IMMEDIATE"))
+    group = db.get(models.Group, group_id)
     if not group:
         raise HTTPException(status_code=404, detail="Группа не найдена")
     ensure_no_catalog_links(db, "groups", group_id)
-    if db.query(models.CoursePlan).filter_by(group_id=group_id).first() or db.query(models.ScheduleEntry).filter_by(group_id=group_id).first():
+    if db.query(models.CoursePlan.id).filter_by(group_id=group_id).first() or db.query(models.ScheduleEntry.id).filter_by(group_id=group_id).first():
         raise HTTPException(status_code=409, detail="Группа используется в учебных планах или расписании")
-    if db.query(models.GroupTerm).filter_by(group_id=group_id, is_locked=True).first():
-        raise HTTPException(status_code=409, detail="Группа содержит завершённый семестр и не может быть удалена")
-    # A new group receives an empty first term automatically. Remove that
-    # metadata together with the otherwise unused group.
-    db.query(models.GroupCuratorHourOverride).filter_by(group_id=group_id).delete(synchronize_session=False)
-    db.query(models.GroupBreakDay).filter_by(group_id=group_id).delete(synchronize_session=False)
-    db.query(models.ArchivedWeek).filter_by(group_id=group_id).delete(synchronize_session=False)
-    db.query(models.CuratorHour).filter_by(group_id=group_id).delete(synchronize_session=False)
-    db.query(models.GroupTerm).filter_by(group_id=group_id).delete(synchronize_session=False)
+    if db.query(models.AlgorithmRule.id).filter_by(group_id=group_id).first():
+        raise HTTPException(status_code=409, detail="Сначала уберите правило для этой группы")
+    calendar_records = (
+        models.GroupTerm, models.GroupBreakDay, models.ArchivedWeek,
+        models.CuratorHour, models.GroupCuratorHourOverride,
+    )
+    if any(db.query(model.id).filter_by(group_id=group_id).first() for model in calendar_records):
+        raise HTTPException(
+            status_code=409,
+            detail="Группа используется в календаре. Сначала уберите её семестры, перерывы, архивные недели или кураторские часы.",
+        )
     db.delete(group)
     db.commit()
     return {"ok": True}

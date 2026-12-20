@@ -18,10 +18,10 @@ test('generation dialog uses the preflight result for the currently selected sem
   window.confirm = () => true;
   window.fetch = async (url, options) => {
     if (url === '/academic-years/') return { ok: true, json: async () => [{ id: 8, is_active: true, start_date: '2026-09-01', end_date: '2027-08-31' }] };
-    if (url === '/groups/') {
+    if (url.startsWith('/groups/?academic_year_id=')) {
       return { ok: true, json: async () => [{ id: 11, number: 345 }, { id: 12, number: 346 }] };
     }
-    if (url === '/group-terms/') {
+    if (url.startsWith('/group-terms/?academic_year_id=')) {
       return { ok: true, json: async () => [
         { term_number: 1, group_id: 11, academic_year_id: 8 },
         { term_number: 3, group_id: 12, academic_year_id: 8 },
@@ -54,7 +54,10 @@ test('generation dialog uses the preflight result for the currently selected sem
   const statementLink = generation.nextElementSibling;
   assert.equal(statementLink.getAttribute('href'), '/html/vedomost.html');
   assert.equal(statementLink.querySelector('h2').textContent, 'Ведомость');
-  assert.equal(statementLink.nextElementSibling.querySelector('h2').textContent, 'Добавить обязательное правило');
+  const auditLink = statementLink.nextElementSibling;
+  assert.equal(auditLink.getAttribute('href'), '/html/audit.html');
+  assert.equal(auditLink.querySelector('h2').textContent, 'Журнал действий');
+  assert.equal(auditLink.nextElementSibling.querySelector('h2').textContent, 'Добавить обязательное правило');
   trigger.click();
   await wait();
   assert.match(window.document.body.textContent, /Проверяем/);
@@ -143,11 +146,11 @@ test('generation reports a failed result and refreshes group settings after a su
   window.confirm = () => true;
   window.fetch = async url => {
     if (url === '/academic-years/') return reply([{ id: 8, is_active: true, start_date: '2026-09-01', end_date: '2027-08-31' }]);
-    if (url === '/groups/') {
+    if (url.startsWith('/groups/?academic_year_id=')) {
       groupReads++;
       return reply([{ id: 11, number: 345 }]);
     }
-    if (url === '/group-terms/') {
+    if (url.startsWith('/group-terms/?academic_year_id=')) {
       return reply([{ id: 21, group_id: 11, term_number: 1, academic_year_id: 8, start_week: 1, weeks: 1 }]);
     }
     if (url.startsWith('/generate_schedule/preflight')) return reply({ ready: true, checks: [] });
@@ -222,11 +225,11 @@ test('generation checks the same job after a stream interruption', async t => {
       };
       window.fetch = async (url, options) => {
         if (url === '/academic-years/') return reply([{ id: 8, is_active: true, start_date: '2026-09-01', end_date: '2027-08-31' }]);
-        if (url === '/groups/') {
+        if (url.startsWith('/groups/?academic_year_id=')) {
           groupReads++;
           return reply([{ id: 11, number: 345 }]);
         }
-        if (url === '/group-terms/') {
+        if (url.startsWith('/group-terms/?academic_year_id=')) {
           return reply([{ id: 21, group_id: 11, term_number: 1, academic_year_id: 8, start_week: 1, weeks: 1 }]);
         }
         if (url.startsWith('/generate_schedule/preflight')) return reply({ ready: true, checks: [] });
@@ -321,8 +324,8 @@ test('force and cancellation are explicit actions in the generation dialog', asy
   window.confirm = text => { confirmation.push(text); return true; };
   window.fetch = async (url, options) => {
     if (url === '/academic-years/') return reply([{ id: 8, is_active: true, start_date: '2026-09-01', end_date: '2027-08-31' }]);
-    if (url === '/groups/') return reply([{ id: 11, number: 345 }]);
-    if (url === '/group-terms/') return reply([{ group_id: 11, term_number: 1, academic_year_id: 8 }]);
+    if (url.startsWith('/groups/?academic_year_id=')) return reply([{ id: 11, number: 345 }]);
+    if (url.startsWith('/group-terms/?academic_year_id=')) return reply([{ group_id: 11, term_number: 1, academic_year_id: 8 }]);
     if (url.startsWith('/generate_schedule/preflight')) return reply({
       ready: false, can_force: true,
       checks: [{ key: 'teachers', ok: false, label: 'Преподаватели', detail: 'Гр. 345, Физика: нет преподавателя.' }],

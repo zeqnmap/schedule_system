@@ -29,12 +29,12 @@ def security_fingerprint(value: str) -> str:
     return hmac.new(SESSION_SECRET.encode(), value.encode(), hashlib.sha256).hexdigest()
 
 
-def consume_login_attempt(db: Session, address: str, login: str) -> tuple[bool, int, str, bool]:
-    """Atomically count attempts across workers; never trust forwarded headers here."""
+def consume_login_attempt(db: Session, address: str, login: str, *, scope: str = "login") -> tuple[bool, int, str, bool]:
+    """Atomically count password attempts across workers within a named scope."""
     now = int(time.time())
     bucket_start = now - now % LOGIN_WINDOW
-    address_key = security_fingerprint("login-ip\0" + address)
-    pair_key = security_fingerprint("login-pair\0" + address + "\0" + login.casefold())
+    address_key = security_fingerprint(f"{scope}-ip\0{address}")
+    pair_key = security_fingerprint(f"{scope}-pair\0{address}\0{login.casefold()}")
     if secrets.randbelow(100) == 0:
         db.query(models.LoginRateLimit).filter(models.LoginRateLimit.window_start < bucket_start - 86400).delete(synchronize_session=False)
     counts = []

@@ -4,20 +4,24 @@ from datetime import date
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import or_
+from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 
 from .. import database, models, schemas
 from ..data_access import remove_entries_for_dates
 from ..security import require_admin, require_user
 from ..services.teacher_workload import scheduled_week_workload, summarize_workload
-from ..services.year_catalog import ensure_no_catalog_links, year_resource_ids
+from ..services.year_catalog import ensure_no_catalog_links, require_active_catalog_year, year_resource_ids
 
 router = APIRouter()
 
 
 @router.post("/teachers/", response_model=schemas.TeacherOut)
-def create_teacher(teacher: schemas.TeacherCreate, academic_year_id: Optional[int] = None, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+def create_teacher(teacher: schemas.TeacherCreate, academic_year_id: Optional[int] = None, active_only: bool = False,
+                   _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    if active_only:
+        db.connection().execute(text("BEGIN IMMEDIATE"))
+        require_active_catalog_year(db, academic_year_id)
     if academic_year_id is not None and db.get(models.AcademicYear, academic_year_id) is None:
         raise HTTPException(status_code=404, detail="Учебный год не найден")
     db_teacher = models.Teacher(**teacher.model_dump())
@@ -49,8 +53,14 @@ def read_teachers(skip: int = 0, limit: Optional[int] = None, academic_year_id: 
 
 
 @router.put("/teachers/{teacher_id}", response_model=schemas.TeacherOut)
-def update_teacher(teacher_id: int, teacher_data: schemas.TeacherCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
-    teacher = db.query(models.Teacher).filter(models.Teacher.id == teacher_id).first()
+def update_teacher(teacher_id: int, teacher_data: schemas.TeacherCreate, academic_year_id: Optional[int] = None,
+                   active_only: bool = False, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    query = db.query(models.Teacher).filter(models.Teacher.id == teacher_id)
+    if active_only:
+        db.connection().execute(text("BEGIN IMMEDIATE"))
+        require_active_catalog_year(db, academic_year_id)
+        query = query.filter(models.Teacher.id.in_(year_resource_ids("teachers", academic_year_id)))
+    teacher = query.first()
     if not teacher:
         raise HTTPException(status_code=404, detail="Преподаватель не найден")
     for key, value in teacher_data.model_dump().items(): setattr(teacher, key, value)

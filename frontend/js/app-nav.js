@@ -31,7 +31,7 @@
     nav.setAttribute('aria-label', 'Основная навигация');
 
     const current = location.pathname.split('/').pop() || 'index.html';
-    const currentSection = ['college_catalog.html', 'vedomost.html'].includes(current) ? 'algorithm_settings.html' : current;
+    const currentSection = ['college_catalog.html', 'vedomost.html', 'audit.html'].includes(current) ? 'algorithm_settings.html' : current;
     const pages = [
         ['groups_subjects.html', 'Данные', 'editor'],
         ['academic_years.html', 'Учебные годы', 'editor'],

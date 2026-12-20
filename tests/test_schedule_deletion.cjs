@@ -19,9 +19,12 @@ test('delete button previews its scope and confirms before sending the deletion'
   window.fetch = async (url, options) => {
     let json = [];
     if (url === '/academic-years/') {
-      json = [{ id: 1, name: '2026-2027', start_date: '2026-09-01', end_date: '2027-08-31' }];
-    } else if (url === '/groups/') {
+      json = [{ id: 1, name: '2026-2027', start_date: '2026-09-01', end_date: '2027-08-31' },
+              { id: 2, name: '2027-2028', start_date: '2027-09-01', end_date: '2028-08-31', is_active: true }];
+    } else if (url === '/groups/?academic_year_id=1') {
       json = [{ id: 8, number: 345 }, { id: 9, number: 346 }];
+    } else if (url === '/groups/?academic_year_id=2') {
+      json = [{ id: 10, number: 347 }];
     } else if (url.startsWith('/schedule/generated-delete')) {
       requests.push({ url, body: JSON.parse(options.body) });
       json = url.endsWith('/preview') ? {
@@ -51,6 +54,7 @@ test('delete button previews its scope and confirms before sending the deletion'
   field('input[value="selected"]').click();
   await wait();
   assert.equal(submit().disabled, true);
+  assert.doesNotMatch(panel().textContent, /347/);
   [...panel().querySelectorAll('label')].find(label => label.textContent.trim() === '345').querySelector('input').click();
   await wait();
   assert.equal(submit().disabled, false);

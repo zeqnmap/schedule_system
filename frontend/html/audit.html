@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Журнал действий | elunavi</title>
+    <link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
+    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261220-audit-page">
+    <link rel="stylesheet" href="/css/app-shell.css?v=20261220-college-catalog">
+    <script src="/vendor/vue.runtime.global.prod.js"></script>
+    <script src="/vendor/templates.js?v=20261220-audit-pagination"></script>
+    <script src="/js/csrf.js?v=1" defer></script>
+    <script src="/js/auth.js" defer></script>
+    <script src="/js/app-nav.js?v=20261220-audit-page" defer></script>
+    <script src="/js/date-field.js?v=20261219-day-month-year" defer></script>
+    <script src="/js/audit.js?v=20261220-audit-page" defer></script>
+</head>
+<body class="min-h-screen text-slate-800 antialiased">
+    <nav class="site-nav" aria-label="Основная навигация"></nav>
+    <main id="app" v-cloak class="[&[v-cloak]]:hidden page-shell mx-auto max-w-7xl px-6 pb-16 pt-32">
+        <header class="page-hero">
+            <h1 class="page-title">Журнал действий</h1>
+        </header>
+
+        <p v-if="error" role="alert" class="mb-4 rounded-xl bg-rose-50 p-4 text-sm font-bold text-rose-700">{{ error }}</p>
+
+        <form v-if="rows === null" method="post" class="max-w-md rounded-3xl border border-slate-200 bg-white p-6"
+            @submit.prevent="unlock">
+            <label for="audit-password" class="block text-sm font-bold text-slate-700">Пароль текущего аккаунта</label>
+            <input id="audit-password" ref="passwordInput" v-model="password" type="password" autocomplete="current-password"
+                required maxlength="1024" :disabled="busy" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+            <button type="submit" :disabled="busy" class="btn-emerald mt-4 rounded-xl px-5 py-3 text-sm font-bold disabled:opacity-50">
+                {{ busy ? 'Открываем…' : 'Открыть журнал' }}
+            </button>
+        </form>
+
+        <section v-else class="overflow-hidden rounded-3xl border border-slate-200 bg-white" :aria-busy="busy">
+            <div v-if="pageNumber > 1 || nextBeforeId !== null"
+                class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 text-sm font-bold">
+                <button type="button" :disabled="busy || pageNumber === 1" @click="previousPage"
+                    class="rounded-xl border border-slate-200 px-3 py-2 disabled:opacity-50">Назад</button>
+                <span ref="pageStatus" tabindex="-1" aria-live="polite">Страница {{ pageNumber }}</span>
+                <button type="button" :disabled="busy || nextBeforeId === null" @click="nextPage"
+                    class="rounded-xl border border-slate-200 px-3 py-2 disabled:opacity-50">Далее</button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-sm">
+                    <thead class="bg-slate-50 text-xs font-bold uppercase text-slate-600">
+                        <tr>
+                            <th scope="col" class="px-4 py-3">Время</th>
+                            <th scope="col" class="px-4 py-3">Пользователь</th>
+                            <th scope="col" class="px-4 py-3">Действие</th>
+                            <th scope="col" class="px-4 py-3">Запрос</th>
+                            <th scope="col" class="px-4 py-3">Результат</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="row in rows" :key="row.id" class="border-t border-slate-200">
+                            <td class="whitespace-nowrap px-4 py-3 text-slate-500">{{ formatDateTime(row.created_at) }}</td>
+                            <td class="px-4 py-3 font-bold">{{ row.user }}</td>
+                            <td class="px-4 py-3">{{ row.action }}</td>
+                            <td class="px-4 py-3 font-mono text-xs text-slate-500">{{ row.method }} {{ row.path }}</td>
+                            <td class="px-4 py-3" :class="row.status_code >= 400 ? 'text-rose-700' : 'text-emerald-700'">{{ row.status_code ?? '—' }}</td>
+                        </tr>
+                        <tr v-if="!rows.length">
+                            <td colspan="5" class="px-4 py-8 text-center text-slate-500">Записей пока нет.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

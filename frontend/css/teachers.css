@@ -41,3 +41,5 @@ body.dark-theme .teacher-vacation-panel .border-slate-200 { border-color: #45454
 body.dark-theme .teacher-vacation-panel .text-slate-600,
 body.dark-theme .teacher-vacation-panel .text-slate-500 { color: #d4d4d4; }
 body.dark-theme .teacher-vacation-panel .input-modern { background: #1d1d1d; border-color: #454545; color: #e5e7eb; }
+
+.teacher-picker::backdrop { background: rgba(15, 23, 42, .55); }

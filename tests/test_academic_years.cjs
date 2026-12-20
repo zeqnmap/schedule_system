@@ -355,6 +355,39 @@ test('Data follows the active year and adds multiple groups to that year', async
   assert.deepEqual(writes, ['/academic-years/8/catalog/groups', '/academic-years/8/catalog/groups/11']);
 });
 
+test('Teacher form preserves the draft and asks to retry when the active year changes', async t => {
+  let activeYearId = 8;
+  const writes = [];
+  const window = mountPage(t, 'teachers', async (url, options) => {
+    if (url === '/academic-years/') return respond(years.map(year => ({ ...year, is_active: year.id === activeYearId })));
+    if (options?.method === 'POST') writes.push({ url, data: JSON.parse(options.body) });
+    return respond([]);
+  });
+  await wait();
+
+  const { document } = window;
+  const form = document.querySelector('#app form');
+  const name = document.querySelector('#teacher-name');
+  name.value = 'Преподаватель из черновика';
+  name.dispatchEvent(new window.Event('input', { bubbles: true }));
+  const submit = () => form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  activeYearId = 7;
+
+  submit();
+  await wait();
+  assert.equal(writes.length, 0);
+  assert.match(form.querySelector('[role="alert"]').textContent, /2025–2026.*повторите сохранение/);
+  assert.equal(name.value, 'Преподаватель из черновика');
+  assert.equal(document.querySelector('#app form'), form);
+
+  submit();
+  await wait();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].url, '/teachers/?academic_year_id=7&active_only=true');
+  assert.equal(writes[0].data.name, 'Преподаватель из черновика');
+  assert.equal(name.value, '');
+});
+
 test('College base creates a group without adding it to any year', async t => {
   const groups = [];
   const requests = [];

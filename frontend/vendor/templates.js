@@ -237,7 +237,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, vModelText: _vModelText, withDirectives: _withDirectives, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect, resolveComponent: _resolveComponent, createVNode: _createVNode, vModelCheckbox: _vModelCheckbox, withModifiers: _withModifiers, createTextVNode: _createTextVNode, normalizeClass: _normalizeClass, Transition: _Transition, withCtx: _withCtx } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, vModelText: _vModelText, withDirectives: _withDirectives, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect, resolveComponent: _resolveComponent, createVNode: _createVNode, vModelCheckbox: _vModelCheckbox, withModifiers: _withModifiers, createTextVNode: _createTextVNode, Transition: _Transition, withCtx: _withCtx } = _Vue
 
     const _component_searchable_select = _resolveComponent("searchable-select")
 
@@ -578,55 +578,6 @@ return function render(_ctx, _cache) {
           ])
         ])
       ]),
-      _createElementVNode("section", { class: "bento-card p-8 lg:p-10 mt-8" }, [
-        _createElementVNode("div", { class: "flex flex-wrap items-center justify-between gap-3 mb-6" }, [
-          _createElementVNode("div", null, [
-            _createElementVNode("h2", { class: "text-2xl font-extrabold text-slate-900 tracking-tight" }, "Журнал действий"),
-            _createElementVNode("p", { class: "mt-1 text-sm font-semibold text-slate-500" }, "Последние изменения, генерации и публикации.")
-          ]),
-          _createElementVNode("button", {
-            onClick: fetchAudit,
-            class: "bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2.5 rounded-xl text-sm font-bold"
-          }, "Обновить", 8 /* PROPS */, ["onClick"])
-        ]),
-        _createElementVNode("div", { class: "overflow-x-auto" }, [
-          _createElementVNode("table", { class: "w-full text-left text-sm" }, [
-            _createElementVNode("thead", null, [
-              _createElementVNode("tr", { class: "border-b border-slate-200 text-xs uppercase tracking-wider text-slate-400" }, [
-                _createElementVNode("th", { class: "py-3 pr-4" }, "Время"),
-                _createElementVNode("th", { class: "py-3 pr-4" }, "Пользователь"),
-                _createElementVNode("th", { class: "py-3 pr-4" }, "Действие"),
-                _createElementVNode("th", { class: "py-3 pr-4" }, "Запрос"),
-                _createElementVNode("th", { class: "py-3" }, "Результат")
-              ])
-            ]),
-            _createElementVNode("tbody", null, [
-              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(auditLogs, (row) => {
-                return (_openBlock(), _createElementBlock("tr", {
-                  key: row.id,
-                  class: "border-b border-slate-100"
-                }, [
-                  _createElementVNode("td", { class: "py-3 pr-4 whitespace-nowrap text-slate-500" }, _toDisplayString(formatDateTime(row.created_at)), 1 /* TEXT */),
-                  _createElementVNode("td", { class: "py-3 pr-4 font-bold text-slate-700" }, _toDisplayString(row.user), 1 /* TEXT */),
-                  _createElementVNode("td", { class: "py-3 pr-4 font-semibold text-slate-700" }, _toDisplayString(row.action), 1 /* TEXT */),
-                  _createElementVNode("td", { class: "py-3 pr-4 font-mono text-xs text-slate-500" }, _toDisplayString(row.method) + " " + _toDisplayString(row.path), 1 /* TEXT */),
-                  _createElementVNode("td", {
-                    class: _normalizeClass(["py-3", row.status_code >= 400 ? 'text-rose-600' : 'text-emerald-700'])
-                  }, _toDisplayString(row.status_code || '—'), 3 /* TEXT, CLASS */)
-                ]))
-              }), 128 /* KEYED_FRAGMENT */)),
-              (!auditLogs.length)
-                ? (_openBlock(), _createElementBlock("tr", { key: 0 }, [
-                    _createElementVNode("td", {
-                      colspan: "5",
-                      class: "py-8 text-center font-semibold text-slate-400"
-                    }, "Записей пока нет.")
-                  ]))
-                : _createCommentVNode("v-if", true)
-            ])
-          ])
-        ])
-      ]),
       _createVNode(_Transition, { name: "fade" }, {
         default: _withCtx(() => [
           errorMessage
@@ -798,7 +749,7 @@ return function render(_ctx, _cache) {
       _createElementVNode("section", { class: "rule-card compact-curator-settings mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
         _createElementVNode("div", { class: "mb-5" }, [
           _createElementVNode("h2", { class: "text-xl font-black" }, "Общие часы для всех групп"),
-          _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "Куратора и кабинет каждой группы назначьте в «Данных». Здесь укажите только общие день, урок и тип часа.")
+          _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "День, урок и тип часа общие для всех учебных лет. Куратора и кабинет для конкретной даты можно указать в расписании группы.")
         ]),
         _createElementVNode("form", {
           onSubmit: _withModifiers(createCuratorHours, ["prevent"]),
@@ -895,7 +846,11 @@ return function render(_ctx, _cache) {
               ])
             ]))
           }), 128 /* KEYED_FRAGMENT */)),
-          _createElementVNode("button", { class: "w-full rounded-xl bg-emerald-600 px-5 py-3 font-black text-white hover:bg-emerald-700 transition-colors" }, "Сохранить общие часы"),
+          _createElementVNode("button", {
+            type: "submit",
+            disabled: curatorBusy,
+            class: "w-full rounded-xl bg-emerald-600 px-5 py-3 font-black text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors"
+          }, "Сохранить общие часы", 8 /* PROPS */, ["disabled"]),
           curatorNotice
             ? (_openBlock(), _createElementBlock("p", {
                 key: 0,
@@ -1162,32 +1117,38 @@ return function render(_ctx, _cache) {
                     }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
                       [_vModelText, deleteGroupSearch]
                     ]),
-                    (deleteGroups.length)
-                      ? (_openBlock(), _createElementBlock("div", {
+                    deleteYearLoading
+                      ? (_openBlock(), _createElementBlock("p", {
                           key: 0,
-                          class: "grid max-h-40 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-4"
-                        }, [
-                          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(deleteGroups, (group) => {
-                            return (_openBlock(), _createElementBlock("label", {
-                              key: group.id,
-                              class: "flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                            }, [
-                              _withDirectives(_createElementVNode("input", {
-                                type: "checkbox",
-                                "onUpdate:modelValue": $event => ((deleteGroupIds) = $event),
-                                value: group.id,
-                                class: "accent-rose-600"
-                              }, null, 8 /* PROPS */, ["onUpdate:modelValue", "value"]), [
-                                [_vModelCheckbox, deleteGroupIds]
-                              ]),
-                              _createTextVNode(_toDisplayString(group.number), 1 /* TEXT */)
-                            ]))
-                          }), 128 /* KEYED_FRAGMENT */))
-                        ]))
-                      : (_openBlock(), _createElementBlock("p", {
-                          key: 1,
-                          class: "text-sm text-slate-600"
-                        }, "Группы не найдены."))
+                          role: "status",
+                          class: "text-sm text-slate-500"
+                        }, "Загружаем группы…"))
+                      : (deleteGroups.length)
+                        ? (_openBlock(), _createElementBlock("div", {
+                            key: 1,
+                            class: "grid max-h-40 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-4"
+                          }, [
+                            (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(deleteGroups, (group) => {
+                              return (_openBlock(), _createElementBlock("label", {
+                                key: group.id,
+                                class: "flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                              }, [
+                                _withDirectives(_createElementVNode("input", {
+                                  type: "checkbox",
+                                  "onUpdate:modelValue": $event => ((deleteGroupIds) = $event),
+                                  value: group.id,
+                                  class: "accent-rose-600"
+                                }, null, 8 /* PROPS */, ["onUpdate:modelValue", "value"]), [
+                                  [_vModelCheckbox, deleteGroupIds]
+                                ]),
+                                _createTextVNode(_toDisplayString(group.number), 1 /* TEXT */)
+                              ]))
+                            }), 128 /* KEYED_FRAGMENT */))
+                          ]))
+                        : (_openBlock(), _createElementBlock("p", {
+                            key: 2,
+                            class: "text-sm text-slate-600"
+                          }, "Группы не найдены."))
                   ]))
                 : _createCommentVNode("v-if", true)
             ]),
@@ -1348,6 +1309,19 @@ return function render(_ctx, _cache) {
           "aria-hidden": "true"
         }, [
           _createTextVNode("Открыть ведомость "),
+          _createElementVNode("span", null, "→")
+        ])
+      ]),
+      _createElementVNode("a", {
+        href: "/html/audit.html",
+        class: "settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8"
+      }, [
+        _createElementVNode("h2", { class: "text-xl font-black" }, "Журнал действий"),
+        _createElementVNode("span", {
+          class: "settings-page-link__action",
+          "aria-hidden": "true"
+        }, [
+          _createTextVNode("Открыть журнал "),
           _createElementVNode("span", null, "→")
         ])
       ]),
@@ -1853,6 +1827,140 @@ return function render(_ctx, _cache) {
           ]))
         }), 128 /* KEYED_FRAGMENT */))
       ])
+    ], 64 /* STABLE_FRAGMENT */))
+  }
+}
+})();
+window.elunaviRenders["audit.html"] = (() => {
+const _Vue = Vue
+
+return function render(_ctx, _cache) {
+  with (_ctx) {
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, vModelText: _vModelText, withDirectives: _withDirectives, withModifiers: _withModifiers, renderList: _renderList, Fragment: _Fragment, normalizeClass: _normalizeClass } = _Vue
+
+    return (_openBlock(), _createElementBlock(_Fragment, null, [
+      _createElementVNode("header", { class: "page-hero" }, [
+        _createElementVNode("h1", { class: "page-title" }, "Журнал действий")
+      ]),
+      error
+        ? (_openBlock(), _createElementBlock("p", {
+            key: 0,
+            role: "alert",
+            class: "mb-4 rounded-xl bg-rose-50 p-4 text-sm font-bold text-rose-700"
+          }, _toDisplayString(error), 1 /* TEXT */))
+        : _createCommentVNode("v-if", true),
+      (rows === null)
+        ? (_openBlock(), _createElementBlock("form", {
+            key: 1,
+            method: "post",
+            class: "max-w-md rounded-3xl border border-slate-200 bg-white p-6",
+            onSubmit: _withModifiers(unlock, ["prevent"])
+          }, [
+            _createElementVNode("label", {
+              for: "audit-password",
+              class: "block text-sm font-bold text-slate-700"
+            }, "Пароль текущего аккаунта"),
+            _withDirectives(_createElementVNode("input", {
+              id: "audit-password",
+              ref: "passwordInput",
+              "onUpdate:modelValue": $event => ((password) = $event),
+              type: "password",
+              autocomplete: "current-password",
+              required: "",
+              maxlength: "1024",
+              disabled: busy,
+              class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
+            }, null, 8 /* PROPS */, ["onUpdate:modelValue", "disabled"]), [
+              [_vModelText, password]
+            ]),
+            _createElementVNode("button", {
+              type: "submit",
+              disabled: busy,
+              class: "btn-emerald mt-4 rounded-xl px-5 py-3 text-sm font-bold disabled:opacity-50"
+            }, _toDisplayString(busy ? 'Открываем…' : 'Открыть журнал'), 9 /* TEXT, PROPS */, ["disabled"])
+          ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"]))
+        : (_openBlock(), _createElementBlock("section", {
+            key: 2,
+            class: "overflow-hidden rounded-3xl border border-slate-200 bg-white",
+            "aria-busy": busy
+          }, [
+            (pageNumber > 1 || nextBeforeId !== null)
+              ? (_openBlock(), _createElementBlock("div", {
+                  key: 0,
+                  class: "flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 text-sm font-bold"
+                }, [
+                  _createElementVNode("button", {
+                    type: "button",
+                    disabled: busy || pageNumber === 1,
+                    onClick: previousPage,
+                    class: "rounded-xl border border-slate-200 px-3 py-2 disabled:opacity-50"
+                  }, "Назад", 8 /* PROPS */, ["disabled", "onClick"]),
+                  _createElementVNode("span", {
+                    ref: "pageStatus",
+                    tabindex: "-1",
+                    "aria-live": "polite"
+                  }, "Страница " + _toDisplayString(pageNumber), 513 /* TEXT, NEED_PATCH */),
+                  _createElementVNode("button", {
+                    type: "button",
+                    disabled: busy || nextBeforeId === null,
+                    onClick: nextPage,
+                    class: "rounded-xl border border-slate-200 px-3 py-2 disabled:opacity-50"
+                  }, "Далее", 8 /* PROPS */, ["disabled", "onClick"])
+                ]))
+              : _createCommentVNode("v-if", true),
+            _createElementVNode("div", { class: "overflow-x-auto" }, [
+              _createElementVNode("table", { class: "w-full text-left text-sm" }, [
+                _createElementVNode("thead", { class: "bg-slate-50 text-xs font-bold uppercase text-slate-600" }, [
+                  _createElementVNode("tr", null, [
+                    _createElementVNode("th", {
+                      scope: "col",
+                      class: "px-4 py-3"
+                    }, "Время"),
+                    _createElementVNode("th", {
+                      scope: "col",
+                      class: "px-4 py-3"
+                    }, "Пользователь"),
+                    _createElementVNode("th", {
+                      scope: "col",
+                      class: "px-4 py-3"
+                    }, "Действие"),
+                    _createElementVNode("th", {
+                      scope: "col",
+                      class: "px-4 py-3"
+                    }, "Запрос"),
+                    _createElementVNode("th", {
+                      scope: "col",
+                      class: "px-4 py-3"
+                    }, "Результат")
+                  ])
+                ]),
+                _createElementVNode("tbody", null, [
+                  (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(rows, (row) => {
+                    return (_openBlock(), _createElementBlock("tr", {
+                      key: row.id,
+                      class: "border-t border-slate-200"
+                    }, [
+                      _createElementVNode("td", { class: "whitespace-nowrap px-4 py-3 text-slate-500" }, _toDisplayString(formatDateTime(row.created_at)), 1 /* TEXT */),
+                      _createElementVNode("td", { class: "px-4 py-3 font-bold" }, _toDisplayString(row.user), 1 /* TEXT */),
+                      _createElementVNode("td", { class: "px-4 py-3" }, _toDisplayString(row.action), 1 /* TEXT */),
+                      _createElementVNode("td", { class: "px-4 py-3 font-mono text-xs text-slate-500" }, _toDisplayString(row.method) + " " + _toDisplayString(row.path), 1 /* TEXT */),
+                      _createElementVNode("td", {
+                        class: _normalizeClass(["px-4 py-3", row.status_code >= 400 ? 'text-rose-700' : 'text-emerald-700'])
+                      }, _toDisplayString(row.status_code ?? '—'), 3 /* TEXT, CLASS */)
+                    ]))
+                  }), 128 /* KEYED_FRAGMENT */)),
+                  (!rows.length)
+                    ? (_openBlock(), _createElementBlock("tr", { key: 0 }, [
+                        _createElementVNode("td", {
+                          colspan: "5",
+                          class: "px-4 py-8 text-center text-slate-500"
+                        }, "Записей пока нет.")
+                      ]))
+                    : _createCommentVNode("v-if", true)
+                ])
+              ])
+            ])
+          ], 8 /* PROPS */, ["aria-busy"]))
     ], 64 /* STABLE_FRAGMENT */))
   }
 }
@@ -3479,7 +3587,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, vModelText: _vModelText, withDirectives: _withDirectives, resolveComponent: _resolveComponent, createVNode: _createVNode, renderList: _renderList, Fragment: _Fragment, vModelCheckbox: _vModelCheckbox, withModifiers: _withModifiers, normalizeClass: _normalizeClass, createTextVNode: _createTextVNode, normalizeStyle: _normalizeStyle } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, vModelText: _vModelText, withDirectives: _withDirectives, resolveComponent: _resolveComponent, createVNode: _createVNode, renderList: _renderList, Fragment: _Fragment, vModelCheckbox: _vModelCheckbox, withModifiers: _withModifiers, normalizeClass: _normalizeClass, createTextVNode: _createTextVNode, normalizeStyle: _normalizeStyle, createBlock: _createBlock } = _Vue
 
     const _component_searchable_select = _resolveComponent("searchable-select")
     const _component_date_field = _resolveComponent("date-field")
@@ -3492,11 +3600,20 @@ return function render(_ctx, _cache) {
       ]),
       _createElementVNode("div", null, [
         _createElementVNode("div", { class: "bento-card p-8 lg:p-10 flex flex-col" }, [
-          _createElementVNode("div", { class: "flex justify-between items-center mb-8 border-b border-slate-100 pb-5" }, [
+          _createElementVNode("div", { class: "flex flex-wrap gap-3 justify-between items-center mb-8 border-b border-slate-100 pb-5" }, [
             _createElementVNode("h2", { class: "text-2xl font-extrabold text-slate-900 tracking-tight" }, "Состав преподавателей"),
-            _createElementVNode("span", { class: "bg-slate-100 text-slate-600 font-bold text-xs px-4 py-2 rounded-xl" }, "Всего: " + _toDisplayString(teachers.length), 1 /* TEXT */)
+            _createElementVNode("div", { class: "flex flex-wrap items-center gap-3" }, [
+              _createElementVNode("span", { class: "bg-slate-100 text-slate-600 font-bold text-xs px-4 py-2 rounded-xl" }, "Всего: " + _toDisplayString(teachers.length), 1 /* TEXT */),
+              _createElementVNode("button", {
+                type: "button",
+                ref: "pickerTrigger",
+                disabled: !activeYear || pickerBusy,
+                onClick: openTeacherPicker,
+                class: "btn-emerald rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50"
+              }, "Добавить из базы", 8 /* PROPS */, ["disabled", "onClick"])
+            ])
           ]),
-          activeYear
+          (activeYear || formAvailable)
             ? (_openBlock(), _createElementBlock("form", {
                 key: 0,
                 onSubmit: _withModifiers(saveTeacher, ["prevent"]),
@@ -3507,6 +3624,13 @@ return function render(_ctx, _cache) {
                       key: 0,
                       class: "teacher-form__title text-base font-extrabold"
                     }, "Редактирование преподавателя"))
+                  : _createCommentVNode("v-if", true),
+                formMessage
+                  ? (_openBlock(), _createElementBlock("p", {
+                      key: 1,
+                      role: "alert",
+                      class: "rounded-xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700"
+                    }, _toDisplayString(formMessage), 1 /* TEXT */))
                   : _createCommentVNode("v-if", true),
                 _createElementVNode("div", { class: "grid grid-cols-1 md:grid-cols-2 gap-5" }, [
                   _createElementVNode("div", null, [
@@ -3583,15 +3707,17 @@ return function render(_ctx, _cache) {
                   _createElementVNode("div", { class: "flex gap-3 pt-6" }, [
                     _createElementVNode("button", {
                       type: "submit",
-                      class: "flex-1 btn-emerald font-extrabold text-base py-4 rounded-2xl"
-                    }, _toDisplayString(editingTeacherId ? 'Сохранить изменения' : 'Добавить'), 1 /* TEXT */),
+                      disabled: formBusy || !activeYear,
+                      class: "flex-1 btn-emerald font-extrabold text-base py-4 rounded-2xl disabled:opacity-50"
+                    }, _toDisplayString(editingTeacherId ? 'Сохранить изменения' : 'Создать преподавателя'), 9 /* TEXT, PROPS */, ["disabled"]),
                     editingTeacherId
                       ? (_openBlock(), _createElementBlock("button", {
                           key: 0,
                           onClick: resetTeacherForm,
                           type: "button",
+                          disabled: formBusy,
                           class: "px-6 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-2xl transition-all"
-                        }, " Отмена ", 8 /* PROPS */, ["onClick"]))
+                        }, " Отмена ", 8 /* PROPS */, ["onClick", "disabled"]))
                       : _createCommentVNode("v-if", true)
                   ])
                 ])
@@ -3808,11 +3934,12 @@ return function render(_ctx, _cache) {
                 _createElementVNode("div", { class: "absolute top-4 right-4 flex gap-1.5" }, [
                   _createElementVNode("button", {
                     type: "button",
+                    disabled: formBusy,
                     onClick: _withModifiers($event => (editTeacher(t)), ["stop"]),
                     "aria-label": `Редактировать преподавателя ${t.name}`,
                     title: "Изменить",
                     class: "bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold w-8 h-8 rounded-lg text-xs border border-slate-200"
-                  }, "✎", 8 /* PROPS */, ["onClick", "aria-label"]),
+                  }, "✎", 8 /* PROPS */, ["disabled", "onClick", "aria-label"]),
                   _createElementVNode("button", {
                     onClick: _withModifiers($event => (deleteTeacher(t.id)), ["stop"]),
                     title: "Убрать из учебного года",
@@ -3831,6 +3958,76 @@ return function render(_ctx, _cache) {
           ])
         ])
       ]),
+      _createElementVNode("dialog", {
+        ref: "teacherPicker",
+        "aria-labelledby": "teacher-picker-title",
+        onCancel: cancelTeacherPicker,
+        onClose: closeTeacherPicker,
+        class: "teacher-picker m-auto w-[calc(100%-2rem)] max-w-lg rounded-3xl border border-slate-200 bg-white p-6 text-slate-900"
+      }, [
+        _createElementVNode("h2", {
+          id: "teacher-picker-title",
+          class: "text-xl font-extrabold"
+        }, "Добавить преподавателя из базы"),
+        activeYear
+          ? (_openBlock(), _createElementBlock("p", {
+              key: 0,
+              class: "mt-1 text-sm text-slate-500"
+            }, _toDisplayString(activeYear.name), 1 /* TEXT */))
+          : _createCommentVNode("v-if", true),
+        pickerOpen
+          ? (_openBlock(), _createElementBlock("form", {
+              key: 1,
+              class: "mt-4",
+              onSubmit: _withModifiers(addCatalogTeacher, ["prevent"])
+            }, [
+              pickerLoading
+                ? (_openBlock(), _createElementBlock("p", {
+                    key: 0,
+                    role: "status",
+                    class: "text-sm text-slate-500"
+                  }, "Загружаем преподавателей…"))
+                : (catalogTeachers.length)
+                  ? (_openBlock(), _createBlock(_component_searchable_select, {
+                      key: 1,
+                      modelValue: selectedCatalogTeacher,
+                      "onUpdate:modelValue": $event => ((selectedCatalogTeacher) = $event),
+                      options: catalogTeachers,
+                      "aria-label": "Преподаватель из базы",
+                      "search-placeholder": "Найти преподавателя…",
+                      placeholder: "Выберите преподавателя",
+                      disabled: pickerBusy,
+                      class: "input-modern w-full px-4 py-3 text-sm font-bold"
+                    }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "options", "disabled"]))
+                  : (!pickerError)
+                    ? (_openBlock(), _createElementBlock("p", {
+                        key: 2,
+                        class: "text-sm text-slate-500"
+                      }, "Все преподаватели из базы уже входят в учебный год."))
+                    : _createCommentVNode("v-if", true),
+              pickerError
+                ? (_openBlock(), _createElementBlock("p", {
+                    key: 3,
+                    role: "alert",
+                    class: "mt-3 text-sm font-semibold text-rose-700"
+                  }, _toDisplayString(pickerError), 1 /* TEXT */))
+                : _createCommentVNode("v-if", true),
+              _createElementVNode("div", { class: "mt-5 flex flex-wrap justify-end gap-3" }, [
+                _createElementVNode("button", {
+                  type: "button",
+                  disabled: pickerBusy,
+                  onClick: $event => (teacherPicker.close()),
+                  class: "rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold"
+                }, "Отмена", 8 /* PROPS */, ["disabled", "onClick"]),
+                _createElementVNode("button", {
+                  type: "submit",
+                  disabled: !activeYear || !selectedCatalogTeacher || pickerBusy,
+                  class: "btn-emerald rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50"
+                }, "Добавить в год", 8 /* PROPS */, ["disabled"])
+              ])
+            ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"]))
+          : _createCommentVNode("v-if", true)
+      ], 40 /* PROPS, NEED_HYDRATION */, ["onCancel", "onClose"]),
       errorMessage
         ? (_openBlock(), _createElementBlock("div", {
             key: 0,

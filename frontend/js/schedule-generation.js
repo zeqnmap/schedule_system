@@ -228,6 +228,7 @@ function useScheduleGeneration({
         isGenerating.value = true; errorMessage.value = '';
         generationProgress.value = 0; generationCompleted.value = 0; generationTotal.value = 0;
         generationJobId.value = null; cancellationPending.value = false; cancellationError.value = '';
+        const yearId = selectedAcademicYearId.value;
         const query = generationQuery(scope);
         const forceQuery = force ? `${query ? '&' : '?'}force=true` : '';
         const options = { method: 'POST' };
@@ -259,11 +260,12 @@ function useScheduleGeneration({
             generationProgress.value = 100;
             generationScope.value = null;
             generationNotice.value = { ...parseGenerationResult(result.message), byDate, partial: force };
-            if (!byDate) {
+            if (!byDate && yearId === selectedAcademicYearId.value) {
                 try {
-                    const response = await fetch('/groups/');
+                    const response = await fetch(`/groups/?academic_year_id=${yearId}`);
                     if (!response.ok) throw new Error('Не удалось обновить настройки групп');
-                    groups.value = await response.json();
+                    const updatedGroups = await response.json();
+                    if (yearId === selectedAcademicYearId.value) groups.value = updatedGroups;
                 } catch {
                     errorMessage.value = 'Расписание сохранено. Не удалось обновить настройки групп. Перезагрузите страницу.';
                 }

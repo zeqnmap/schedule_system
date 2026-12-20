@@ -3,7 +3,7 @@
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import or_
+from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session
 
 from .. import database, models, schemas
@@ -31,9 +31,27 @@ def read_rooms(skip: int = 0, limit: Optional[int] = None, academic_year_id: Opt
     return query.order_by(room.id).offset(skip).limit(limit).all()
 
 
+def _ensure_room_name_unused(db: Session, name: str) -> None:
+    name = name.strip()
+    for model, detail in (
+        (models.CoursePlan, "Кабинет используется в учебном плане"),
+        (models.ScheduleEntry, "Кабинет используется в расписании"),
+    ):
+        if db.query(model.id).filter(or_(func.trim(model.room_name) == name, func.trim(model.room2_name) == name)).first():
+            raise HTTPException(status_code=409, detail=detail)
+    for model, column in (
+        (models.Group, models.Group.curator_room_name),
+        (models.CuratorHour, models.CuratorHour.room_name),
+        (models.GroupCuratorHourOverride, models.GroupCuratorHourOverride.room_name),
+    ):
+        if db.query(model.id).filter(func.trim(column) == name).first():
+            raise HTTPException(status_code=409, detail="Кабинет используется кураторским или информационным часом")
+
+
 @router.put("/rooms/{room_id}", response_model=schemas.RoomOut)
 def update_room(room_id: int, room_data: schemas.RoomUpdate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
-    room = db.query(models.Room).filter_by(id=room_id).first()
+    db.connection().execute(text("BEGIN IMMEDIATE"))
+    room = db.get(models.Room, room_id)
     if not room:
         raise HTTPException(status_code=404, detail="Кабинет не найден")
     normalized_name = room_data.name.strip()
@@ -42,12 +60,8 @@ def update_room(room_id: int, room_data: schemas.RoomUpdate, _: models.User = De
     duplicate = db.query(models.Room).filter(models.Room.name == normalized_name, models.Room.id != room_id).first()
     if duplicate:
         raise HTTPException(status_code=409, detail="Кабинет с таким названием уже существует")
-    # A rename is unsafe once the text name is referenced by plans or history.
-    if normalized_name != room.name and (
-        db.query(models.CoursePlan).filter(or_(models.CoursePlan.room_name == room.name, models.CoursePlan.room2_name == room.name)).first()
-        or db.query(models.ScheduleEntry).filter(or_(models.ScheduleEntry.room_name == room.name, models.ScheduleEntry.room2_name == room.name)).first()
-    ):
-        raise HTTPException(status_code=409, detail="Нельзя переименовать кабинет, пока он используется в плане или расписании")
+    if normalized_name != room.name:
+        _ensure_room_name_unused(db, room.name)
     room.name = normalized_name
     room.max_simultaneous_groups = room_data.max_simultaneous_groups
     db.commit()
@@ -57,19 +71,14 @@ def update_room(room_id: int, room_data: schemas.RoomUpdate, _: models.User = De
 
 @router.delete("/rooms/{room_id}")
 def delete_room(room_id: int, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
-    if not db.query(models.Room).filter_by(id=room_id).first():
+    db.connection().execute(text("BEGIN IMMEDIATE"))
+    room = db.get(models.Room, room_id)
+    if not room:
         raise HTTPException(status_code=404, detail="Кабинет не найден")
     ensure_no_catalog_links(db, "rooms", room_id)
-    if db.query(models.Teacher).filter_by(room_id=room_id).first():
+    if db.query(models.Teacher.id).filter_by(room_id=room_id).first():
         raise HTTPException(status_code=409, detail="Кабинет назначен преподавателю")
-    room = db.query(models.Room).filter_by(id=room_id).first()
-    room_name = room.name.strip()
-    if db.query(models.CoursePlan).filter(or_(models.CoursePlan.room_name == room_name, models.CoursePlan.room2_name == room_name)).first():
-        raise HTTPException(status_code=409, detail="Кабинет используется в учебном плане")
-    if db.query(models.ScheduleEntry).filter(or_(models.ScheduleEntry.room_name == room_name, models.ScheduleEntry.room2_name == room_name)).first():
-        raise HTTPException(status_code=409, detail="Кабинет используется в расписании")
-    if db.query(models.Group).filter_by(curator_room_name=room_name).first() or db.query(models.CuratorHour).filter_by(room_name=room_name).first() or db.query(models.GroupCuratorHourOverride).filter_by(room_name=room_name).first():
-        raise HTTPException(status_code=409, detail="Кабинет используется кураторским или информационным часом")
+    _ensure_room_name_unused(db, room.name)
     db.delete(room)
     db.commit()
     return {"ok": True}

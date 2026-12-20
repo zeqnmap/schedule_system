@@ -82,7 +82,7 @@ async def protect_site(request: Request, call_next):
             admin_pages = {
                 "/teachers.html", "/groups_subjects.html", "/admin.html", "/progress.html", "/users.html", "/algorithm_settings.html",
                 "/vedomost.html", "/html/teachers.html", "/html/groups_subjects.html", "/html/admin.html", "/html/progress.html", "/html/vedomost.html", "/html/users.html", "/html/algorithm_settings.html",
-                "/college_catalog.html", "/html/college_catalog.html",
+                "/college_catalog.html", "/html/college_catalog.html", "/audit.html", "/html/audit.html",
             }
             owner_pages = {"/users.html", "/html/users.html"}
             if request.url.path in owner_pages and not is_owner(user):

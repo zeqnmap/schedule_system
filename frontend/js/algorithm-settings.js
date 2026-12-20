@@ -1,6 +1,6 @@
 const { createApp, ref, computed, onMounted, watch } = Vue;
 createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
-    const subjects = ref([]), groups = ref([]), teachers = ref([]), rooms = ref([]), rules = ref([]), curatorHours = ref([]), years = ref([]), daysOff = ref([]), groupBreaks = ref([]), error = ref(''), notice = ref(''), curatorNotice = ref(''), curatorError = ref(''), scope = ref('course');
+    const subjects = ref([]), groups = ref([]), rules = ref([]), curatorHours = ref([]), years = ref([]), daysOff = ref([]), groupBreaks = ref([]), error = ref(''), notice = ref(''), curatorNotice = ref(''), curatorError = ref(''), scope = ref('course');
     const defaultGridSlots = ref(DEFAULT_GRID_SLOTS);
     const gridSettingsBusy = ref(true), gridSettingsLoaded = ref(false), gridSettingsMessage = ref(''), gridSettingsError = ref('');
     const loadGridSettings = async () => {
@@ -41,11 +41,36 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
     const deletePeriod = ref('range'), deleteStart = ref(''), deleteEnd = ref(''), deleteTermNumber = ref(null);
     const deleteGroupMode = ref('all'), deleteGroupIds = ref([]), deleteGroupSearch = ref('');
     const deleteYear = computed(() => years.value.find(year => year.id === deleteYearId.value));
-    const deleteTerms = computed(() => [...new Set(groupTerms.value
-        .filter(term => term.academic_year_id === deleteYearId.value)
-        .map(term => term.term_number))].sort((a, b) => a - b));
-    watch(deleteYearId, () => { deleteTermNumber.value = null; }, { flush: 'sync' });
-    const deleteGroups = computed(() => groups.value.filter(group =>
+    const deleteYearGroups = ref([]), deleteYearTerms = ref([]), deleteYearLoading = ref(false), deleteYearReady = ref(false);
+    const deleteTerms = computed(() => [...new Set(deleteYearTerms.value.map(term => term.term_number))].sort((a, b) => a - b));
+    watch(deleteYearId, async (id, _, onCleanup) => {
+        const controller = new AbortController();
+        onCleanup(() => controller.abort());
+        deleteTermNumber.value = null;
+        deleteGroupIds.value = [];
+        deleteYearGroups.value = [];
+        deleteYearTerms.value = [];
+        deleteYearLoading.value = id !== null;
+        deleteYearReady.value = false;
+        if (id === null) return;
+        try {
+            const suffix = `?academic_year_id=${id}`;
+            const options = { signal: controller.signal };
+            const [selectedGroups, selectedTerms] = await Promise.all([
+                request(`/groups/${suffix}`, options), request(`/group-terms/${suffix}`, options),
+            ]);
+            if (!controller.signal.aborted) {
+                deleteYearGroups.value = selectedGroups;
+                deleteYearTerms.value = selectedTerms;
+                deleteYearReady.value = true;
+            }
+        } catch (reason) {
+            if (!controller.signal.aborted) generatedDeleteError.value = reason.message;
+        } finally {
+            if (!controller.signal.aborted) deleteYearLoading.value = false;
+        }
+    });
+    const deleteGroups = computed(() => deleteYearGroups.value.filter(group =>
         String(group.number).includes(deleteGroupSearch.value.trim())
     ).sort((a, b) => a.number - b.number));
     const deleteScope = computed(() => ({
@@ -55,7 +80,7 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
         ...(deletePeriod.value === 'term' ? { term_number: deleteTermNumber.value } : {}),
         ...(deleteGroupMode.value === 'selected' ? { group_ids: [...deleteGroupIds.value] } : {}),
     }));
-    const canDeleteSchedule = computed(() => Boolean(deleteYear.value
+    const canDeleteSchedule = computed(() => Boolean(deleteYear.value && deleteYearReady.value
         && (deletePeriod.value !== 'term' || deleteTerms.value.includes(deleteTermNumber.value))
         && (deletePeriod.value !== 'range' || (deleteYear.value.start_date <= deleteStart.value
             && deleteStart.value <= deleteEnd.value && deleteEnd.value <= deleteYear.value.end_date))
@@ -69,8 +94,6 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
     const calendarScope = ref('all'), groupTerms = ref([]), breakRangeStart = ref('');
     const curatorCount = ref(1);
     const curatorForms = ref([{ day_of_week: 1, time_slot: 1, duration: 1 }, { day_of_week: 2, time_slot: 1, duration: 1 }]);
-    const curatorAssignments = ref({});
-    const days = ['', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
     const form = ref({ subject_name: '', course: 1, group_id: null, term_number: null, weekly_hours: 3, lesson_mode: 'auto' });
     const courses = computed(() => [...new Set(groups.value.map(group => group.course))].sort((a, b) => a - b));
     const termNumbers = computed(() => [...new Set(groupTerms.value.map(term => term.term_number))].sort((a, b) => a - b));
@@ -116,18 +139,18 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
     const load = async () => {
         error.value = '';
         generationDataLoading.value = true;
-        const results = await Promise.allSettled([
-            request('/subjects/'), request('/groups/'), request('/teachers/'), request('/rooms/'),
-            request('/algorithm-rules/'), request('/curator-hours/'), request('/academic-years/'), request('/group-terms/'),
+        const [yearResult, ruleResult, curatorResult] = await Promise.allSettled([
+            request('/academic-years/'), request('/algorithm-rules/'), request('/curator-hours/'),
         ]);
-        const [subjectResult, groupResult, teacherResult, roomResult, ruleResult, curatorResult, yearResult, termResult] = results;
+        years.value = yearResult.status === 'fulfilled' ? yearResult.value : [];
+        const suffix = `?academic_year_id=${activeYearId.value}`;
+        const [subjectResult, groupResult, termResult] = await Promise.allSettled(activeYear.value ? [
+            request(`/subjects/${suffix}`), request(`/groups/${suffix}`), request(`/group-terms/${suffix}`),
+        ] : [[], [], []]);
         subjects.value = subjectResult.status === 'fulfilled' ? subjectResult.value : [];
         groups.value = groupResult.status === 'fulfilled' ? groupResult.value : [];
-        teachers.value = teacherResult.status === 'fulfilled' ? teacherResult.value : [];
-        rooms.value = roomResult.status === 'fulfilled' ? roomResult.value : [];
         rules.value = ruleResult.status === 'fulfilled' ? ruleResult.value : [];
         curatorHours.value = curatorResult.status === 'fulfilled' ? curatorResult.value : [];
-        years.value = yearResult.status === 'fulfilled' ? yearResult.value : [];
         groupTerms.value = termResult.status === 'fulfilled' ? termResult.value : [];
         generationDataError.value = [groupResult, yearResult, termResult].some(result => result.status === 'rejected')
             ? 'Не удалось загрузить данные для генерации. Обновите страницу.'
@@ -140,7 +163,7 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
         } else {
             daysOff.value = [];
         }
-        const failed = results.find(result => result.status === 'rejected');
+        const failed = [yearResult, ruleResult, curatorResult, subjectResult, groupResult, termResult].find(result => result.status === 'rejected');
         if (failed) error.value = failed.reason.message;
         const globalHours = curatorHours.value.filter(hour => !Number(hour.group_id));
         curatorCount.value = Math.min(2, Math.max(1, globalHours.length || 1));
@@ -152,16 +175,9 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
                 hour_type: globalHours[index]?.hour_type || 'curator',
             }));
         }
-        const next = {};
-        groups.value.forEach(group => {
-            const items = curatorHours.value.filter(hour => Number(hour.group_id) === Number(group.id));
-            next[group.id] = [0, 1].map(index => ({
-                teacher_id: items[index]?.teacher_id || null, room_name: items[index]?.room_name || '',
-            }));
-        });
-        curatorAssignments.value = next;
         if (courses.value.length && !courses.value.includes(form.value.course)) form.value.course = courses.value[0];
-        if (groups.value.length && !form.value.group_id) form.value.group_id = groups.value[0].id;
+        if (!groups.value.some(group => group.id === form.value.group_id)) form.value.group_id = groups.value[0]?.id ?? null;
+        if (!selectedGroup.value) calendarScope.value = 'all';
         await selectCalendarScope();
     };
     const toggleDayOff = async day => { if (!day || day.sunday || day.outside) return; notice.value = ''; const item = daysOff.value.find(value => value.day_date === day.value); if (!item && !confirm(`Точно сделать выходной на ${formatDate(day.value)}?`)) return; try { const response = await fetch(item ? `/academic-days-off/${item.id}` : '/academic-days-off/', item ? { method: 'DELETE' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ academic_year_id: activeYear.value.id, day_date: day.value, title: 'Общий выходной' }) }); if (!response.ok) throw new Error((await response.json()).detail); notice.value = item ? 'Дата снова доступна для расписания.' : `Дата стала общим выходным. Удалено занятий: ${response.headers.get('X-Removed-Schedule-Entries') || 0}.`; const result = await request(`/academic-days-off/?academic_year_id=${activeYear.value.id}`); daysOff.value = result; } catch (err) { error.value = err.message; } };
@@ -231,30 +247,35 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
     };
     const createRule = async () => { error.value = ''; const payload = { ...form.value, group_id: scope.value === 'group' ? form.value.group_id : null, course: scope.value === 'course' ? form.value.course : null }; try { await request('/algorithm-rules/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); await load(); } catch (err) { error.value = err.message; } };
     const removeRule = async rule => { if (!confirm(`Удалить правило для «${rule.subject_name}»?`)) return; try { await request(`/algorithm-rules/${rule.id}`, { method: 'DELETE' }); await load(); } catch (err) { error.value = err.message; } };
-    const createCuratorHours = async () => { curatorNotice.value = ''; curatorError.value = ''; try { const global = curatorHours.value.filter(item => !Number(item.group_id)); for (const item of global) await request(`/curator-hours/${item.id}`, { method: 'DELETE' }); for (const curator of curatorForms.value.slice(0, curatorCount.value)) await request('/curator-hours/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...curator, group_id: 0, teacher_id: null, room_name: null, hour_type: curator.hour_type || 'curator' }) }); await load(); curatorNotice.value = `Сохранено общих часов: ${curatorCount.value}.`; } catch (err) { curatorError.value = err.message; } };
-    const createCuratorHour = async () => { try { await request('/curator-hours/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(curatorForm.value) }); await load(); } catch (err) { error.value = err.message; } };
-    const removeCuratorHour = async item => { try { await request(`/curator-hours/${item.id}`, { method: 'DELETE' }); await load(); } catch (err) { error.value = err.message; } };
+    const curatorBusy = ref(false);
+    const createCuratorHours = async () => {
+        if (curatorBusy.value) return;
+        curatorBusy.value = true;
+        curatorNotice.value = '';
+        curatorError.value = '';
+        try {
+            await request('/curator-hours/common', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(curatorForms.value.slice(0, curatorCount.value).map(slot => ({
+                    ...slot, hour_type: slot.hour_type || 'curator',
+                }))),
+            });
+            await load();
+            curatorNotice.value = `Сохранено общих часов: ${curatorCount.value}.`;
+        } catch (err) {
+            curatorError.value = err.message;
+        } finally {
+            curatorBusy.value = false;
+        }
+    };
     const scopeLabel = rule => rule.group_id ? `Группа ${groups.value.find(group => group.id === rule.group_id)?.number || rule.group_id}` : `${rule.course} курс`;
     const termLabel = rule => rule.term_number ? `${rule.term_number} семестр` : 'Все семестры';
     const modeLabel = mode => ({ auto: 'Авто (пары)', lessons: 'Только уроки', pairs: 'Только пары', pair_and_lesson: '1 пара + 1 урок' })[mode] || mode;
-    const availableCuratorRooms = (groupId, index = 0) => {
-        const currentTime = curatorForms.value[index] || curatorForms.value[0];
-        const overlaps = (first, second) => first && second
-            && Number(first.day_of_week) === Number(second.day_of_week)
-            && Number(first.time_slot) < Number(second.time_slot) + Number(second.duration || 1)
-            && Number(second.time_slot) < Number(first.time_slot) + Number(first.duration || 1);
-        const selectedElsewhere = new Set(groups.value.flatMap(group => (curatorAssignments.value[group.id] || [])
-            .map((item, itemIndex) => ({ item, itemIndex }))
-            .filter(({ itemIndex }) => group.id !== groupId || itemIndex !== index)
-            .filter(({ itemIndex }) => overlaps(currentTime, curatorForms.value[itemIndex]))
-            .map(({ item }) => item?.room_name)).filter(Boolean));
-        const current = curatorAssignments.value[groupId]?.[index]?.room_name;
-        return rooms.value.filter(room => room.name === current || !selectedElsewhere.has(room.name));
-    };
     onMounted(load);
     onMounted(loadGridSettings);
     return { ...generation, activeYear, generationDataLoading, generationDataError, generationError,
         defaultGridSlots, maxGridSlots: MAX_GRID_SLOTS, gridSettingsBusy, gridSettingsLoaded, gridSettingsMessage, gridSettingsError, saveGridSettings,
-        subjects, groups, teachers, rooms, rules, curatorHours, curatorAssignments, days, daysOff, curatorCount, curatorForms, curatorForm: curatorForms.value[0], error, notice, curatorNotice, curatorError, scope, form, courses, termNumbers, calendarScope, calendarMonth, calendarTitle, calendarDays, groupBreaks, breakRangeStart, selectCalendarScope, toggleCalendarDay, formatDate, load, createRule, removeRule, createCuratorHours, createCuratorHour, removeCuratorHour, previousMonth, nextMonth, scopeLabel, termLabel, modeLabel, availableCuratorRooms, generatedDeleteMode, generatedDeletePassword, generatedDeleteError, generatedDeleteNotice, generatedDeleteBusy, deleteYearId, deleteYear, years, deletePeriod, deleteStart, deleteEnd, deleteTermNumber, deleteTerms,
-        deleteGroupMode, deleteGroupIds, deleteGroupSearch, deleteGroups, canDeleteSchedule, deleteGeneratedSchedule };
+        subjects, groups, rules, daysOff, curatorCount, curatorForms, curatorBusy, error, notice, curatorNotice, curatorError, scope, form, courses, termNumbers, calendarScope, calendarMonth, calendarTitle, calendarDays, groupBreaks, breakRangeStart, selectCalendarScope, toggleCalendarDay, formatDate, load, createRule, removeRule, createCuratorHours, previousMonth, nextMonth, scopeLabel, termLabel, modeLabel, generatedDeleteMode, generatedDeletePassword, generatedDeleteError, generatedDeleteNotice, generatedDeleteBusy, deleteYearId, deleteYear, years, deletePeriod, deleteStart, deleteEnd, deleteTermNumber, deleteTerms,
+        deleteGroupMode, deleteGroupIds, deleteGroupSearch, deleteGroups, deleteYearLoading, canDeleteSchedule, deleteGeneratedSchedule };
 } }).component('date-field', DateField).mount('#app');

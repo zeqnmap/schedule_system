@@ -1,6 +1,6 @@
 const { createApp, ref, computed, onMounted, watch } = Vue;
 createApp({ render: window.elunaviRenders["admin.html"], setup() {
-    const groups = ref([]), subjects = ref([]), teachers = ref([]), rooms = ref([]), plans = ref([]), terms = ref([]), auditLogs = ref([]);
+    const groups = ref([]), subjects = ref([]), teachers = ref([]), rooms = ref([]), plans = ref([]), terms = ref([]);
     const editingPlanId = ref(null), activeYear = ref(null), loading = ref(true);
     const selectedGroupId = ref(null), selectedTermId = ref(null), filterGroupSearch = ref('');
     const emptyForm = () => ({ group_id: null, term_id: null, subject_name: '', total_hours: null, max_weekly_hours: 4, teacher_id: null, teacher2_id: null, teacher_hours: null, teacher2_hours: null, room_name: null, room2_name: null, auto_schedule: true, requires_room: true });
@@ -9,7 +9,6 @@ createApp({ render: window.elunaviRenders["admin.html"], setup() {
     watch(() => form.value.room_name, roomName => { if (form.value.room2_name === roomName) form.value.room2_name = null; });
     watch(() => form.value.requires_room, requiresRoom => { if (!requiresRoom) { form.value.room_name = null; form.value.room2_name = null; } });
     const errorMessage = ref('');
-    const fetchAudit = async () => { const response = await fetch('/audit-logs?limit=100'); if (response.ok) auditLogs.value = await response.json(); };
     const fetchData = async () => {
         loading.value = true;
         plans.value = [];
@@ -35,7 +34,7 @@ createApp({ render: window.elunaviRenders["admin.html"], setup() {
             loading.value = false;
         }
     };
-    onMounted(async () => { await fetchData(); await fetchAudit(); });
+    onMounted(fetchData);
     const getGroupNumber = id => groups.value.find(g => g.id === id)?.number || id;
     const getTeacherName = id => teachers.value.find(t => t.id === id)?.name || id;
     const termsForForm = Vue.computed(() => terms.value.filter(term => Number(term.group_id) === Number(form.value.group_id)));
@@ -71,5 +70,5 @@ createApp({ render: window.elunaviRenders["admin.html"], setup() {
             errorMessage.value = 'Ошибка связи с сервером';
         }
     };
-    return { activeYear, loading, groups, subjects, teachers, rooms, availableSecondRooms, plans, terms, auditLogs, form, editingPlanId, errorMessage, selectedGroupId, selectedTermId, filterGroupSearch, filteredGroups, availableFilterTerms, filteredPlans, termsForForm, getTermName, formatDate, formatDateTime, savePlan, editPlan, resetForm, deletePlan, getGroupNumber, getTeacherName, fetchAudit };
+    return { activeYear, loading, groups, subjects, teachers, rooms, availableSecondRooms, plans, terms, form, editingPlanId, errorMessage, selectedGroupId, selectedTermId, filterGroupSearch, filteredGroups, availableFilterTerms, filteredPlans, termsForForm, getTermName, formatDate, savePlan, editPlan, resetForm, deletePlan, getGroupNumber, getTeacherName };
 } }).component('searchable-select', SearchableSelect).mount('#app');

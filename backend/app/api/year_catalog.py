@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from .. import database, models
 from ..security import require_admin
-from ..services.year_catalog import RESOURCE_MODELS, ResourceKind, referenced_resources
+from ..services.year_catalog import RESOURCE_MODELS, ResourceKind, referenced_resources, require_active_catalog_year
 
 router = APIRouter(prefix="/academic-years/{year_id}/catalog")
 
@@ -19,10 +19,12 @@ class CatalogSelection(BaseModel):
 
 @router.post("/{kind}", status_code=204)
 def add_year_resources(year_id: int, kind: ResourceKind, selection: CatalogSelection,
-                       _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+                       active_only: bool = False, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     db.connection().execute(text("BEGIN IMMEDIATE"))
     if db.get(models.AcademicYear, year_id) is None:
         raise HTTPException(status_code=404, detail="Учебный год не найден.")
+    if active_only:
+        require_active_catalog_year(db, year_id)
     model = RESOURCE_MODELS[kind]
     ids = sorted(set(selection.ids))
     existing = db.scalars(select(model.id).where(model.id.in_(ids))).all()
