@@ -1978,6 +1978,37 @@ class ScheduleSystemTests(unittest.TestCase):
         self.db.expire_all()
         self.assertIsNone(self.db.get(models.Group, group_id))
 
+    def test_catalog_group_deletion_preserves_standalone_calendar_records(self):
+        year = models.AcademicYear(
+            name="2026-2027", start_date=date(2026, 9, 1), end_date=date(2027, 8, 31), is_active=True,
+        )
+        common_hour = models.CuratorHour(day_of_week=2, time_slot=4)
+        groups = [models.Group(number=number, course=1) for number in (691, 692, 693)]
+        self.db.add_all([year, common_hour, *groups])
+        self.db.flush()
+        records = [
+            models.ArchivedWeek(
+                group_id=groups[0].id, academic_year_id=year.id, week_number=1, is_archived=True,
+            ),
+            models.CuratorHour(group_id=groups[1].id, day_of_week=2, time_slot=4),
+            models.GroupCuratorHourOverride(
+                group_id=groups[2].id, curator_hour_id=common_hour.id,
+                schedule_date=date(2026, 9, 1), is_hidden=True,
+            ),
+        ]
+        self.db.add_all(records)
+        self.db.commit()
+
+        for group, record in zip(groups, records, strict=True):
+            model, row_id, group_id = type(record), record.id, group.id
+            with self.subTest(calendar_record=model.__name__):
+                response = self.client.delete(f"/groups/{group_id}")
+                self.assertEqual(response.status_code, 409, response.text)
+                self.assertIn("Группа используется в календаре", response.json()["detail"])
+                self.db.expire_all()
+                self.assertIsNotNone(self.db.get(models.Group, group_id))
+                self.assertEqual(self.db.get(model, row_id).group_id, group_id)
+
     def test_catalog_group_deletion_reports_linked_generation_rule(self):
         group = models.Group(number=691, course=1, semester_weeks=20)
         self.db.add(group)
@@ -2409,16 +2440,25 @@ class ScheduleSystemTests(unittest.TestCase):
         first = self.client.put(path, json=[slot])
         self.assertEqual(first.status_code, 200, first.text)
         original = first.json()[0]
-        self.db.add(models.GroupCuratorHourOverride(
-            group_id=item.group.id, curator_hour_id=original["id"], schedule_date=date(2026, 9, 1),
-        ))
+        override = models.GroupCuratorHourOverride(
+            group_id=item.group.id, curator_hour_id=original["id"],
+            schedule_date=date(2026, 9, 1), is_hidden=True,
+        )
+        self.db.add(override)
         self.db.commit()
+        override_id = override.id
 
         unchanged = self.client.put(path, json=[slot]).json()
         self.assertEqual(unchanged, [original])
         self.assertEqual(self.client.put(path, json=[slot, slot]).status_code, 409)
         self.assertEqual(self.client.put(path, json=[{**slot, "time_slot": 6}]).status_code, 409)
         self.assertEqual(self.client.get("/curator-hours/").json(), [original])
+        self.db.expire_all()
+        saved_override = self.db.get(models.GroupCuratorHourOverride, override_id)
+        self.assertIsNotNone(saved_override)
+        self.assertEqual(saved_override.curator_hour_id, original["id"])
+        self.assertEqual(saved_override.schedule_date, date(2026, 9, 1))
+        self.assertTrue(saved_override.is_hidden)
 
     def test_previous_curator_override_does_not_attach_resources_to_the_new_year(self):
         item = self.fixture(with_plan=False)
