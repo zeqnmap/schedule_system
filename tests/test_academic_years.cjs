@@ -413,3 +413,45 @@ test('College base creates a group without adding it to any year', async t => {
   assert.ok(requests.includes('/groups/?create_term=false'));
   assert.ok(requests.every(url => !url.includes('academic_year_id') && !url.startsWith('/academic-years/')));
 });
+
+test('teacher picker ignores an earlier catalog response after being closed and reopened', async t => {
+  const pending = [];
+  const currentTeacher = { id: 21, name: 'Уже в году' };
+  const window = mountPage(t, 'teachers', async url => {
+    if (url === '/academic-years/') return respond(years);
+    if (url === '/teachers/?academic_year_id=8') return respond([currentTeacher]);
+    if (url === '/teachers/') return new Promise(resolve => pending.push(resolve));
+    return respond([]);
+  }, window => {
+    window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    window.HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+      this.dispatchEvent(new window.Event('close'));
+    };
+  });
+  await wait();
+
+  const { document } = window;
+  const dialog = document.querySelector('dialog.teacher-picker');
+  const open = [...document.querySelectorAll('button')]
+    .find(button => button.textContent.trim() === 'Добавить из базы');
+  open.click();
+  await wait();
+  assert.equal(pending.length, 1);
+  assert.match(dialog.textContent, /Загружаем преподавателей/);
+  [...dialog.querySelectorAll('button')].find(button => button.textContent.trim() === 'Отмена').click();
+  await wait();
+  assert.equal(document.activeElement, open);
+  open.click();
+  await wait();
+  assert.equal(pending.length, 2);
+
+  const stillAvailable = { id: 22, name: 'Доступный преподаватель' };
+  pending[1](respond([currentTeacher, stillAvailable]));
+  await wait();
+  const options = () => [...dialog.querySelectorAll('option')].map(option => option.value);
+  assert.deepEqual(options(), ['', String(stillAvailable.id)]);
+  pending[0](respond([{ id: 23, name: 'Устаревший ответ' }]));
+  await wait();
+  assert.deepEqual(options(), ['', String(stillAvailable.id)]);
+});

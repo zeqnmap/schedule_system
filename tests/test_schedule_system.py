@@ -1391,6 +1391,35 @@ class ScheduleSystemTests(unittest.TestCase):
         denied = self.client.post("/subjects/", json={"name": "Математика"})
         self.assertEqual(denied.status_code, 403)
 
+    def test_page_access_matches_owner_admin_and_reader_roles(self):
+        accounts = {
+            role: models.User(login=f"page-access-{role}", password_hash="unused", role=role, is_active=True)
+            for role in ("owner", "admin", "user")
+        }
+        self.db.add_all(accounts.values())
+        self.db.commit()
+        admin_pages = (
+            "groups_subjects", "academic_years", "teachers", "admin", "progress",
+            "algorithm_settings", "college_catalog", "vedomost", "audit",
+        )
+        with TestClient(main.app, follow_redirects=False) as client:
+            for role, account in accounts.items():
+                client.cookies.set("schedule_session", self.session_token(account.id))
+                with self.subTest(role=role):
+                    self.assertEqual(client.get("/html/index.html").status_code, 200)
+                    self.assertEqual(client.get("/academic-years/").status_code, 200)
+                    legacy = client.get("/index.html")
+                    self.assertEqual(legacy.status_code, 307)
+                    self.assertEqual(legacy.headers["location"], "/html/index.html")
+                    self.assertEqual(
+                        client.get("/html/users.html").status_code, 200 if role == "owner" else 307,
+                    )
+                    for page in admin_pages:
+                        response = client.get(f"/html/{page}.html")
+                        self.assertEqual(response.status_code, 307 if role == "user" else 200, page)
+                        if role == "user":
+                            self.assertEqual(response.headers["location"], "/", page)
+
     def test_reference_and_course_plan_crud(self):
         item = self.fixture(with_plan=False)
         room = self.client.post("/rooms/", json={"name": "102"})
@@ -1546,6 +1575,59 @@ class ScheduleSystemTests(unittest.TestCase):
 
         self.assertEqual(self.client.delete(f"{prefix}/groups/{new_group_id}").status_code, 204)
         self.assertEqual(self.client.delete(f"/academic-years/{new_year}").status_code, 204)
+
+    def test_catalog_batch_validates_every_id_before_attaching_any_resource(self):
+        item = self.fixture()
+        subject = models.Subject(name=item.plan.subject_name)
+        later = models.AcademicYear(
+            name="2027-2028", start_date=date(2027, 9, 1), end_date=date(2028, 8, 31), is_active=False,
+        )
+        self.db.add_all([subject, later])
+        self.db.commit()
+        for kind, resource in (
+            ("groups", item.group), ("teachers", item.teacher), ("rooms", item.room), ("subjects", subject),
+        ):
+            catalog = f"/academic-years/{later.id}/catalog/{kind}"
+            for ids, status in (([], 422), ([resource.id, 0], 422), ([resource.id, 99999], 404)):
+                with self.subTest(kind=kind, ids=ids):
+                    response = self.client.post(catalog, json={"ids": ids})
+                    self.assertEqual(response.status_code, status, response.text)
+                    self.assertEqual(self.client.get(f"/{kind}/", params={"academic_year_id": later.id}).json(), [])
+
+    def test_catalog_teacher_keeps_id_in_year_and_plan_until_last_assignment_is_removed(self):
+        item = self.fixture(with_plan=False)
+        new_teacher = self.client.post("/teachers/", json={"name": "Проверка привязки преподавателя"})
+        self.assertEqual(new_teacher.status_code, 200, new_teacher.text)
+        teacher_id = new_teacher.json()["id"]
+        year_params = {"academic_year_id": item.year.id}
+        catalog_path = f"/academic-years/{item.year.id}/catalog/teachers"
+
+        def teacher_ids(params=None):
+            response = self.client.get("/teachers/", params=params)
+            self.assertEqual(response.status_code, 200, response.text)
+            return [row["id"] for row in response.json()]
+
+        self.assertIn(teacher_id, teacher_ids())
+        self.assertNotIn(teacher_id, teacher_ids(year_params))
+        attached = self.client.post(catalog_path, params={"active_only": "true"}, json={"ids": [teacher_id]})
+        self.assertEqual(attached.status_code, 204, attached.text)
+        self.assertIn(teacher_id, teacher_ids(year_params))
+
+        plan = self.client.post("/course_plans/", json={
+            "subject_name": "Проверка привязки", "total_hours": 6, "max_weekly_hours": 4,
+            "teacher_id": teacher_id, "group_id": item.group.id, "term_id": item.term.id,
+        })
+        self.assertEqual(plan.status_code, 200, plan.text)
+        plan_id = plan.json()["id"]
+        self.assertEqual(plan.json()["teacher_id"], teacher_id)
+        self.assertEqual(self.client.delete(f"{catalog_path}/{teacher_id}").status_code, 409)
+        self.assertEqual(self.client.get("/course_plans/", params=year_params).json()[0]["teacher_id"], teacher_id)
+
+        self.assertEqual(self.client.delete(f"/course_plans/{plan_id}").status_code, 200)
+        detached = self.client.delete(f"{catalog_path}/{teacher_id}")
+        self.assertEqual(detached.status_code, 204, detached.text)
+        self.assertNotIn(teacher_id, teacher_ids(year_params))
+        self.assertIn(teacher_id, teacher_ids())
 
     def test_viewing_another_year_leaves_the_active_year_unchanged(self):
         item = self.fixture(with_plan=False)
@@ -2984,6 +3066,10 @@ class ScheduleSystemTests(unittest.TestCase):
                     job_id = controller.get('/generation-jobs?limit=1').json()[0]['id']
                     job = controller.get(f'/generation-jobs/{job_id}').json()
                     self.assertEqual(job['status'], 'running')
+                    for path in ("/generate_schedule/", "/generate_schedule/stream"):
+                        duplicate = controller.post(path)
+                        self.assertEqual(duplicate.status_code, 409, duplicate.text)
+                    self.assertEqual([row["id"] for row in controller.get("/generation-jobs").json()], [job_id])
                     response = controller.post(f"/generation-jobs/{job['id']}/cancel")
                     self.assertEqual(response.status_code, 200, response.text)
                     self.assertTrue(response.json()['cancel_requested'])
@@ -3135,6 +3221,31 @@ class ScheduleSystemTests(unittest.TestCase):
         result = self.client.post("/schedule/generated-delete", json={**payload, "preview_token": fresh["preview_token"]})
         self.assertEqual(result.json()["deleted"], 1)
         self.assertEqual({row.subject_name for row in self.db.query(models.ScheduleEntry)}, {"Outside", "Other group"})
+
+    def test_archive_added_after_deletion_preview_prevents_deletion(self):
+        item = self.fixture(with_plan=False)
+        row = models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=item.year.id,
+            week_number=1, day_of_week=2, time_slot=1, schedule_date=date(2026, 9, 1),
+            subject_name="Проверка предварительного просмотра", is_generated=True,
+        )
+        self.db.add(row)
+        self.db.get(models.User, 1).password_hash = security.hash_password("delete-pass")
+        self.db.commit()
+        scope = {"academic_year_id": item.year.id, "group_ids": [item.group.id], "term_number": 1}
+        preview = self.client.post("/schedule/generated-delete/preview", json=scope)
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertEqual(preview.json()["deletable"], 1)
+
+        self.db.add(models.ArchivedWeek(
+            group_id=item.group.id, academic_year_id=item.year.id, week_number=1, is_archived=True,
+        ))
+        self.db.commit()
+        payload = {**scope, "password": "delete-pass", "preview_token": preview.json()["preview_token"]}
+        response = self.client.post("/schedule/generated-delete", json=payload)
+        self.assertEqual(response.status_code, 409, response.text)
+        self.db.expire_all()
+        self.assertIsNotNone(self.db.get(models.ScheduleEntry, row.id))
 
     def test_schedule_deletion_preserves_archived_weeks_and_locked_periods(self):
         item = self.fixture(with_plan=False)
@@ -3355,6 +3466,61 @@ class ScheduleSystemTests(unittest.TestCase):
         allowed = self.client.get("/export/schedule.pdf", params={"week_number": 1, "academic_year_id": item.year.id})
         self.assertEqual(allowed.status_code, 200)
         self.assertEqual(allowed.headers["content-type"], "application/pdf")
+
+    def test_hours_statement_rejects_missing_resources_and_reversed_periods(self):
+        item = self.fixture()
+        period = {"start_date": "2026-09-01", "end_date": "2026-09-02", "academic_year_id": item.year.id}
+        for path, key, identifier in (
+            ("/export/hours-statement.pdf", "group_id", item.group.id),
+            ("/export/teacher-hours-statement.pdf", "teacher_id", item.teacher.id),
+        ):
+            cases = (
+                ("missing resource", {key: 99999}, 404),
+                ("missing year", {"academic_year_id": 99999}, 404),
+                ("reversed period", {"end_date": "2026-08-31"}, 400),
+                ("invalid date", {"end_date": "2026-09-31"}, 422),
+            )
+            for case, overrides, expected in cases:
+                with self.subTest(path=path, case=case):
+                    response = self.client.get(path, params={**period, key: identifier, **overrides})
+                    self.assertEqual(response.status_code, expected, response.text)
+                    self.assertTrue(response.headers["content-type"].startswith("application/json"))
+
+    def test_hours_statements_include_both_period_boundaries_and_exclude_outside_lessons(self):
+        item = self.fixture()
+        second_teacher = models.Teacher(name="Второй преподаватель")
+        self.db.add(second_teacher)
+        self.db.flush()
+        item.plan.teacher2_id = second_teacher.id
+        self.db.add_all([
+            models.ScheduleEntry(
+                group_id=item.group.id, academic_year_id=item.year.id, term_id=item.term.id, plan_id=item.plan.id,
+                subject_name=item.plan.subject_name, teacher_id=item.teacher.id, teacher2_id=second_teacher.id,
+                schedule_date=date(2026, 9, day), week_number=1, day_of_week=day + 1, time_slot=1,
+            )
+            for day in (1, 2, 3, 4)
+        ])
+        self.db.commit()
+        params = {"start_date": "2026-09-02", "end_date": "2026-09-03", "academic_year_id": item.year.id}
+        for path, selection in (
+            ("/export/hours-statement.pdf", {"group_id": item.group.id}),
+            ("/export/teacher-hours-statement.pdf", {"teacher_id": second_teacher.id}),
+        ):
+            with self.subTest(path=path), patch.object(hours_pdf, "Table", wraps=hours_pdf.Table) as table:
+                response = self.client.get(path, params={**params, **selection})
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.headers["content-disposition"].startswith("attachment;"))
+                self.assertTrue(response.content.startswith(b"%PDF-"))
+                pages = PdfReader(io.BytesIO(response.content)).pages
+                self.assertEqual(len(pages), 1)
+                self.assertIn("02.09.2026", pages[0].extract_text())
+                self.assertIn("03.09.2026", pages[0].extract_text())
+                rows = table.call_args.args[0]
+                if "group_id" in selection:
+                    self.assertEqual(rows[0][3:5], ["2", "3"])
+                    self.assertEqual(rows[1][3:6], ["1", "1", "2"])
+                else:
+                    self.assertEqual(next(row for row in rows if row[0] == "Всего"), ["Всего", 2, 2])
 
     def test_schedule_pdf_downloads_include_empty_grid_slots(self):
         item = self.fixture()
