@@ -4,7 +4,7 @@ from datetime import timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import text
+from sqlalchemy import delete, text
 from sqlalchemy.orm import Session
 
 from .. import database, models, schemas
@@ -142,14 +142,17 @@ def delete_group(group_id: int, _: models.User = Depends(require_admin), db: Ses
     if db.query(models.AlgorithmRule.id).filter_by(group_id=group_id).first():
         raise HTTPException(status_code=409, detail="Сначала уберите правило для этой группы")
     calendar_records = (
-        models.GroupTerm, models.GroupBreakDay, models.ArchivedWeek,
+        models.GroupTerm, models.GroupBreakDay,
         models.CuratorHour, models.GroupCuratorHourOverride,
     )
-    if any(db.query(model.id).filter_by(group_id=group_id).first() for model in calendar_records):
+    archives = models.ArchivedWeek
+    locked_week = db.query(archives.id).filter_by(group_id=group_id, is_archived=True).first()
+    if locked_week or any(db.query(model.id).filter_by(group_id=group_id).first() for model in calendar_records):
         raise HTTPException(
             status_code=409,
             detail="Группа используется в календаре. Сначала уберите её семестры, перерывы, архивные недели или кураторские часы.",
         )
+    db.execute(delete(archives).where(archives.group_id == group_id, archives.is_archived.is_not(True)))
     db.delete(group)
     db.commit()
     return {"ok": True}

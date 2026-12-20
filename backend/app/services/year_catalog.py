@@ -29,22 +29,24 @@ def catalog_links(kind: ResourceKind, year_id: int):
     return select(table.c.resource_id).where(table.c.academic_year_id == year_id)
 
 
-def referenced_resources(kind: ResourceKind, year_id: int):
+def referenced_resources(kind: ResourceKind, year_id: int, *, include_archives: bool = True):
     """Keep earlier years usable through their existing calendar and work records."""
     plan, entry = models.CoursePlan, models.ScheduleEntry
     plan_scope = in_academic_year(plan, year_id)
     entry_scope = in_academic_year(entry, year_id)
 
     if kind == "groups":
-        return union_all(
+        sources = [
             select(models.GroupTerm.group_id).where(models.GroupTerm.academic_year_id == year_id),
             select(models.GroupBreakDay.group_id).where(models.GroupBreakDay.academic_year_id == year_id),
-            select(models.ArchivedWeek.group_id).where(
-                models.ArchivedWeek.academic_year_id == year_id, models.ArchivedWeek.is_archived.is_(True),
-            ),
             select(plan.group_id).where(plan_scope),
             select(entry.group_id).where(entry_scope),
-        )
+        ]
+        if include_archives:
+            sources.append(select(models.ArchivedWeek.group_id).where(
+                models.ArchivedWeek.academic_year_id == year_id, models.ArchivedWeek.is_archived.is_(True),
+            ))
+        return union_all(*sources)
 
     if kind == "subjects":
         subject = models.Subject
@@ -91,9 +93,9 @@ def referenced_resources(kind: ResourceKind, year_id: int):
     return select(room.id).where(or_(room.name.in_(room_names), room.id.in_(assigned_rooms)))
 
 
-def year_resource_ids(kind: ResourceKind, year_id: int):
+def year_resource_ids(kind: ResourceKind, year_id: int, *, include_archives: bool = True):
     # A compound reference query needs its own SELECT when added to another UNION.
-    references = referenced_resources(kind, year_id).subquery()
+    references = referenced_resources(kind, year_id, include_archives=include_archives).subquery()
     return union_all(catalog_links(kind, year_id), select(references))
 
 

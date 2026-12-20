@@ -215,13 +215,33 @@ createApp({ render: window.elunaviRenders["teachers.html"],
             editingTeacherId.value = null;
             newTeacher.value = { name: '', room_id: null, max_hours_per_week: 30, working_days: [...defaultWorkingDays] };
         };
-        const deleteTeacher = async id => {
-            if (!activeYear.value || !confirm('Убрать преподавателя из учебного года?')) return;
+        const mutateTeacherYear = async (year, path, method, data, onSuccess) => {
+            if (formBusy.value) return;
+            formBusy.value = true;
             errorMessage.value = '';
-            const response = await fetch(`/academic-years/${activeYear.value.id}/catalog/teachers/${id}`, { method: 'DELETE' });
-            if (!response.ok) { errorMessage.value = (await response.json().catch(() => ({}))).detail || 'Не удалось убрать преподавателя'; return; }
-            if (editingTeacherId.value === id) resetTeacherForm();
-            await fetchData();
+            try {
+                await checkTeacherYear(year);
+                try {
+                    await catalogRequest(path, method, data);
+                } catch (reason) {
+                    if (reason.status === 409) await checkTeacherYear(year);
+                    throw reason;
+                }
+                onSuccess?.();
+                await fetchData();
+            } catch (reason) {
+                if (activeYear.value?.id !== year.id) closeVacationEditor();
+                errorMessage.value = reason.message;
+            } finally {
+                formBusy.value = false;
+            }
+        };
+        const deleteTeacher = async id => {
+            const year = activeYear.value;
+            if (!year || formBusy.value || !confirm('Убрать преподавателя из учебного года?')) return;
+            await mutateTeacherYear(year, `/academic-years/${year.id}/catalog/teachers/${id}?active_only=true`, 'DELETE', undefined, () => {
+                if (editingTeacherId.value === id) resetTeacherForm();
+            });
         };
         const openVacationEditor = teacher => {
             vacationEditorId.value = teacher.id;
@@ -231,12 +251,16 @@ createApp({ render: window.elunaviRenders["teachers.html"],
         const closeVacationEditor = () => { vacationEditorId.value = null; vacationForm.value = { start_date: '', end_date: '' }; };
         const teacherVacations = teacher => vacations.value.filter(vacation => vacation.teacher_id === teacher.id);
         const saveVacation = async teacher => {
-            if (!activeYear.value || !vacationForm.value.start_date || !vacationForm.value.end_date) return;
-            const response = await fetch('/teacher-vacations/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ teacher_id: teacher.id, academic_year_id: activeYear.value.id, ...vacationForm.value }) });
-            if (!response.ok) { errorMessage.value = (await response.json().catch(() => ({}))).detail || 'Не удалось сохранить отпуск'; return; }
-            closeVacationEditor(); await fetchData();
+            const year = activeYear.value;
+            if (!year || !vacationForm.value.start_date || !vacationForm.value.end_date) return;
+            const data = { teacher_id: teacher.id, academic_year_id: year.id, ...vacationForm.value };
+            await mutateTeacherYear(year, '/teacher-vacations/?active_only=true', 'POST', data, closeVacationEditor);
         };
-        const deleteVacation = async id => { const response = await fetch(`/teacher-vacations/${id}`, { method: 'DELETE' }); if (response.ok) await fetchData(); };
+        const deleteVacation = async id => {
+            const year = activeYear.value;
+            if (!year) return;
+            await mutateTeacherYear(year, `/teacher-vacations/${id}?active_only=true`, 'DELETE');
+        };
         const selectVacationDate = day => { if (!day || day.outside) return; if (!vacationForm.value.start_date || vacationForm.value.end_date) { vacationForm.value = { start_date: day.value, end_date: '' }; return; } vacationForm.value.end_date = day.value >= vacationForm.value.start_date ? day.value : vacationForm.value.start_date; vacationForm.value.start_date = day.value >= vacationForm.value.start_date ? vacationForm.value.start_date : day.value; };
         const previousVacationMonth = () => { const value = selectedVacationMonth.value; vacationMonth.value = localDate(new Date(value.getFullYear(), value.getMonth() - 1, 1)).slice(0, 7); };
         const nextVacationMonth = () => { const value = selectedVacationMonth.value; vacationMonth.value = localDate(new Date(value.getFullYear(), value.getMonth() + 1, 1)).slice(0, 7); };

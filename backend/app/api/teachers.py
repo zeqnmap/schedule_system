@@ -96,11 +96,24 @@ def read_teacher_vacations(teacher_id: Optional[int] = None, academic_year_id: O
 
 
 @router.post("/teacher-vacations/", response_model=schemas.TeacherVacationOut)
-def create_teacher_vacation(data: schemas.TeacherVacationCreate, response: Response, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+def create_teacher_vacation(data: schemas.TeacherVacationCreate, response: Response, active_only: bool = False,
+                            _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    db.connection().execute(text("BEGIN IMMEDIATE"))
+    if active_only:
+        require_active_catalog_year(db, data.academic_year_id)
     if data.end_date < data.start_date:
         raise HTTPException(status_code=400, detail="Дата окончания отпуска раньше даты начала")
-    if not db.query(models.Teacher).filter_by(id=data.teacher_id).first() or not db.query(models.AcademicYear).filter_by(id=data.academic_year_id).first():
+    year = db.get(models.AcademicYear, data.academic_year_id)
+    if year is None or db.get(models.Teacher, data.teacher_id) is None:
         raise HTTPException(status_code=404, detail="Преподаватель или учебный год не найден")
+    if active_only:
+        if data.start_date < year.start_date or data.end_date > year.end_date:
+            raise HTTPException(status_code=400, detail="Даты отпуска должны быть в пределах учебного года")
+        teacher = models.Teacher
+        if not db.query(teacher.id).filter(
+            teacher.id == data.teacher_id, teacher.id.in_(year_resource_ids("teachers", year.id)),
+        ).first():
+            raise HTTPException(status_code=409, detail="Преподаватель не входит в активный учебный год")
     vacation = models.TeacherVacation(**data.model_dump())
     db.add(vacation)
     removed = remove_entries_for_dates(db, data.academic_year_id, data.start_date, data.end_date, data.teacher_id)
@@ -109,10 +122,14 @@ def create_teacher_vacation(data: schemas.TeacherVacationCreate, response: Respo
 
 
 @router.delete("/teacher-vacations/{vacation_id}")
-def delete_teacher_vacation(vacation_id: int, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
-    vacation = db.query(models.TeacherVacation).filter_by(id=vacation_id).first()
+def delete_teacher_vacation(vacation_id: int, active_only: bool = False,
+                            _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    db.connection().execute(text("BEGIN IMMEDIATE"))
+    vacation = db.get(models.TeacherVacation, vacation_id)
     if not vacation:
         raise HTTPException(status_code=404, detail="Период отпуска не найден")
+    if active_only:
+        require_active_catalog_year(db, vacation.academic_year_id)
     db.delete(vacation); db.commit()
     return {"ok": True}
 

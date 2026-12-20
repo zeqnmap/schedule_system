@@ -33,7 +33,7 @@ def ensure_week_editable(group_id: int, week_number: int, academic_year_id: Opti
     if academic_year_id is None:
         raise HTTPException(status_code=400, detail="Для изменения расписания укажите учебный год")
     record = db.query(models.ArchivedWeek).filter_by(
-        group_id=group_id, week_number=week_number, academic_year_id=academic_year_id
+        group_id=group_id, week_number=week_number, academic_year_id=academic_year_id, is_archived=True
     ).first()
     if record and record.is_archived:
         raise HTTPException(status_code=423, detail="Эта неделя заблокирована для изменений")

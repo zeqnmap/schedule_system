@@ -503,3 +503,65 @@ test('teacher picker ignores an earlier catalog response after being closed and 
   await wait();
   assert.deepEqual(options(), ['', String(stillAvailable.id)]);
 });
+
+test('teacher removal and vacation changes require the year to remain active', async t => {
+  const cases = [
+    { action: 'remove teacher', method: 'DELETE', path: '/academic-years/8/catalog/teachers/31' },
+    { action: 'save vacation', method: 'POST', path: '/teacher-vacations/' },
+    { action: 'delete vacation', method: 'DELETE', path: '/teacher-vacations/41' },
+  ];
+  for (const { action, method, path } of cases) {
+    for (const switchDuringRequest of [false, true]) {
+      await t.test(action + (switchDuringRequest ? ' during request' : ' before submitting'), async t => {
+        let activeYearId = 8;
+        const writes = [];
+        const teacher = { id: 31, name: 'Тестовый преподаватель' };
+        const window = mountPage(t, 'teachers', async (url, options) => {
+          if (options?.method) {
+            writes.push({ url, method: options.method, body: options.body && JSON.parse(options.body) });
+            activeYearId = 7;
+            return { ok: false, status: 409, json: async () => ({ detail: 'Активный год изменился.' }) };
+          }
+          if (url === '/academic-years/') return respond(years.map(year => ({ ...year, is_active: year.id === activeYearId })));
+          if (url.startsWith('/teachers/?')) return respond([teacher]);
+          if (url === '/teacher-vacations/?academic_year_id=8' && action === 'delete vacation') {
+            return respond([{ id: 41, teacher_id: teacher.id, start_date: '2026-09-02', end_date: '2026-09-03' }]);
+          }
+          return respond([]);
+        }, window => { window.confirm = () => true; });
+        await wait();
+
+        const { document } = window;
+        const panel = document.querySelector('.teacher-vacation-panel');
+        let control;
+        if (action === 'remove teacher') {
+          control = document.querySelector('[aria-label="Убрать из учебного года"]');
+        } else if (action === 'delete vacation') {
+          control = [...panel.querySelectorAll('button')].find(button => button.textContent.trim() === 'Удалить');
+        } else {
+          panel.querySelector('button').click();
+          await wait();
+          panel.querySelector('[aria-label="02.09.2026"]').click();
+          await wait();
+          panel.querySelector('[aria-label="03.09.2026"]').click();
+          await wait();
+          control = [...panel.querySelectorAll('button')].find(button => button.textContent.trim() === 'Сохранить отпуск');
+        }
+        assert.ok(control);
+        if (!switchDuringRequest) activeYearId = 7;
+        control.click();
+        await wait();
+
+        assert.match(document.querySelector('#app').textContent, /Активный год изменился на «2025–2026»/);
+        if (switchDuringRequest) {
+          assert.equal(writes.length, 1);
+          assert.equal(writes[0].url, path + '?active_only=true');
+          assert.equal(writes[0].method, method);
+          if (method === 'POST') assert.equal(writes[0].body.academic_year_id, 8);
+        } else {
+          assert.deepEqual(writes, []);
+        }
+      });
+    }
+  }
+});

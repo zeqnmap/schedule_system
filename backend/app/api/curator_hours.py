@@ -8,7 +8,7 @@ from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 
 from .. import database, models, schemas
-from ..data_access import common_curator_hour_filter, group_has_classes_on_date
+from ..data_access import common_curator_hour_filter, entries_in_date_range, group_has_classes_on_date
 from ..security import require_admin, require_user
 from ..services.academic_calendar import calendar_week_for_date, ensure_week_editable
 from ..services.schedule_entries import is_teacher_on_date_vacation, teacher_works_on_day
@@ -50,13 +50,12 @@ def validate_curator_override_conflicts(
     all_group_ids = [group_id for group_id, in all_group_ids]
     normalized_room = room_name.strip() if room_name else None
 
+    year = db.get(models.AcademicYear, academic_year_id)
+    day_entries = entries_in_date_range(db, year, schedule_date, schedule_date)
+
     for offset in range(hour.duration):
         slot = hour.time_slot + offset
-        entries = db.query(models.ScheduleEntry).filter(
-            models.ScheduleEntry.academic_year_id == academic_year_id,
-            models.ScheduleEntry.schedule_date == schedule_date,
-            models.ScheduleEntry.time_slot == slot,
-        ).all()
+        entries = day_entries.filter(models.ScheduleEntry.time_slot == slot).all()
         if teacher_id and any(teacher_id in {entry.teacher_id, entry.teacher2_id} for entry in entries):
             raise HTTPException(status_code=409, detail="Преподаватель уже занят в этот день и урок")
         if normalized_room and normalized_room != "Без кабинета" and any(normalized_room in entry_room_names(entry) for entry in entries):

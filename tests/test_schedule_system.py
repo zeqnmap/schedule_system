@@ -1680,7 +1680,7 @@ class ScheduleSystemTests(unittest.TestCase):
             models.GroupTerm(group_id=item.group.id, term_number=1, name="Семестр", start_week=1, weeks=1),
             models.CoursePlan(group_id=item.group.id, subject_name="Математика"),
             models.ScheduleEntry(group_id=item.group.id, subject_name="Математика"),
-            models.ArchivedWeek(group_id=item.group.id, week_number=1, is_archived=False),
+            models.ArchivedWeek(group_id=item.group.id, week_number=1, is_archived=True),
             models.AcademicDayOff(day_date=day),
             models.GroupBreakDay(group_id=item.group.id, day_date=day),
             models.TeacherVacation(teacher_id=item.teacher.id, start_date=day, end_date=day),
@@ -1795,6 +1795,37 @@ class ScheduleSystemTests(unittest.TestCase):
         }).status_code, 404)
         self.assertEqual(self.client.delete(f"/academic-years/{item.year.id}/catalog/groups/{linked.id}").status_code, 204)
         self.assertEqual(groups(), {item.group.id})
+
+    def test_archive_all_does_not_propagate_locks_and_released_rows_allow_deletion(self):
+        item = self.fixture(with_plan=False)
+        stray = models.Group(number=999)
+        empty = models.AcademicYear(
+            name="2027-2028", start_date=date(2027, 9, 1), end_date=date(2028, 8, 31), is_active=False,
+        )
+        self.db.add_all([stray, empty])
+        self.db.flush()
+        self.db.add_all([
+            models.ArchivedWeek(group_id=stray.id, academic_year_id=item.year.id, week_number=2, is_archived=True),
+            models.ArchivedWeek(group_id=item.group.id, academic_year_id=empty.id, week_number=3, is_archived=False),
+            models.ArchivedWeek(group_id=stray.id, academic_year_id=item.year.id, week_number=3, is_archived=False),
+        ])
+        self.db.commit()
+
+        scope = {"academic_year_id": item.year.id, "week_number": 1}
+        self.assertEqual(self.client.post("/archived-weeks/toggle-all", json=scope).json()["archived_count"], 1)
+        self.assertEqual(self.db.query(models.ArchivedWeek).filter_by(group_id=stray.id, week_number=1).count(), 0)
+        self.assertFalse(self.client.post("/archived-weeks/toggle-all", json=scope).json()["is_archived"])
+        self.assertEqual(self.db.query(models.ArchivedWeek).filter_by(academic_year_id=item.year.id, week_number=1).count(), 0)
+
+        self.assertEqual(self.client.delete(f"/groups/{stray.id}").status_code, 409)
+        released = self.client.post("/archived-weeks/toggle", json={**scope, "group_id": stray.id, "week_number": 2})
+        self.assertEqual(released.json(), {"is_archived": False})
+        self.assertEqual(self.db.query(models.ArchivedWeek).filter_by(group_id=stray.id, week_number=2).count(), 0)
+        self.assertEqual(self.client.delete(f"/groups/{stray.id}").status_code, 200)
+        listed = self.client.get("/academic-years/").json()
+        self.assertTrue(next(year["can_delete"] for year in listed if year["id"] == empty.id))
+        self.assertEqual(self.client.delete(f"/academic-years/{empty.id}").status_code, 204)
+        self.assertEqual(self.db.query(models.ArchivedWeek).count(), 0)
 
     def test_owner_can_manage_users_but_not_delete_self(self):
         owner = models.User(login="owner", password_hash="unused", role="owner", is_active=True)
@@ -2190,6 +2221,27 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(created.status_code, 200, created.text)
         self.assertEqual([row["id"] for row in self.client.get(f"/teachers/?academic_year_id={later.id}").json()],
                          [created.json()["id"]])
+
+    def test_teacher_vacation_writes_reject_a_stale_year(self):
+        item = self.fixture()
+        later = models.AcademicYear(
+            name="2027-2028", start_date=date(2027, 9, 1), end_date=date(2028, 8, 31), is_active=False,
+        )
+        self.db.add(later)
+        self.db.commit()
+        path = "/teacher-vacations/"
+        payload = {"teacher_id": item.teacher.id, "academic_year_id": item.year.id,
+                   "start_date": "2026-09-02", "end_date": "2026-09-03"}
+        saved = self.client.post(path + "?active_only=true", json=payload)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        original = saved.json()
+        self.assertEqual(self.client.post(f"/academic-years/{later.id}/activate").status_code, 200)
+        self.assertEqual(self.client.post(path + "?active_only=true", json=payload).status_code, 409)
+        self.assertEqual(self.client.delete(f"{path}{original['id']}?active_only=true").status_code, 409)
+        self.assertEqual(self.client.get(path).json(), [original])
+        self.assertEqual(self.client.post(path + "?active_only=true", json={
+            **payload, "academic_year_id": later.id,
+        }).status_code, 400)
 
     def test_pydantic_rejects_out_of_range_schedule_coordinates(self):
         base = dict(week_number=1, day_of_week=1, time_slot=1, room_name="101", group_id=1, subject_name="Math")
@@ -2607,6 +2659,44 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(saved_override.schedule_date, date(2026, 9, 1))
         self.assertTrue(saved_override.is_hidden)
 
+    def test_term_only_lessons_block_calendar_changes_and_curator_overrides(self):
+        item = self.fixture()
+        other = models.Group(number=711)
+        self.db.add(other)
+        self.db.flush()
+        self.db.add(models.GroupTerm(
+            academic_year_id=item.year.id, group_id=other.id, term_number=1, name="Семестр",
+            start_week=1, weeks=1, start_date=item.term.start_date, end_date=item.term.end_date,
+        ))
+        hour = models.CuratorHour(day_of_week=2, time_slot=4, duration=1)
+        lesson = models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=None, schedule_date=None,
+            teacher_id=item.teacher.id, room_name=item.room.name,
+            week_number=1, day_of_week=2, time_slot=4, subject_name=item.plan.subject_name,
+        )
+        self.db.add_all([hour, lesson])
+        self.db.commit()
+        date_payload = {"academic_year_id": item.year.id, "day_date": "2026-09-01"}
+        for path, data in (
+            ("/academic-days-off/", date_payload),
+            ("/group-break-days/", {**date_payload, "group_id": item.group.id}),
+            ("/teacher-vacations/", {"academic_year_id": item.year.id, "teacher_id": item.teacher.id,
+                                    "start_date": "2026-09-01", "end_date": "2026-09-01"}),
+        ):
+            with self.subTest(path=path):
+                response = self.client.post(path, json=data)
+                self.assertEqual(response.status_code, 409, response.text)
+                self.assertIn("уже назначены занятия", response.json()["detail"])
+        path = f"/group-curator-hour-overrides/{other.id}/{hour.id}"
+        for resource in ({"teacher_id": item.teacher.id}, {"room_name": item.room.name}):
+            response = self.client.put(path, params={"academic_year_id": item.year.id}, json={
+                "schedule_date": "2026-09-01", **resource,
+            })
+            self.assertEqual(response.status_code, 409, response.text)
+            self.assertIn("уже занят", response.json()["detail"])
+        self.assertEqual(self.db.query(models.GroupCuratorHourOverride).count(), 0)
+        self.assertIsNotNone(self.db.get(models.ScheduleEntry, lesson.id))
+
     def test_previous_curator_override_does_not_attach_resources_to_the_new_year(self):
         item = self.fixture(with_plan=False)
         other_year = models.AcademicYear(name="2027-2028", start_date=date(2027, 9, 1),
@@ -2877,6 +2967,39 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertTrue(all(row.schedule_date in {date(2026, 9, 2), date(2026, 9, 3)}
                             and row.subject_name == item.plan.subject_name for row in generated))
         self.assertEqual(sorted(row.id for row in rows if not row.is_generated), sorted(preserved_ids))
+
+    def test_generation_reserves_teacher_and_room_from_term_only_lessons(self):
+        item = self.fixture()
+        other = models.Group(number=711)
+        self.db.add(other)
+        self.db.flush()
+        other_term = models.GroupTerm(
+            academic_year_id=item.year.id, group_id=other.id, term_number=1, name="Семестр",
+            start_week=1, weeks=1, start_date=item.term.start_date, end_date=item.term.end_date,
+        )
+        self.db.add(other_term)
+        self.db.flush()
+        entries = [
+            models.ScheduleEntry(
+                group_id=other.id, term_id=other_term.id, academic_year_id=None,
+                week_number=1, day_of_week=2, time_slot=slot, subject_name="Занятость другой группы",
+            )
+            for slot in range(1, solver.MAX_LESSONS_PER_DAY + 1)
+        ]
+        self.db.add_all(entries)
+        self.db.commit()
+        for resource, teacher, room in (("teacher", item.teacher.id, None), ("room", None, item.room.name)):
+            with self.subTest(resource=resource):
+                for entry in entries:
+                    entry.teacher_id, entry.room_name = teacher, room
+                self.db.commit()
+                response = self.client.post("/generate_schedule/", params={
+                    "academic_year_id": item.year.id, "group_ids": [item.group.id],
+                    "start_date": "2026-09-01", "end_date": "2026-09-01",
+                })
+                self.assertEqual(response.status_code, 400, response.text)
+                self.assertIn("не удалось поставить ни одного занятия", response.json()["detail"])
+                self.assertEqual(self.db.query(models.ScheduleEntry).count(), len(entries))
 
     def test_date_range_rechecks_manual_lessons_before_replacing_any_rows(self):
         item = self.fixture()
@@ -3706,6 +3829,32 @@ class ScheduleSystemTests(unittest.TestCase):
         content = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf.content)).pages)
         self.assertRegex(content, r"Гр\.\s+345\s+·\s+каб\.\s+101")
         self.assertRegex(content, r"Гр\.\s+711\s+·\s+каб\.\s+202")
+
+    def test_teacher_schedule_pdf_paginates_large_shared_lessons(self):
+        item = self.fixture()
+        for number in range(801, 809):
+            group = models.Group(number=number)
+            self.db.add(group)
+            self.db.flush()
+            self.db.add_all([
+                models.GroupTerm(
+                    academic_year_id=item.year.id, group_id=group.id, term_number=1, name="Семестр",
+                    start_week=1, weeks=1, start_date=item.term.start_date, end_date=item.term.end_date,
+                ),
+                models.ScheduleEntry(
+                    academic_year_id=item.year.id, group_id=group.id, teacher_id=item.teacher.id,
+                    subject_name="Большая общая пара по практической подготовке специалистов " * 7,
+                    room_name="101", day_of_week=2, week_number=1, time_slot=1,
+                ),
+            ])
+        self.db.commit()
+        response = self.client.get("/export/teachers.pdf", params={"academic_year_id": item.year.id, "day": 2})
+        self.assertEqual(response.status_code, 200)
+        pages = PdfReader(io.BytesIO(response.content)).pages
+        self.assertGreater(len(pages), 1)
+        content = " ".join(page.extract_text() for page in pages)
+        for number in range(801, 809):
+            self.assertRegex(content, rf"Гр\.\s+{number}\s+·\s+каб\.\s+101")
 
 
 if __name__ == "__main__":

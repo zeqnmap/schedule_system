@@ -19,11 +19,12 @@ router = APIRouter()
 def academic_year_is_deletable():
     year = models.AcademicYear
     dependent_models = (
-        models.GroupTerm, models.CoursePlan, models.ScheduleEntry, models.ArchivedWeek,
+        models.GroupTerm, models.CoursePlan, models.ScheduleEntry,
         models.AcademicDayOff, models.GroupBreakDay, models.TeacherVacation,
     )
     return and_(
         year.is_active.is_(False),
+        ~exists().where(models.ArchivedWeek.academic_year_id == year.id, models.ArchivedWeek.is_archived.is_(True)),
         *(~exists().where(model.academic_year_id == year.id) for model in dependent_models),
         *(~exists().where(table.c.academic_year_id == year.id) for table in models.YEAR_CATALOG_TABLES.values()),
     )
@@ -130,15 +131,19 @@ def activate_academic_year(year_id: int, _: models.User = Depends(require_admin)
 @router.delete("/academic-years/{year_id}", status_code=204)
 def delete_academic_year(year_id: int, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     year = models.AcademicYear
-    # Keep the eligibility check and the write in the same SQL statement.
+    archives = models.ArchivedWeek
+    # Keep released-lock cleanup and removal of the year in one transaction.
     statement = delete(year).where(year.id == year_id, academic_year_is_deletable()).returning(year.id)
     try:
+        db.execute(delete(archives).where(archives.academic_year_id == year_id, archives.is_archived.is_not(True)))
         deleted_id = db.execute(statement).scalar_one_or_none()
         if deleted_id is None:
             existing = db.get(year, year_id)
+            is_active = existing is not None and existing.is_active
+            db.rollback()
             if existing is None:
                 raise HTTPException(status_code=404, detail="Учебный год не найден.")
-            if existing.is_active:
+            if is_active:
                 raise HTTPException(status_code=409, detail="Активный учебный год удалить нельзя.")
             raise HTTPException(status_code=409, detail="В учебном году есть связанные данные.")
         db.commit()

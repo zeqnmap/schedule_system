@@ -19,11 +19,28 @@ def plan_scope(row):
 
 def in_academic_year(model, academic_year_id: int):
     """Include older records whose year is recorded on their term only."""
+    return in_academic_years(model, (academic_year_id,))
+
+
+def in_academic_years(model, year_ids):
     term = models.GroupTerm
-    terms = select(term.id).where(term.academic_year_id == academic_year_id)
+    terms = select(term.id).where(term.academic_year_id.in_(year_ids))
     return or_(
-        model.academic_year_id == academic_year_id,
+        model.academic_year_id.in_(year_ids),
         model.academic_year_id.is_(None) & model.term_id.in_(terms),
+    )
+
+
+def entries_in_date_range(db: Session, year: models.AcademicYear, start_date: date, end_date: date):
+    entry = models.ScheduleEntry
+    monday = year.start_date - timedelta(days=year.start_date.weekday())
+    day_offset = (entry.week_number - 1) * 7 + entry.day_of_week - 1
+    return db.query(entry).filter(
+        in_academic_year(entry, year.id),
+        or_(
+            entry.schedule_date.between(start_date, end_date),
+            entry.schedule_date.is_(None) & day_offset.between((start_date - monday).days, (end_date - monday).days),
+        ),
     )
 
 
@@ -67,19 +84,17 @@ def remove_entries_for_dates(
     teacher_id: Optional[int] = None,
     group_id: Optional[int] = None,
 ) -> int:
-    query = db.query(models.ScheduleEntry).filter(
-        models.ScheduleEntry.academic_year_id == academic_year_id,
-        models.ScheduleEntry.schedule_date >= start_date,
-        models.ScheduleEntry.schedule_date <= end_date,
-    )
+    year = db.get(models.AcademicYear, academic_year_id)
+    if year is None:
+        raise HTTPException(status_code=404, detail="Учебный год не найден")
+    query = entries_in_date_range(db, year, start_date, end_date)
     if teacher_id is not None:
         query = query.filter(or_(models.ScheduleEntry.teacher_id == teacher_id, models.ScheduleEntry.teacher2_id == teacher_id))
     if group_id is not None:
         query = query.filter(models.ScheduleEntry.group_id == group_id)
     if query.first():
         raise HTTPException(status_code=409, detail="На выбранные даты уже назначены занятия. Сначала перенесите или удалите их в расписании.")
-    year = db.query(models.AcademicYear).filter_by(id=academic_year_id).first()
-    if year and teacher_id is None:
+    if teacher_id is None:
         monday = year.start_date - timedelta(days=year.start_date.weekday())
         first_week = max(1, (start_date - monday).days // 7 + 1)
         last_week = max(1, (end_date - monday).days // 7 + 1)

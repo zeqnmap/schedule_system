@@ -244,21 +244,26 @@ def teacher_slots_table(rows_by_teacher, teachers, lesson_slots):
     rows = [["Преподаватель"] + [str(slot) for slot in lesson_slots]]
     ordered_teachers = sorted(rows_by_teacher, key=lambda teacher_id: teachers.get(teacher_id, "").casefold())
     cell_style = ParagraphStyle("TeachersGridCell", fontName="ScheduleFont", fontSize=6.4, leading=7.4, alignment=1, textColor=colors.HexColor("#0f172a"))
+    name_style = ParagraphStyle("TeacherName", parent=cell_style, fontName="ScheduleFont-Bold", fontSize=7.3, leading=8.5, textColor=colors.HexColor("#0f766e"))
     for teacher_id in ordered_teachers:
-        row = [Paragraph(teachers.get(teacher_id, f"Преподаватель {teacher_id}"), ParagraphStyle("TeacherName", parent=cell_style, fontName="ScheduleFont-Bold", fontSize=7.3, leading=8.5, textColor=colors.HexColor("#0f766e")))]
-        for slot in lesson_slots:
-            assignments = rows_by_teacher[teacher_id].get(slot, [])
-            labels = [
-                f"{escape(str(subject))}<br/><font size=5.7>Гр. {escape(str(group))} · каб. {escape(str(room))}</font>"
-                for subject, group, room in assignments
-            ]
-            row.append(Paragraph("<br/><br/>".join(labels), cell_style) if labels else "")
-        rows.append(row)
+        name = escape(teachers.get(teacher_id, f"Преподаватель {teacher_id}"))
+        assignments_by_slot = [rows_by_teacher[teacher_id].get(slot, []) for slot in lesson_slots]
+        row_count = max(1, max(map(len, assignments_by_slot), default=0))
+        for index in range(row_count):
+            row = [Paragraph(name, name_style)]
+            for assignments in assignments_by_slot:
+                if index >= len(assignments):
+                    row.append("")
+                    continue
+                subject, group, room = map(str, assignments[index])
+                label = f"{escape(subject)}<br/><font size=5.7>Гр. {escape(group)} · каб. {escape(room)}</font>"
+                row.append(Paragraph(label, cell_style))
+            rows.append(row)
 
     page_width = landscape(A4)[0] - 16 * mm
     teacher_width = min(48 * mm, max(36 * mm, page_width * 0.18))
     slot_width = (page_width - teacher_width) / len(lesson_slots)
-    table = Table(rows, colWidths=[teacher_width] + [slot_width] * len(lesson_slots), repeatRows=1, hAlign="CENTER")
+    table = Table(rows, colWidths=[teacher_width] + [slot_width] * len(lesson_slots), repeatRows=1, splitInRow=1, hAlign="CENTER")
     style = [
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),

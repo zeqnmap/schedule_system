@@ -18,7 +18,7 @@ from sqlalchemy import and_, func, or_, text
 from sqlalchemy.orm import Session
 
 from . import models, schemas
-from .data_access import PlanAssignments, plan_scope, schedule_entries_for_plans
+from .data_access import PlanAssignments, in_academic_year, in_academic_years, plan_scope, schedule_entries_for_plans
 
 
 CANCELLED_GENERATION = "Генерация отменена. Расписание и настройки групп не изменены."
@@ -335,7 +335,7 @@ def make_model(db, week, groups, teachers, rooms, demands, course_plans, strict_
     vacations = db.query(models.TeacherVacation).all()
     fixed_entries = db.query(models.ScheduleEntry).filter(
         models.ScheduleEntry.week_number == week,
-        models.ScheduleEntry.academic_year_id.in_(year_ids),
+        in_academic_years(models.ScheduleEntry, year_ids),
     ).all()
     fixed_group_slots = {
         (entry.group_id, entry.day_of_week - 1, entry.time_slot - 1)
@@ -965,6 +965,7 @@ def generation_range_entries(db, year, terms, date_range, archived):
     for term in terms:
         terms_by_group.setdefault(term.group_id, []).append(term)
     candidates = db.query(entry).filter(
+        in_academic_year(entry, year.id),
         or_(
             entry.term_id.in_([term.id for term in terms]),
             and_(entry.term_id.is_(None), entry.academic_year_id == year.id,
@@ -1190,6 +1191,7 @@ def trigger_global_generation(
                     yield entry
         else:
             generated_entries = db.query(models.ScheduleEntry).filter(
+                in_academic_year(models.ScheduleEntry, year.id),
                 models.ScheduleEntry.term_id.in_([term.id for term in unlocked_terms]),
                 models.ScheduleEntry.is_generated.is_(True),
             )
