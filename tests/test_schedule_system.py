@@ -238,6 +238,44 @@ class ScheduleSystemTests(unittest.TestCase):
                         self.assertEqual(first.json()["queued"], 3)
             self.assertEqual(requests, ["/internal/publish-student-package", "/internal/publish-pdf"])
 
+    def test_telegram_student_package_contains_only_groups_in_requested_year(self):
+        from zipfile import ZipFile
+
+        item = self.fixture()
+        other_year = models.AcademicYear(
+            name="2027-2028", start_date=date(2027, 9, 1), end_date=date(2028, 8, 31), is_active=False,
+        )
+        other_group, catalog_only = models.Group(number=712), models.Group(number=999)
+        self.db.add_all([other_year, other_group, catalog_only])
+        self.db.flush()
+        self.db.execute(models.YEAR_CATALOG_TABLES["groups"].insert().values(
+            academic_year_id=other_year.id, resource_id=other_group.id,
+        ))
+        self.db.add(models.ArchivedWeek(
+            group_id=catalog_only.id, academic_year_id=item.year.id, week_number=2, is_archived=True,
+        ))
+        self.db.commit()
+
+        requests, bodies = [], []
+        with self.fake_telegram_bot(requests, bodies=bodies) as bot_url, patch.dict(os.environ, {
+            "BOT_BROADCAST_URL": bot_url, "BOT_SHARED_SECRET": "test-bot-secret",
+        }):
+            for key, params, year_id, number in (
+                ("a", {}, item.year.id, item.group.number),
+                ("b", {"academic_year_id": other_year.id}, other_year.id, other_group.number),
+            ):
+                with self.subTest(year_id=year_id):
+                    response = self.client.post("/telegram/broadcast-schedule", params=params,
+                                                headers={"Idempotency-Key": key * 32})
+                    self.assertEqual(response.status_code, 200, response.text)
+                    with ZipFile(io.BytesIO(bodies[-1])) as package:
+                        manifest = json.loads(package.read("manifest.json"))
+                        self.assertEqual(manifest["academic_year_id"], year_id)
+                        self.assertEqual(manifest["groups"], [number])
+                        self.assertEqual(set(package.namelist()), {"manifest.json", "student.pdf", f"groups/{number}.pdf"})
+                        self.assertTrue(package.read(f"groups/{number}.pdf").startswith(b"%PDF-"))
+        self.assertEqual(requests, ["/internal/publish-student-package"] * 2)
+
     def test_telegram_retry_does_not_send_again_when_bot_response_is_lost(self):
         self.fixture()
         requests = []
@@ -320,7 +358,7 @@ class ScheduleSystemTests(unittest.TestCase):
 
     @staticmethod
     @contextmanager
-    def fake_telegram_bot(requests, *, drop_response=False, before_response=None):
+    def fake_telegram_bot(requests, *, drop_response=False, before_response=None, bodies=None):
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
         from urllib.parse import urlsplit
@@ -330,7 +368,9 @@ class ScheduleSystemTests(unittest.TestCase):
                 if self.headers.get("X-Bot-Secret") != "test-bot-secret":
                     self.send_error(403)
                     return
-                self.rfile.read(int(self.headers["Content-Length"]))
+                payload_bytes = self.rfile.read(int(self.headers["Content-Length"]))
+                if bodies is not None:
+                    bodies.append(payload_bytes)
                 path = urlsplit(self.path).path
                 requests.append(path)
                 if before_response is not None:
@@ -3473,6 +3513,69 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(self.db.query(models.AcademicDayOff).count(), 1)
         self.assertEqual(self.db.query(models.ScheduleEntry).count(), 1)
 
+    def test_academic_day_off_serializes_its_check_with_a_concurrent_lesson(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        from sqlalchemy import event
+
+        from backend.app.api import academic_calendar as calendar_api
+
+        item = self.fixture()
+        off_path = "/academic-days-off/"
+        lesson_path = "/schedule/"
+        day_off = {"academic_year_id": item.year.id, "day_date": "2026-09-01"}
+        lesson = {
+            "group_id": item.group.id, "term_id": item.term.id, "plan_id": item.plan.id,
+            "subject_name": item.plan.subject_name, "teacher_id": item.teacher.id, "room_name": item.room.name,
+            "week_number": 1, "day_of_week": 2, "time_slot": 1,
+        }
+        checked, lesson_started, lesson_locked, release = Event(), Event(), Event(), Event()
+        check_dates = calendar_api.remove_entries_for_dates
+
+        def pause_after_check(*args):
+            result = check_dates(*args)
+            checked.set()
+            if not release.wait(5):
+                raise TimeoutError("Calendar request did not resume")
+            return result
+
+        def observe_lesson_begin(conn, cursor, statement, params, context, executemany):
+            if checked.is_set() and statement == "BEGIN IMMEDIATE":
+                lesson_started.set()
+
+        def observe_lesson_lock(conn, cursor, statement, params, context, executemany):
+            if checked.is_set() and statement == "BEGIN IMMEDIATE":
+                lesson_locked.set()
+
+        event.listen(self.engine, "before_cursor_execute", observe_lesson_begin)
+        event.listen(self.engine, "after_cursor_execute", observe_lesson_lock)
+        try:
+            with (
+                patch.object(calendar_api, "remove_entries_for_dates", side_effect=pause_after_check),
+                CsrfTestClient(main.app, cookies=self.client.cookies) as editor,
+                ThreadPoolExecutor(max_workers=2) as pool,
+            ):
+                calendar = pool.submit(self.client.post, off_path, json=day_off)
+                try:
+                    self.assertTrue(checked.wait(3))
+                    schedule = pool.submit(editor.post, lesson_path, json=lesson)
+                    self.assertTrue(lesson_started.wait(3))
+                    # The lesson transaction must wait for the checked calendar write.
+                    self.assertFalse(lesson_locked.wait(0.25))
+                finally:
+                    release.set()
+                off_response = calendar.result(5)
+                lesson_response = schedule.result(5)
+        finally:
+            event.remove(self.engine, "before_cursor_execute", observe_lesson_begin)
+            event.remove(self.engine, "after_cursor_execute", observe_lesson_lock)
+
+        self.assertEqual(off_response.status_code, 200, off_response.text)
+        self.assertEqual(lesson_response.status_code, 409, lesson_response.text)
+        self.assertEqual(self.db.query(models.AcademicDayOff).count(), 1)
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
+
     def test_academic_day_off_response_survives_request_audit_commit_failure(self):
         item = self.fixture()
         path = "/academic-days-off/"
@@ -3802,6 +3905,37 @@ class ScheduleSystemTests(unittest.TestCase):
                 slots = self.pdf_table_slots(path, params)
                 self.assertEqual([slot for table in slots[:-1] for slot in table], list(range(1, 16)))
                 self.assertEqual(slots[-1], list(range(1, 9)))
+
+    def test_schedule_pdf_range_includes_undated_lessons_on_their_own_week(self):
+        item = self.fixture()
+        item.term.end_date = date(2026, 9, 10)
+        self.db.add_all([
+            models.ScheduleEntry(
+                group_id=item.group.id, term_id=item.term.id, teacher_id=item.teacher.id,
+                subject_name=name, week_number=week, day_of_week=2, time_slot=1,
+                academic_year_id=None, schedule_date=None, room_name="101",
+            )
+            for week, name in ((1, "Первая лекция"), (2, "Вторая лекция"))
+        ])
+        self.db.commit()
+        for path in ("/export/schedule.pdf", "/export/teachers.pdf"):
+            with self.subTest(path=path):
+                def pages(**params):
+                    response = self.client.get(path, params={"academic_year_id": item.year.id, **params})
+                    self.assertEqual(response.status_code, 200)
+                    return [" ".join(page.extract_text().split()) for page in PdfReader(io.BytesIO(response.content)).pages]
+
+                self.assertIn("Первая лекция", " ".join(pages(week_number=1, day=2)))
+                first = " ".join(pages(start_date="2026-09-01", end_date="2026-09-01"))
+                self.assertIn("Первая лекция", first)
+                self.assertNotIn("Вторая лекция", first)
+                period = pages(start_date="2026-09-01", end_date="2026-09-08")
+                on_first = next(page for page in period if "01.09.2026" in page)
+                on_second = next(page for page in period if "08.09.2026" in page)
+                self.assertIn("Первая лекция", on_first)
+                self.assertNotIn("Вторая лекция", on_first)
+                self.assertIn("Вторая лекция", on_second)
+                self.assertNotIn("Первая лекция", on_second)
 
     def test_teacher_schedule_pdf_shows_both_groups_in_one_slot(self):
         item = self.fixture()

@@ -17,7 +17,7 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, 
 from sqlalchemy.orm import Session
 
 from .. import models
-from ..data_access import common_curator_hour_filter, group_has_classes_on_date, in_academic_year
+from ..data_access import common_curator_hour_filter, entries_in_date_range, group_has_classes_on_date, in_academic_year
 from ..schedule_slots import DEFAULT_GRID_SLOTS
 from .academic_calendar import calendar_week_for_date
 from .pdf_service import PdfService
@@ -41,6 +41,36 @@ class PdfGrid:
         return max(self.default_slots, self.visible_slots or 0)
 
 
+def timetable_entries(db, year, academic_year_id, week_number, day, start_date, end_date):
+    entry = models.ScheduleEntry
+    query = db.query(entry)
+    if start_date and end_date:
+        if year is not None:
+            query = entries_in_date_range(db, year, start_date, end_date)
+        else:
+            query = query.filter(entry.schedule_date.between(start_date, end_date))
+    else:
+        query = query.filter(entry.week_number == week_number)
+    if academic_year_id is not None and not (year is not None and start_date and end_date):
+        query = query.filter(in_academic_year(entry, academic_year_id))
+    if day is not None:
+        query = query.filter(entry.day_of_week == day)
+    return query
+
+
+def timetable_entries_by_day(entries, year, by_date):
+    by_day = defaultdict(list)
+    monday = year.start_date - timedelta(days=year.start_date.weekday()) if year is not None else None
+    for entry in entries:
+        day = entry.day_of_week
+        if by_date:
+            day = entry.schedule_date
+            if day is None and monday is not None and entry.week_number and entry.day_of_week:
+                day = monday + timedelta(days=(entry.week_number - 1) * 7 + entry.day_of_week - 1)
+        by_day[day].append(entry)
+    return by_day
+
+
 def build_schedule_pdf(db: Session, week_number: int, day: Optional[int] = None, schedule_date: Optional[date] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, group_number: Optional[int] = None, *, grid: PdfGrid | None = None):
     PdfService.register_schedule_fonts()
     group_query = db.query(models.Group)
@@ -58,15 +88,7 @@ def build_schedule_pdf(db: Session, week_number: int, day: Optional[int] = None,
         (item.group_id, item.curator_hour_id, item.schedule_date): item
         for item in db.query(models.GroupCuratorHourOverride).all()
     }
-    query = db.query(models.ScheduleEntry)
-    if start_date and end_date:
-        query = query.filter(models.ScheduleEntry.schedule_date >= start_date, models.ScheduleEntry.schedule_date <= end_date)
-    else:
-        query = query.filter(models.ScheduleEntry.week_number == week_number)
-    if academic_year_id:
-        query = query.filter(in_academic_year(models.ScheduleEntry, academic_year_id))
-    if day is not None:
-        query = query.filter(models.ScheduleEntry.day_of_week == day)
+    query = timetable_entries(db, year, academic_year_id, week_number, day, start_date, end_date)
     if group_number is not None:
         query = query.filter(models.ScheduleEntry.group_id.in_(group_records))
     entries = query.order_by(
@@ -74,6 +96,7 @@ def build_schedule_pdf(db: Session, week_number: int, day: Optional[int] = None,
         models.ScheduleEntry.group_id,
         models.ScheduleEntry.time_slot,
     ).all()
+    entries_by_day = timetable_entries_by_day(entries, year, by_date=bool(start_date and end_date))
     available_days = {entry.day_of_week for entry in entries}
     available_days.update(item.day_of_week for item in curator_hours)
     if grid and grid.group_id in group_records and not day and not (start_date and end_date):
@@ -105,7 +128,7 @@ def build_schedule_pdf(db: Session, week_number: int, day: Optional[int] = None,
             year.start_date - timedelta(days=year.start_date.isoweekday() - 1) + timedelta(days=(week_number - 1) * 7 + selected_day - 1)
             if year else None
         ))
-        actual_week = calendar_week_for_date(year.start_date, selected_date) if grid and year and selected_date else week_number
+        actual_week = calendar_week_for_date(year.start_date, selected_date) if year and selected_date else week_number
         date_line = f"ДАТА: {selected_date.strftime('%d.%m.%Y')}" if selected_date else ""
         story.extend([
             Paragraph("РАСПИСАНИЕ ЗАНЯТИЙ", title),
@@ -114,7 +137,7 @@ def build_schedule_pdf(db: Session, week_number: int, day: Optional[int] = None,
             Spacer(1, 3 * mm),
         ])
 
-        day_entries = [entry for entry in entries if entry.day_of_week == selected_day and (not range_selected_date or entry.schedule_date == selected_date)]
+        day_entries = entries_by_day[range_selected_date or selected_day]
         day_curators = [item for item in curator_hours if item.day_of_week == selected_day]
         specific_slots = {
             (item.group_id, item.time_slot + offset)
@@ -293,16 +316,9 @@ def build_teachers_schedule_pdf(db: Session, week_number: int, day: Optional[int
         (item.group_id, item.curator_hour_id, item.schedule_date): item
         for item in db.query(models.GroupCuratorHourOverride).all()
     }
-    query = db.query(models.ScheduleEntry)
-    if start_date and end_date:
-        query = query.filter(models.ScheduleEntry.schedule_date >= start_date, models.ScheduleEntry.schedule_date <= end_date)
-    else:
-        query = query.filter(models.ScheduleEntry.week_number == week_number)
-    if academic_year_id:
-        query = query.filter(in_academic_year(models.ScheduleEntry, academic_year_id))
-    if day is not None:
-        query = query.filter(models.ScheduleEntry.day_of_week == day)
+    query = timetable_entries(db, year, academic_year_id, week_number, day, start_date, end_date)
     entries = query.order_by(models.ScheduleEntry.day_of_week, models.ScheduleEntry.time_slot).all()
+    entries_by_day = timetable_entries_by_day(entries, year, by_date=bool(start_date and end_date))
     available_days = {entry.day_of_week for entry in entries}
     available_days.update(item.day_of_week for item in curator_hours)
     if grid and grid.group_id in group_records and not day and not (start_date and end_date):
@@ -327,7 +343,7 @@ def build_teachers_schedule_pdf(db: Session, week_number: int, day: Optional[int
             year.start_date - timedelta(days=year.start_date.isoweekday() - 1) + timedelta(days=(week_number - 1) * 7 + selected_day - 1)
             if year else None
         ))
-        actual_week = calendar_week_for_date(year.start_date, selected_date) if grid and year and selected_date else week_number
+        actual_week = calendar_week_for_date(year.start_date, selected_date) if year and selected_date else week_number
         date_line = f"ДАТА: {selected_date.strftime('%d.%m.%Y')}" if selected_date else ""
         story.extend([
             Paragraph("РАСПИСАНИЕ ПРЕПОДАВАТЕЛЕЙ", title),
@@ -338,7 +354,8 @@ def build_teachers_schedule_pdf(db: Session, week_number: int, day: Optional[int
         # Timetable grid: teachers form the rows, lesson numbers form the columns.
         # Paragraphs deliberately wrap full subject names instead of abbreviating them.
         rows_by_teacher = defaultdict(lambda: defaultdict(list))
-        for entry in (entry for entry in entries if entry.day_of_week == selected_day and (not range_selected_date or entry.schedule_date == selected_date)):
+        day_entries = entries_by_day[range_selected_date or selected_day]
+        for entry in day_entries:
             if not group_has_classes_on_date(db, entry.group_id, academic_year_id, selected_date):
                 continue
             assignment = (
@@ -371,7 +388,7 @@ def build_teachers_schedule_pdf(db: Session, week_number: int, day: Optional[int
             last_slot = max(grid.slots_for(actual_week), max((max(slots) for slots in rows_by_teacher.values()), default=0))
         else:
             last_slot = max(
-                [entry.time_slot for entry in entries if entry.day_of_week == selected_day]
+                [entry.time_slot for entry in day_entries]
                 + [item.time_slot + item.duration - 1 for item in curator_hours if item.day_of_week == selected_day]
                 + [DEFAULT_GRID_SLOTS]
             )

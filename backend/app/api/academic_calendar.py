@@ -160,16 +160,24 @@ def read_academic_days_off(academic_year_id: int, db: Session = Depends(database
 
 @router.post("/academic-days-off/", response_model=schemas.AcademicDayOffOut)
 def create_academic_day_off(data: schemas.AcademicDayOffCreate, response: Response, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
-    year = db.query(models.AcademicYear).filter_by(id=data.academic_year_id).first()
-    if not year or data.day_date < year.start_date or data.day_date > year.end_date:
-        raise HTTPException(status_code=400, detail="Дата должна находиться внутри выбранного учебного года")
-    existing = db.query(models.AcademicDayOff).filter_by(academic_year_id=data.academic_year_id, day_date=data.day_date).first()
-    if existing:
-        return existing
-    day_off = models.AcademicDayOff(**data.model_dump())
-    db.add(day_off)
-    removed = remove_entries_for_dates(db, data.academic_year_id, data.day_date, data.day_date)
-    db.commit(); db.refresh(day_off); response.headers["X-Removed-Schedule-Entries"] = str(removed)
+    db.connection().execute(text("BEGIN IMMEDIATE"))
+    try:
+        year = db.get(models.AcademicYear, data.academic_year_id)
+        if not year or data.day_date < year.start_date or data.day_date > year.end_date:
+            raise HTTPException(status_code=400, detail="Дата должна находиться внутри выбранного учебного года")
+        day_off = db.query(models.AcademicDayOff).filter_by(
+            academic_year_id=year.id, day_date=data.day_date,
+        ).first()
+        if day_off is None:
+            removed = remove_entries_for_dates(db, year.id, data.day_date, data.day_date)
+            day_off = models.AcademicDayOff(**data.model_dump())
+            db.add(day_off)
+            response.headers["X-Removed-Schedule-Entries"] = str(removed)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(day_off)
     return day_off
 
 

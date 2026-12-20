@@ -15,6 +15,7 @@ from .. import database, models
 from ..contracts import PublicationPeriod
 from ..security import require_user
 from ..services.publication_service import PublicationNotSent
+from ..services.year_catalog import year_resource_ids
 
 
 logger = logging.getLogger(__name__)
@@ -60,31 +61,38 @@ def create_publication_router(*, build_schedule_pdf: Callable, build_teachers_sc
         if receipt is not None:
             return replay_publication(receipt, scope)
 
+        year = (
+            db.get(models.AcademicYear, academic_year_id) if academic_year_id is not None
+            else db.query(models.AcademicYear).filter_by(is_active=True).first()
+        )
+        if year is None:
+            raise HTTPException(
+                status_code=404 if academic_year_id is not None else 409,
+                detail="Учебный год не найден" if academic_year_id is not None else "Учебный год не активирован",
+            )
+        year_id = year.id
         if not (start_date and end_date):
-            schedule_date = resolved_export_schedule_date(db, week_number, day, academic_year_id, schedule_date)
-        year = db.query(models.AcademicYear).filter_by(id=academic_year_id).first() if academic_year_id else db.query(models.AcademicYear).filter_by(is_active=True).first()
-        week_start = None
-        if year:
-            first_monday = year.start_date - timedelta(days=year.start_date.isoweekday() - 1)
-            week_start = first_monday + timedelta(days=(week_number - 1) * 7)
+            schedule_date = resolved_export_schedule_date(db, week_number, day, year_id, schedule_date)
+        first_monday = year.start_date - timedelta(days=year.start_date.isoweekday() - 1)
+        week_start = first_monday + timedelta(days=(week_number - 1) * 7)
         filename = "Расписание.pdf" if audience == "student" else "Расписание преподавателей.pdf"
         if start_date and end_date:
             caption = f"Расписание на период: {start_date.strftime('%d.%m.%Y')} - {end_date.strftime('%d.%m.%Y')}"
         elif day and schedule_date:
             caption = f"Расписание на {schedule_date.strftime('%d.%m.%Y')}"
-        elif week_start:
-            caption = f"Расписание на неделю: {week_start.strftime('%d.%m.%Y')} - {(week_start + timedelta(days=5)).strftime('%d.%m.%Y')}"
         else:
-            caption = f"Расписание на неделю № {week_number}"
-        pdf = build_schedule_pdf(db, week_number, day, schedule_date, academic_year_id, start_date, end_date) if audience == "student" else build_teachers_schedule_pdf(db, week_number, day, schedule_date, academic_year_id, start_date, end_date)
+            caption = f"Расписание на неделю: {week_start.strftime('%d.%m.%Y')} - {(week_start + timedelta(days=5)).strftime('%d.%m.%Y')}"
+        pdf = build_schedule_pdf(db, week_number, day, schedule_date, year_id, start_date, end_date) if audience == "student" else build_teachers_schedule_pdf(db, week_number, day, schedule_date, year_id, start_date, end_date)
         if audience == "student":
-            groups = db.query(models.Group).order_by(models.Group.number).all()
+            group = models.Group
+            groups = db.query(group).filter(
+                group.id.in_(year_resource_ids("groups", year_id, include_archives=False)),
+            ).order_by(group.number).all()
             group_pdfs = {
-                group.number: build_schedule_pdf(db, week_number, day, schedule_date, academic_year_id, start_date, end_date, group.number)
+                group.number: build_schedule_pdf(db, week_number, day, schedule_date, year_id, start_date, end_date, group.number)
                 for group in groups
             }
             period = PublicationPeriod(start_date=start_date, end_date=end_date, week_number=week_number, day_of_week=day)
-        year_id = year.id if year else academic_year_id
 
         # Reserve the operation durably before starting the external side effect.
         claim = db.execute(insert(models.TelegramPublicationRequest).values(
