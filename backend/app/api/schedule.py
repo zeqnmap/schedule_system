@@ -21,6 +21,7 @@ from ..services.schedule_grid import get_default_grid_slots
 from ..services.schedule_entries import (
     assign_schedule_entry_plan,
     is_teacher_on_date_vacation,
+    schedule_slot_entries,
     slot_teacher_subjects,
     teacher_is_on_vacation,
     teacher_works_on_day,
@@ -211,13 +212,7 @@ def get_schedule_available_options(group_id: int, term_id: int, week_number: int
             or db.query(models.AcademicDayOff).filter_by(academic_year_id=term.academic_year_id, day_date=target_date).first()
             or db.query(models.GroupBreakDay).filter_by(group_id=group_id, academic_year_id=term.academic_year_id, day_date=target_date).first()):
         return {"plans": [], "teachers": [], "rooms": []}
-    entries = db.query(models.ScheduleEntry).filter(
-        models.ScheduleEntry.academic_year_id == term.academic_year_id,
-        models.ScheduleEntry.week_number == week_number,
-        models.ScheduleEntry.day_of_week == day_of_week,
-        models.ScheduleEntry.time_slot == time_slot,
-    ).all()
-    entries = [entry for entry in entries if entry.id != exclude_entry_id]
+    entries = schedule_slot_entries(db, term.academic_year_id, week_number, day_of_week, time_slot, exclude_entry_id)
     if any(entry.group_id == group_id for entry in entries):
         return {"plans": [], "teachers": [], "rooms": []}
     teacher_subjects = slot_teacher_subjects(entries)
@@ -316,7 +311,8 @@ def update_schedule_entry(entry_id: int, update_data: schemas.ScheduleEntryUpdat
     entry = db.query(models.ScheduleEntry).filter_by(id=entry_id).first()
     if not entry:
         raise HTTPException(status_code=404, detail="Занятие не найдено")
-    ensure_week_editable(entry.group_id, entry.week_number, entry.academic_year_id, db)
+    year_id = entry.academic_year_id if entry.academic_year_id is not None else getattr(entry.term, "academic_year_id", None)
+    ensure_week_editable(entry.group_id, entry.week_number, year_id, db)
     validate_schedule_entry(update_data, db, exclude_entry_id=entry_id)
     if "plan_id" not in update_data.model_fields_set and plan_scope(entry) == plan_scope(update_data):
         update_data.plan_id = entry.plan_id
@@ -333,7 +329,8 @@ def delete_schedule_entry(entry_id: int, _: models.User = Depends(require_admin)
     entry = db.query(models.ScheduleEntry).filter_by(id=entry_id).first()
     if not entry:
         raise HTTPException(status_code=404, detail="Занятие не найдено")
-    ensure_week_editable(entry.group_id, entry.week_number, entry.academic_year_id, db)
+    year_id = entry.academic_year_id if entry.academic_year_id is not None else getattr(entry.term, "academic_year_id", None)
+    ensure_week_editable(entry.group_id, entry.week_number, year_id, db)
     db.delete(entry)
     db.commit()
     return {"ok": True}

@@ -130,6 +130,7 @@ class ScheduleSystemTests(unittest.TestCase):
         with patch("backend.app.api.system.time", return_value=expires_at):
             self.assertEqual(self.client.get("/audit-logs", headers=headers).status_code, 401)
 
+    @patch("backend.app.security.time", SimpleNamespace(time=lambda: 1_800_000_123))
     def test_login_throttle_persists_and_ignores_spoofed_forwarded_for(self):
         from backend.app.security import LOGIN_PAIR_LIMIT
         data = {"login": "unknown-user", "password": "wrong"}
@@ -148,6 +149,7 @@ class ScheduleSystemTests(unittest.TestCase):
         with CsrfTestClient(main.app, client=("different-peer", 1234)) as other:
             self.assertEqual(other.post("/auth/login", json=data).status_code, 401)
 
+    @patch("backend.app.security.time", SimpleNamespace(time=lambda: 1_800_000_123))
     def test_login_throttle_is_atomic_across_concurrent_database_sessions(self):
         from concurrent.futures import ThreadPoolExecutor
         from backend.app.security import LOGIN_PAIR_LIMIT, consume_login_attempt
@@ -1759,6 +1761,41 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(status.status_code, 200, status.text)
         self.assertIn("is_archived", status.json())
 
+    def test_archive_all_uses_only_year_groups_and_ignores_released_locks(self):
+        item = self.fixture(with_plan=False)
+        catalog_only = models.Group(number=999)
+        linked = models.Group(number=550)
+        self.db.add_all([catalog_only, linked])
+        self.db.flush()
+        self.db.execute(models.YEAR_CATALOG_TABLES["groups"].insert().values(
+            academic_year_id=item.year.id, resource_id=linked.id,
+        ))
+        self.db.add(models.ArchivedWeek(
+            group_id=catalog_only.id, academic_year_id=item.year.id, week_number=2, is_archived=False,
+        ))
+        self.db.commit()
+        scope = {"academic_year_id": item.year.id, "week_number": 1}
+        groups = lambda: {row["id"] for row in self.client.get("/groups/", params={
+            "academic_year_id": item.year.id,
+        }).json()}
+        self.assertEqual(groups(), {item.group.id, linked.id})
+        self.assertEqual(self.client.get("/archived-weeks/status-all", params=scope).json()["total_groups"], 2)
+
+        for archived in (True, False):
+            with self.subTest(archived=archived):
+                expected = {"is_archived": archived, "archived_count": 2 if archived else 0, "total_groups": 2}
+                response = self.client.post("/archived-weeks/toggle-all", json=scope)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json(), expected)
+                self.assertEqual(self.client.get("/archived-weeks/status-all", params=scope).json(), expected)
+                self.assertEqual(groups(), {item.group.id, linked.id})
+        self.assertEqual(self.db.query(models.ArchivedWeek).filter_by(group_id=catalog_only.id, week_number=1).count(), 0)
+        self.assertEqual(self.client.post("/archived-weeks/toggle", json={
+            **scope, "group_id": catalog_only.id,
+        }).status_code, 404)
+        self.assertEqual(self.client.delete(f"/academic-years/{item.year.id}/catalog/groups/{linked.id}").status_code, 204)
+        self.assertEqual(groups(), {item.group.id})
+
     def test_owner_can_manage_users_but_not_delete_self(self):
         owner = models.User(login="owner", password_hash="unused", role="owner", is_active=True)
         self.db.add(owner)
@@ -2101,6 +2138,34 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409, response.text)
         self.assertEqual(response.json()["detail"], "Сначала уберите правило для этой группы")
         self.assertEqual(self.db.query(models.AlgorithmRule).filter_by(group_id=group.id).count(), 1)
+
+    def test_catalog_active_only_protects_add_and_remove_after_switch(self):
+        item = self.fixture()
+        later = models.AcademicYear(
+            name="2027-2028", start_date=date(2027, 9, 1), end_date=date(2028, 8, 31), is_active=False,
+        )
+        self.db.add(later)
+        self.db.commit()
+        old_path = f"/academic-years/{item.year.id}/catalog"
+        for kind, resource in (("groups", item.group), ("rooms", item.room), ("subjects", models.Subject(name="Другой предмет"))):
+            if kind == "subjects":
+                self.db.add(resource)
+                self.db.commit()
+            self.assertEqual(self.client.post(f"{old_path}/{kind}", json={"ids": [resource.id]}).status_code, 204)
+        subject = self.db.query(models.Subject).filter_by(name="Другой предмет").one()
+        unattached = models.Subject(name="Без привязки")
+        self.db.add(unattached)
+        self.db.commit()
+        self.assertEqual(self.client.post(f"/academic-years/{later.id}/activate").status_code, 200)
+        for kind, resource in (("groups", item.group), ("rooms", item.room), ("subjects", subject)):
+            with self.subTest(kind=kind):
+                result = self.client.delete(f"{old_path}/{kind}/{resource.id}?active_only=true")
+                self.assertEqual(result.status_code, 409)
+                self.assertIn("Активный учебный год изменился", result.json()["detail"])
+        self.assertEqual(self.client.post(f"{old_path}/subjects?active_only=true", json={"ids": [unattached.id]}).status_code, 409)
+        subjects = self.client.get("/subjects/", params={"academic_year_id": item.year.id}).json()
+        self.assertEqual([row["id"] for row in subjects], [subject.id])
+        self.assertEqual(self.client.delete(f"{old_path}/subjects/{subject.id}").status_code, 204)
 
     def test_teacher_writes_can_require_the_year_to_still_be_active(self):
         item = self.fixture()
@@ -3385,6 +3450,59 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertNotIn("101", response.json()["rooms"])
         self.assertEqual(response.json()["overlap_plans"], {})
 
+    def test_term_only_lesson_blocks_duplicate_and_resource_conflicts(self):
+        item = self.fixture()
+        second_group = models.Group(number=346, course=1)
+        self.db.add(second_group)
+        self.db.flush()
+        other_term = models.GroupTerm(
+            academic_year_id=item.year.id, group_id=second_group.id, term_number=1, name="Семестр",
+            start_week=1, weeks=1, start_date=item.term.start_date, end_date=item.term.end_date,
+        )
+        self.db.add(other_term)
+        self.db.flush()
+        other_plan = models.CoursePlan(
+            group_id=second_group.id, term_id=other_term.id, subject_name="Физика",
+            teacher_id=item.teacher.id, total_hours=4,
+        )
+        occupied = models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, academic_year_id=None, plan_id=item.plan.id,
+            week_number=1, day_of_week=2, time_slot=1, subject_name=item.plan.subject_name,
+            teacher_id=item.teacher.id, room_name=item.room.name,
+        )
+        self.db.add_all([other_plan, occupied])
+        self.db.commit()
+        slot = {"week_number": 1, "day_of_week": 2, "time_slot": 1}
+        first = {**slot, "group_id": item.group.id, "term_id": item.term.id}
+        second = {**slot, "group_id": second_group.id, "term_id": other_term.id}
+        view = self.client.get("/schedule/", params={"academic_year_id": item.year.id})
+        self.assertEqual([row["id"] for row in view.json()], [occupied.id])
+        options = self.client.get("/schedule/available-options", params=first).json()
+        self.assertEqual(options, {"plans": [], "teachers": [], "rooms": []})
+        options = self.client.get("/schedule/available-options", params=second).json()
+        self.assertNotIn(item.teacher.id, options["teachers"])
+        self.assertNotIn(item.room.name, options["rooms"])
+        edit_options = self.client.get("/schedule/available-options", params={**first, "exclude_entry_id": occupied.id}).json()
+        self.assertIn(item.teacher.id, edit_options["teachers"])
+        for coordinates, plan, teacher, room, message in (
+            (first, item.plan, item.teacher.id, item.room.name, "У группы"),
+            (second, other_plan, item.teacher.id, "Без кабинета", "Преподаватель"),
+            (second, other_plan, None, item.room.name, "Кабинет"),
+        ):
+            with self.subTest(message=message):
+                response = self.client.post("/schedule/", json={
+                    **coordinates, "plan_id": plan.id, "subject_name": plan.subject_name,
+                    "teacher_id": teacher, "room_name": room,
+                })
+                self.assertEqual(response.status_code, 409, response.text)
+                self.assertIn(message, response.json()["detail"])
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 1)
+        updated = self.client.put(f"/schedule/{occupied.id}", json={
+            **first, "plan_id": item.plan.id, "subject_name": item.plan.subject_name,
+            "teacher_id": item.teacher.id, "room_name": item.room.name,
+        })
+        self.assertEqual(updated.status_code, 200, updated.text)
+
     def test_same_subject_teacher_overlap_requires_explicit_plan_and_free_group_and_room(self):
         item = self.fixture()
         other_group = models.Group(number=346, course=1)
@@ -3522,22 +3640,29 @@ class ScheduleSystemTests(unittest.TestCase):
                 else:
                     self.assertEqual(next(row for row in rows if row[0] == "Всего"), ["Всего", 2, 2])
 
+    def pdf_table_slots(self, path, params):
+        with patch.object(schedule_pdf, "Table", wraps=schedule_pdf.Table) as table:
+            response = self.client.get(path, params=params)
+        self.assertEqual(response.status_code, 200)
+        self.assertGreater(len(PdfReader(io.BytesIO(response.content)).pages), 0)
+        slot_columns = []
+        for call in table.call_args_list:
+            rows = call.args[0]
+            if path == "/export/schedule.pdf":
+                slot_columns.append([int(row[1]) for row in rows[1:]])
+            else:
+                slot_columns.append([int(slot) for slot in rows[0][1:]])
+        return slot_columns
+
     def test_schedule_pdf_downloads_include_empty_grid_slots(self):
         item = self.fixture()
         self.client.put("/schedule/grid-settings", json={"default_slots": 8})
         params = {"academic_year_id": item.year.id, "day": 2, "grid_group_id": item.group.id}
         for path in ("/export/schedule.pdf", "/export/teachers.pdf"):
             with self.subTest(path=path):
-                basic = self.client.get(path, params=params)
-                self.assertEqual(basic.status_code, 200)
-                basic_text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(basic.content)).pages)
-                self.assertRegex(basic_text, r"(?m)^8$")
-                self.assertNotRegex(basic_text, r"(?m)^9$")
-
-                expanded = self.client.get(path, params={**params, "grid_slots": 30, "grid_week_number": 1})
-                self.assertEqual(expanded.status_code, 200)
-                text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(expanded.content)).pages)
-                self.assertRegex(text, r"(?m)^30$")
+                self.assertEqual(self.pdf_table_slots(path, params), [list(range(1, 9))])
+                expanded = self.pdf_table_slots(path, {**params, "grid_slots": 30, "grid_week_number": 1})
+                self.assertEqual([slot for table in expanded for slot in table], list(range(1, 31)))
                 self.assertEqual(self.client.get(path, params={**params, "grid_slots": 31}).status_code, 422)
 
     def test_schedule_pdf_range_only_expands_the_selected_week(self):
@@ -3551,13 +3676,36 @@ class ScheduleSystemTests(unittest.TestCase):
         }
         for path in ("/export/schedule.pdf", "/export/teachers.pdf"):
             with self.subTest(path=path):
-                response = self.client.get(path, params=params)
-                self.assertEqual(response.status_code, 200)
-                text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(response.content)).pages)
-                first_week, second_week = text.split("ДАТА: 07.09.2026")
-                self.assertRegex(first_week, r"(?m)^15$")
-                self.assertRegex(second_week, r"(?m)^8$")
-                self.assertNotRegex(second_week, r"(?m)^9$")
+                slots = self.pdf_table_slots(path, params)
+                self.assertEqual([slot for table in slots[:-1] for slot in table], list(range(1, 16)))
+                self.assertEqual(slots[-1], list(range(1, 9)))
+
+    def test_teacher_schedule_pdf_shows_both_groups_in_one_slot(self):
+        item = self.fixture()
+        other = models.Group(number=711)
+        self.db.add(other)
+        self.db.flush()
+        term = models.GroupTerm(
+            academic_year_id=item.year.id, group_id=other.id, term_number=1, name="Семестр",
+            start_week=1, weeks=1, start_date=item.term.start_date, end_date=item.term.end_date,
+        )
+        self.db.add(term)
+        self.db.flush()
+        for group, group_term, year_id, room in (
+            (item.group, item.term, item.year.id, "101"),
+            (other, term, None, "202"),
+        ):
+            self.db.add(models.ScheduleEntry(
+                group_id=group.id, term_id=group_term.id, academic_year_id=year_id,
+                teacher_id=item.teacher.id, subject_name="Практикум",
+                day_of_week=2, week_number=1, time_slot=1, room_name=room,
+            ))
+        self.db.commit()
+        pdf = self.client.get("/export/teachers.pdf", params={"academic_year_id": item.year.id, "day": 2})
+        self.assertEqual(pdf.status_code, 200)
+        content = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf.content)).pages)
+        self.assertRegex(content, r"Гр\.\s+345\s+·\s+каб\.\s+101")
+        self.assertRegex(content, r"Гр\.\s+711\s+·\s+каб\.\s+202")
 
 
 if __name__ == "__main__":

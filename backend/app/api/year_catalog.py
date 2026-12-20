@@ -38,11 +38,13 @@ def add_year_resources(year_id: int, kind: ResourceKind, selection: CatalogSelec
 
 
 @router.delete("/{kind}/{resource_id}", status_code=204)
-def remove_year_resource(year_id: int, kind: ResourceKind, resource_id: int,
+def remove_year_resource(year_id: int, kind: ResourceKind, resource_id: int, active_only: bool = False,
                          _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     db.connection().execute(text("BEGIN IMMEDIATE"))
     if db.get(models.AcademicYear, year_id) is None:
         raise HTTPException(status_code=404, detail="Учебный год не найден.")
+    if active_only:
+        require_active_catalog_year(db, year_id)
     model = RESOURCE_MODELS[kind]
     if db.execute(select(model.id).where(model.id == resource_id,
                                        model.id.in_(referenced_resources(kind, year_id)))).first():

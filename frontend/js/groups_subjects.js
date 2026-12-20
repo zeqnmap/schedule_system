@@ -86,20 +86,32 @@ createApp({
             }
         }
 
+        async function showMutationFailure(reason, yearId, feedback) {
+            if (reason.status === 409) {
+                await loadActiveYear();
+                if (year.value?.id !== yearId) {
+                    if (!error.value) error.value = reason.message;
+                    return;
+                }
+            }
+            feedback.value = reason.message;
+        }
+
         async function addSelected() {
             if (busy.value || !selectedCount.value || !year.value) return;
             if (selectedCount.value > 500) {
                 pickerError.value = 'За один раз можно добавить до 500 записей.';
                 return;
             }
+            const yearId = year.value.id;
             busy.value = true;
             pickerError.value = '';
             try {
-                await catalogRequest(`/academic-years/${year.value.id}/catalog/${section.value.key}`, 'POST', { ids: selected.value });
+                await catalogRequest(`/academic-years/${yearId}/catalog/${section.value.key}?active_only=true`, 'POST', { ids: selected.value });
                 closePicker();
                 await reload();
             } catch (reason) {
-                pickerError.value = reason.message;
+                await showMutationFailure(reason, yearId, pickerError);
             } finally {
                 busy.value = false;
                 if (!pickerOpen.value) nextTick(() => pickerTrigger?.focus());
@@ -109,13 +121,14 @@ createApp({
         async function remove(panel, item) {
             if (busy.value || !year.value) return;
             if (!confirm(`Убрать «${panel.name(item)}» из учебного года «${year.value.name}»?`)) return;
+            const yearId = year.value.id;
             busy.value = true;
             error.value = '';
             try {
-                await catalogRequest(`/academic-years/${year.value.id}/catalog/${panel.key}/${item.id}`, 'DELETE');
+                await catalogRequest(`/academic-years/${yearId}/catalog/${panel.key}/${item.id}?active_only=true`, 'DELETE');
                 await reload();
             } catch (reason) {
-                error.value = reason.message;
+                await showMutationFailure(reason, yearId, error);
             } finally {
                 busy.value = false;
             }

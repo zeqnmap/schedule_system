@@ -11,11 +11,26 @@ from .. import models, schemas
 from ..data_access import (
     common_curator_hour_filter,
     group_has_classes_on_date,
+    in_academic_year,
     plan_scope,
     PlanAssignments,
 )
 from .academic_calendar import ensure_week_editable
 from .schedule_validation import entry_room_names
+
+def schedule_slot_entries(db: Session, academic_year_id: int, week_number: int,
+                          day_of_week: int, time_slot: int, exclude_entry_id: int | None = None):
+    entry = models.ScheduleEntry
+    query = db.query(entry).filter(
+        in_academic_year(entry, academic_year_id),
+        entry.week_number == week_number,
+        entry.day_of_week == day_of_week,
+        entry.time_slot == time_slot,
+    )
+    if exclude_entry_id is not None:
+        query = query.filter(entry.id != exclude_entry_id)
+    return query.all()
+
 
 def slot_teacher_subjects(entries):
     subjects_by_teacher = {}
@@ -156,15 +171,9 @@ def validate_schedule_entry(data: schemas.ScheduleEntryCreate, db: Session, excl
             if curator_room and curator_room.strip() != "Без кабинета":
                 room_name = curator_room.strip()
                 curator_room_occupancy[room_name] = curator_room_occupancy.get(room_name, 0) + 1
-    query = db.query(models.ScheduleEntry).filter(
-        models.ScheduleEntry.academic_year_id == data.academic_year_id,
-        models.ScheduleEntry.week_number == data.week_number,
-        models.ScheduleEntry.day_of_week == data.day_of_week,
-        models.ScheduleEntry.time_slot == data.time_slot,
+    entries = schedule_slot_entries(
+        db, data.academic_year_id, data.week_number, data.day_of_week, data.time_slot, exclude_entry_id,
     )
-    if exclude_entry_id:
-        query = query.filter(models.ScheduleEntry.id != exclude_entry_id)
-    entries = query.all()
     if any(entry.group_id == data.group_id for entry in entries):
         raise HTTPException(status_code=409, detail="У группы уже есть занятие в этот день и этот урок")
     teacher_subjects = slot_teacher_subjects(entries)

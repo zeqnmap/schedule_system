@@ -300,12 +300,12 @@ test('Data follows the active year and adds multiple groups to that year', async
     }
     if (options?.method === 'POST') {
       writes.push(url);
-      assert.equal(url, '/academic-years/8/catalog/groups');
+      assert.equal(url, '/academic-years/8/catalog/groups?active_only=true');
       membership.set(8, JSON.parse(options.body).ids);
     }
     if (options?.method === 'DELETE') {
       writes.push(url);
-      assert.equal(url, '/academic-years/8/catalog/groups/11');
+      assert.equal(url, '/academic-years/8/catalog/groups/11?active_only=true');
       membership.set(8, [12]);
     }
     return respond([]);
@@ -352,7 +352,55 @@ test('Data follows the active year and adds multiple groups to that year', async
   assert.equal(activeYear(), '2025–2026');
   assert.match(rows(), /Группа 345/);
   assert.doesNotMatch(rows(), /Группа 711/);
-  assert.deepEqual(writes, ['/academic-years/8/catalog/groups', '/academic-years/8/catalog/groups/11']);
+  assert.deepEqual(writes, ['/academic-years/8/catalog/groups?active_only=true', '/academic-years/8/catalog/groups/11?active_only=true']);
+});
+
+test('Data reloads the active year after stale add and remove requests', async t => {
+  for (const method of ['POST', 'DELETE']) {
+    await t.test(method, async t => {
+      const first = { id: 11, number: 345, course: 1, weekly_hours: 30 };
+      const second = { id: 12, number: 711, course: 1, weekly_hours: 30 };
+      const writes = [];
+      let activeYearId = 8;
+      const window = mountPage(t, 'groups_subjects', async (url, options) => {
+        const path = new URL(url, 'http://localhost');
+        if (path.pathname === '/academic-years/') return respond(years.map(year => ({ ...year, is_active: year.id === activeYearId })));
+        if (path.pathname === '/groups/') {
+          const id = Number(path.searchParams.get('academic_year_id'));
+          return respond(id === 8 ? [first] : id === 7 ? [second] : [first, second]);
+        }
+        if (options?.method) {
+          writes.push({ path: path.pathname, method: options.method, guard: path.searchParams.get('active_only') });
+          activeYearId = 7;
+          return { ok: false, status: 409, json: async () => ({ detail: 'Активный учебный год изменился.' }) };
+        }
+        return respond([]);
+      }, window => { window.confirm = () => true; });
+      await wait();
+
+      const { document } = window;
+      const panel = document.querySelector('[data-section="groups"]');
+      if (method === 'POST') {
+        panel.querySelector('button').click();
+        await wait();
+        document.querySelector('[role="dialog"] input[type="checkbox"]').click();
+        await wait();
+        [...document.querySelectorAll('[role="dialog"] button')]
+          .find(button => button.textContent.trim() === 'Добавить (1)').click();
+      } else {
+        panel.querySelector('[aria-label="Убрать из года: Группа 345"]').click();
+      }
+      await wait();
+      assert.deepEqual(writes, [{
+        path: '/academic-years/8/catalog/groups' + (method === 'DELETE' ? '/11' : ''), method, guard: 'true',
+      }]);
+      assert.equal(document.querySelector('#data-active-year').textContent.trim(), '2025–2026');
+      assert.match(panel.querySelector('.directory-records').textContent, /Группа 711/);
+      assert.doesNotMatch(panel.querySelector('.directory-records').textContent, /Группа 345/);
+      assert.match(document.querySelector('[role="alert"]').textContent, /Активный учебный год изменился/);
+      assert.equal(document.querySelector('[role="dialog"]'), null);
+    });
+  }
 });
 
 test('Teacher form preserves the draft and asks to retry when the active year changes', async t => {

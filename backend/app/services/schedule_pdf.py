@@ -5,6 +5,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Optional
+from xml.sax.saxutils import escape
 
 from fastapi import HTTPException
 from reportlab.lib import colors
@@ -16,7 +17,7 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, 
 from sqlalchemy.orm import Session
 
 from .. import models
-from ..data_access import common_curator_hour_filter, group_has_classes_on_date
+from ..data_access import common_curator_hour_filter, group_has_classes_on_date, in_academic_year
 from ..schedule_slots import DEFAULT_GRID_SLOTS
 from .academic_calendar import calendar_week_for_date
 from .pdf_service import PdfService
@@ -63,7 +64,7 @@ def build_schedule_pdf(db: Session, week_number: int, day: Optional[int] = None,
     else:
         query = query.filter(models.ScheduleEntry.week_number == week_number)
     if academic_year_id:
-        query = query.filter(models.ScheduleEntry.academic_year_id == academic_year_id)
+        query = query.filter(in_academic_year(models.ScheduleEntry, academic_year_id))
     if day is not None:
         query = query.filter(models.ScheduleEntry.day_of_week == day)
     if group_number is not None:
@@ -246,12 +247,12 @@ def teacher_slots_table(rows_by_teacher, teachers, lesson_slots):
     for teacher_id in ordered_teachers:
         row = [Paragraph(teachers.get(teacher_id, f"Преподаватель {teacher_id}"), ParagraphStyle("TeacherName", parent=cell_style, fontName="ScheduleFont-Bold", fontSize=7.3, leading=8.5, textColor=colors.HexColor("#0f766e")))]
         for slot in lesson_slots:
-            item = rows_by_teacher[teacher_id].get(slot)
-            if not item:
-                row.append("")
-                continue
-            label = f"{item['subject']}<br/><font size=5.7>Гр. {item['group']} · каб. {item['room']}</font>"
-            row.append(Paragraph(label, cell_style))
+            assignments = rows_by_teacher[teacher_id].get(slot, [])
+            labels = [
+                f"{escape(str(subject))}<br/><font size=5.7>Гр. {escape(str(group))} · каб. {escape(str(room))}</font>"
+                for subject, group, room in assignments
+            ]
+            row.append(Paragraph("<br/><br/>".join(labels), cell_style) if labels else "")
         rows.append(row)
 
     page_width = landscape(A4)[0] - 16 * mm
@@ -293,7 +294,7 @@ def build_teachers_schedule_pdf(db: Session, week_number: int, day: Optional[int
     else:
         query = query.filter(models.ScheduleEntry.week_number == week_number)
     if academic_year_id:
-        query = query.filter(models.ScheduleEntry.academic_year_id == academic_year_id)
+        query = query.filter(in_academic_year(models.ScheduleEntry, academic_year_id))
     if day is not None:
         query = query.filter(models.ScheduleEntry.day_of_week == day)
     entries = query.order_by(models.ScheduleEntry.day_of_week, models.ScheduleEntry.time_slot).all()
@@ -331,17 +332,16 @@ def build_teachers_schedule_pdf(db: Session, week_number: int, day: Optional[int
         ])
         # Timetable grid: teachers form the rows, lesson numbers form the columns.
         # Paragraphs deliberately wrap full subject names instead of abbreviating them.
-        rows_by_teacher = {}
+        rows_by_teacher = defaultdict(lambda: defaultdict(list))
         for entry in (entry for entry in entries if entry.day_of_week == selected_day and (not range_selected_date or entry.schedule_date == selected_date)):
             if not group_has_classes_on_date(db, entry.group_id, academic_year_id, selected_date):
                 continue
-            for teacher_id in {teacher_id for teacher_id in (entry.teacher_id, entry.teacher2_id) if teacher_id}:
-                rows_by_teacher.setdefault(teacher_id, {})[entry.time_slot] = {
-                    "subject": entry.subject_name or "—",
-                    "group": groups.get(entry.group_id, entry.group_id),
-                    "room": " / ".join(entry_room_names(entry)) or "—",
-                    "curator": False,
-                }
+            assignment = (
+                entry.subject_name or "—", groups.get(entry.group_id, entry.group_id),
+                " / ".join(entry_room_names(entry)) or "—",
+            )
+            for teacher_id in {entry.teacher_id, entry.teacher2_id} - {None}:
+                rows_by_teacher[teacher_id][entry.time_slot].append(assignment)
         for item in (item for item in curator_hours if item.day_of_week == selected_day):
             target_groups = [item.group_id] if item.group_id not in (0, None) else list(groups)
             for group_id in target_groups:
@@ -355,18 +355,12 @@ def build_teachers_schedule_pdf(db: Session, week_number: int, day: Optional[int
                 curator_room = override.room_name if override and override.room_name is not None else (item.room_name or getattr(group, "curator_room_name", None))
                 if not curator_teacher_id:
                     continue
-                group_label = f"гр. {groups.get(group_id, group_id)}"
+                assignment = (
+                    "Информационный час" if item.hour_type == "information" else "Кураторский час",
+                    groups.get(group_id, group_id), curator_room or "—",
+                )
                 for slot in range(item.time_slot, item.time_slot + item.duration):
-                    existing = rows_by_teacher.setdefault(curator_teacher_id, {}).get(slot)
-                    if existing and existing.get("curator"):
-                        existing["group"] = f"{existing['group']}, {group_label}"
-                    else:
-                        rows_by_teacher[curator_teacher_id][slot] = {
-                            "subject": "Информационный час" if item.hour_type == "information" else "Кураторский час",
-                            "group": group_label,
-                            "room": curator_room or "—",
-                            "curator": True,
-                        }
+                    rows_by_teacher[curator_teacher_id][slot].append(assignment)
 
         if grid:
             last_slot = max(grid.slots_for(actual_week), max((max(slots) for slots in rows_by_teacher.values()), default=0))

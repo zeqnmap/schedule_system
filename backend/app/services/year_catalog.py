@@ -39,7 +39,9 @@ def referenced_resources(kind: ResourceKind, year_id: int):
         return union_all(
             select(models.GroupTerm.group_id).where(models.GroupTerm.academic_year_id == year_id),
             select(models.GroupBreakDay.group_id).where(models.GroupBreakDay.academic_year_id == year_id),
-            select(models.ArchivedWeek.group_id).where(models.ArchivedWeek.academic_year_id == year_id),
+            select(models.ArchivedWeek.group_id).where(
+                models.ArchivedWeek.academic_year_id == year_id, models.ArchivedWeek.is_archived.is_(True),
+            ),
             select(plan.group_id).where(plan_scope),
             select(entry.group_id).where(entry_scope),
         )
