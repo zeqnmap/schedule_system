@@ -15,7 +15,6 @@ createApp({ render: window.elunaviRenders["teachers.html"],
         const defaultWorkingDays = [1, 2, 3, 4, 5];
         const newTeacher = ref({ name: '', room_id: null, max_hours_per_week: 30, working_days: defaultWorkingDays });
         const editingTeacherId = ref(null);
-        const teacherForm = ref(null);
         const teacherNameInput = ref(null);
         const vacationEditorId = ref(null);
         const vacations = ref([]);
@@ -59,12 +58,13 @@ createApp({ render: window.elunaviRenders["teachers.html"],
         };
 
         const fetchData = async () => {
-            const [rRes, tRes] = await Promise.all([fetch('/rooms/'), fetch('/teachers/')]);
-            if (rRes.ok) rooms.value = await rRes.json();
-            if (tRes.ok) teachers.value = await tRes.json();
             vacations.value = [];
             try {
                 activeYear.value = await fetchActiveAcademicYear();
+                [rooms.value, teachers.value] = await Promise.all([
+                    fetchYearResource('rooms', activeYear.value?.id),
+                    fetchYearResource('teachers', activeYear.value?.id),
+                ]);
             } catch (error) {
                 activeYear.value = null;
                 workloads.value = {};
@@ -95,8 +95,10 @@ createApp({ render: window.elunaviRenders["teachers.html"],
         const formatWorkingDays = days => normalizeDays(days).map(day => weekDays.find(item => item.id === day)?.name).filter(Boolean).join(', ') || 'Дни не выбраны';
 
         const saveTeacher = async () => {
+            if (!activeYear.value) return;
+            errorMessage.value = '';
             const payload = { ...newTeacher.value, working_days: newTeacher.value.working_days.join(',') };
-            const url = editingTeacherId.value ? `/teachers/${editingTeacherId.value}` : '/teachers/';
+            const url = editingTeacherId.value ? `/teachers/${editingTeacherId.value}` : `/teachers/?academic_year_id=${activeYear.value.id}`;
             const method = editingTeacherId.value ? 'PUT' : 'POST';
             const response = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
             if (!response.ok) { errorMessage.value = (await response.json().catch(() => ({}))).detail || 'Не удалось сохранить преподавателя'; return; }
@@ -105,20 +107,23 @@ createApp({ render: window.elunaviRenders["teachers.html"],
         };
         const editTeacher = async t => {
             editingTeacherId.value = t.id;
-            newTeacher.value = { name: t.name, room_id: t.room_id, max_hours_per_week: t.max_hours_per_week, working_days: normalizeDays(t.working_days) };
+            newTeacher.value = { ...t, working_days: normalizeDays(t.working_days) };
             await nextTick();
-            const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
-            teacherForm.value?.scrollIntoView({ block: 'start', behavior });
             teacherNameInput.value?.focus({ preventScroll: true });
+            const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+            window.scrollTo({ top: 0, behavior });
         };
         const resetTeacherForm = () => {
             editingTeacherId.value = null;
             newTeacher.value = { name: '', room_id: null, max_hours_per_week: 30, working_days: [...defaultWorkingDays] };
         };
         const deleteTeacher = async id => {
-            if (!confirm('Точно удалить преподавателя?')) return;
-            await fetch(`/teachers/${id}`, { method: 'DELETE' });
-            fetchData();
+            if (!activeYear.value || !confirm('Убрать преподавателя из учебного года?')) return;
+            errorMessage.value = '';
+            const response = await fetch(`/academic-years/${activeYear.value.id}/catalog/teachers/${id}`, { method: 'DELETE' });
+            if (!response.ok) { errorMessage.value = (await response.json().catch(() => ({}))).detail || 'Не удалось убрать преподавателя'; return; }
+            if (editingTeacherId.value === id) resetTeacherForm();
+            await fetchData();
         };
         const openVacationEditor = teacher => {
             vacationEditorId.value = teacher.id;
@@ -138,6 +143,6 @@ createApp({ render: window.elunaviRenders["teachers.html"],
         const previousVacationMonth = () => { const value = selectedVacationMonth.value; vacationMonth.value = localDate(new Date(value.getFullYear(), value.getMonth() - 1, 1)).slice(0, 7); };
         const nextVacationMonth = () => { const value = selectedVacationMonth.value; vacationMonth.value = localDate(new Date(value.getFullYear(), value.getMonth() + 1, 1)).slice(0, 7); };
 
-        return { rooms, teachers, weekDays, newTeacher, editingTeacherId, teacherForm, teacherNameInput, vacationEditorId, vacationForm, activeYear, vacationMonth, vacationMonthTitle, vacationCalendarDays, availableRooms, saveTeacher, editTeacher, resetTeacherForm, deleteTeacher, openVacationEditor, closeVacationEditor, saveVacation, deleteVacation, selectVacationDate, previousVacationMonth, nextVacationMonth, teacherVacations, getRoomName, formatWorkingDays, workload, workloadDate, workloadWeek, workloadWeekEnd, selectWorkloadWeek, workloadStatus, formatDate, errorMessage };
+        return { rooms, teachers, weekDays, newTeacher, editingTeacherId, teacherNameInput, vacationEditorId, vacationForm, activeYear, vacationMonth, vacationMonthTitle, vacationCalendarDays, availableRooms, saveTeacher, editTeacher, resetTeacherForm, deleteTeacher, openVacationEditor, closeVacationEditor, saveVacation, deleteVacation, selectVacationDate, previousVacationMonth, nextVacationMonth, teacherVacations, getRoomName, formatWorkingDays, workload, workloadDate, workloadWeek, workloadWeekEnd, selectWorkloadWeek, workloadStatus, formatDate, errorMessage };
     }
 }).component('searchable-select', SearchableSelect).component('date-field', DateField).mount('#app');

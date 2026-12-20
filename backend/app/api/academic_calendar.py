@@ -25,6 +25,7 @@ def academic_year_is_deletable():
     return and_(
         year.is_active.is_(False),
         *(~exists().where(model.academic_year_id == year.id) for model in dependent_models),
+        *(~exists().where(table.c.academic_year_id == year.id) for table in models.YEAR_CATALOG_TABLES.values()),
     )
 
 

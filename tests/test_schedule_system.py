@@ -1434,6 +1434,70 @@ class ScheduleSystemTests(unittest.TestCase):
             self.assertTrue(activated.json()["is_active"])
             self.assertEqual(self.db.query(models.AcademicYear.id).filter_by(is_active=True).scalar(), target)
 
+    def test_catalog_resources_are_shared_and_attached_independently_per_year(self):
+        old = self.fixture()
+        subject = models.Subject(name=old.plan.subject_name)
+        self.db.add(subject)
+        self.db.commit()
+        new_year = self.client.post("/academic-years/", json={
+            "name": "2027-2028", "start_date": "2027-09-01", "end_date": "2028-08-31", "is_active": False,
+        }).json()["id"]
+        prefix = f"/academic-years/{new_year}/catalog"
+        sample = {"groups": old.group, "teachers": old.teacher, "rooms": old.room, "subjects": subject}
+
+        def ids(kind, year=None):
+            response = self.client.get(f"/{kind}/", params={"academic_year_id": year} if year else {})
+            self.assertEqual(response.status_code, 200, response.text)
+            return [row["id"] for row in response.json()]
+
+        new_group = self.client.post("/groups/?create_term=false", json={"number": 711})
+        self.assertEqual(new_group.status_code, 200, new_group.text)
+        new_group_id = new_group.json()["id"]
+        self.assertIn(new_group_id, ids("groups"))
+        self.assertNotIn(new_group_id, ids("groups", old.year.id))
+        self.assertEqual(self.client.post(f"{prefix}/groups", json={"ids": [new_group_id, 99999]}).status_code, 404)
+        self.assertEqual(ids("groups", new_year), [])
+
+        for kind, resource in sample.items():
+            with self.subTest(kind=kind):
+                self.assertIn(resource.id, ids(kind))
+                self.assertEqual(ids(kind, old.year.id), [resource.id])
+                self.assertEqual(ids(kind, new_year), [])
+                self.assertEqual(self.client.delete(
+                    f"/academic-years/{old.year.id}/catalog/{kind}/{resource.id}",
+                ).status_code, 409)
+                for _ in range(2):
+                    added = self.client.post(f"{prefix}/{kind}", json={"ids": [resource.id, resource.id]})
+                    self.assertEqual(added.status_code, 204, added.text)
+                self.assertEqual(ids(kind, new_year), [resource.id])
+                self.assertEqual(self.client.delete(f"/{kind}/{resource.id}").status_code, 409)
+
+        self.assertEqual(self.client.delete(f"/academic-years/{new_year}").status_code, 409)
+        self.assertEqual(self.client.get("/course_plans/", params={"academic_year_id": new_year}).json(), [])
+        self.assertEqual(self.client.get("/course_plans/", params={"academic_year_id": old.year.id}).json()[0]["id"], old.plan.id)
+
+        for kind, resource in sample.items():
+            removed = self.client.delete(f"{prefix}/{kind}/{resource.id}")
+            self.assertEqual(removed.status_code, 204, removed.text)
+            self.assertEqual(ids(kind, new_year), [])
+            self.assertIn(resource.id, ids(kind))
+            self.assertEqual(ids(kind, old.year.id), [resource.id])
+        added = self.client.post(f"{prefix}/groups", json={"ids": [new_group_id]})
+        self.assertEqual(added.status_code, 204, added.text)
+        self.assertEqual(ids("groups", new_year), [new_group_id])
+        self.assertEqual(ids("groups", old.year.id), [old.group.id])
+
+        reader = models.User(login="catalog-reader", password_hash="unused", role="user", is_active=True)
+        self.db.add(reader)
+        self.db.commit()
+        with CsrfTestClient(main.app, follow_redirects=False) as viewer:
+            viewer.cookies.set("schedule_session", self.session_token(reader.id))
+            self.assertEqual(viewer.get("/html/college_catalog.html").status_code, 307)
+            self.assertEqual(viewer.post(f"{prefix}/groups", json={"ids": [old.group.id]}).status_code, 403)
+
+        self.assertEqual(self.client.delete(f"{prefix}/groups/{new_group_id}").status_code, 204)
+        self.assertEqual(self.client.delete(f"/academic-years/{new_year}").status_code, 204)
+
     def test_viewing_another_year_leaves_the_active_year_unchanged(self):
         item = self.fixture(with_plan=False)
         other = models.AcademicYear(

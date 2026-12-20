@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 
 from . import database, models
 
-PREVIOUS_REVISION = "0009_telegram_publication_requests"
-CURRENT_REVISION = "0010_schedule_grid_settings"
+PREVIOUS_REVISION = "0010_schedule_grid_settings"
+CURRENT_REVISION = "0011_academic_year_catalog"
 
 
 def _add_column(engine: Engine, table: str, name: str, definition: str) -> bool:
@@ -169,7 +169,7 @@ def upgrade(engine: Engine = database.engine) -> bool:
         return False
 
     if current_revision(engine) not in {
-        PREVIOUS_REVISION, "0008_schedule_entry_plan", "0007_login_rate_limits", "0006_server_sessions",
+        PREVIOUS_REVISION, "0009_telegram_publication_requests", "0008_schedule_entry_plan", "0007_login_rate_limits", "0006_server_sessions",
         "0005_term_weekly_hours_limit", "0004_resource_configuration",
     }:
         _apply_0001(engine)
@@ -183,6 +183,8 @@ def upgrade(engine: Engine = database.engine) -> bool:
     models.TelegramPublicationRequest.__table__.create(bind=engine, checkfirst=True)
     models.ScheduleGridSettings.__table__.create(bind=engine, checkfirst=True)
     with engine.begin() as connection:
+        for table in models.YEAR_CATALOG_TABLES.values():
+            table.create(bind=connection, checkfirst=True)
         connection.execute(text(
             "INSERT INTO schema_migrations(version) VALUES (:version)"
         ), {"version": CURRENT_REVISION})

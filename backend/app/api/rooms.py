@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from .. import database, models, schemas
 from ..security import require_admin
+from ..services.year_catalog import ensure_no_catalog_links, year_resource_ids
 
 router = APIRouter()
 
@@ -22,8 +23,12 @@ def create_room(room: schemas.RoomCreate, _: models.User = Depends(require_admin
 
 
 @router.get("/rooms/", response_model=List[schemas.RoomOut])
-def read_rooms(skip: int = 0, limit: Optional[int] = None, db: Session = Depends(database.get_db)):
-    return db.query(models.Room).order_by(models.Room.id).offset(skip).limit(limit).all()
+def read_rooms(skip: int = 0, limit: Optional[int] = None, academic_year_id: Optional[int] = None, db: Session = Depends(database.get_db)):
+    room = models.Room
+    query = db.query(room)
+    if academic_year_id is not None:
+        query = query.filter(room.id.in_(year_resource_ids("rooms", academic_year_id)))
+    return query.order_by(room.id).offset(skip).limit(limit).all()
 
 
 @router.put("/rooms/{room_id}", response_model=schemas.RoomOut)
@@ -54,6 +59,7 @@ def update_room(room_id: int, room_data: schemas.RoomUpdate, _: models.User = De
 def delete_room(room_id: int, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     if not db.query(models.Room).filter_by(id=room_id).first():
         raise HTTPException(status_code=404, detail="Кабинет не найден")
+    ensure_no_catalog_links(db, "rooms", room_id)
     if db.query(models.Teacher).filter_by(room_id=room_id).first():
         raise HTTPException(status_code=409, detail="Кабинет назначен преподавателю")
     room = db.query(models.Room).filter_by(id=room_id).first()

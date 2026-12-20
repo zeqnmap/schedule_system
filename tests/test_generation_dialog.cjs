@@ -49,7 +49,12 @@ test('generation dialog uses the preflight result for the currently selected sem
 
   await wait();
   const trigger = button('Сгенерировать расписание');
-  assert.equal(trigger.closest('section').nextElementSibling.querySelector('h2').textContent, 'Активные правила');
+  const generation = trigger.closest('section');
+  assert.equal(generation.previousElementSibling.querySelector('h2').textContent, 'Удаление расписания');
+  const statementLink = generation.nextElementSibling;
+  assert.equal(statementLink.getAttribute('href'), '/html/vedomost.html');
+  assert.equal(statementLink.querySelector('h2').textContent, 'Ведомость');
+  assert.equal(statementLink.nextElementSibling.querySelector('h2').textContent, 'Добавить обязательное правило');
   trigger.click();
   await wait();
   assert.match(window.document.body.textContent, /Проверяем/);

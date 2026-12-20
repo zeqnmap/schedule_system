@@ -15,15 +15,13 @@ createApp({ render: window.elunaviRenders["admin.html"], setup() {
         plans.value = [];
         terms.value = [];
         try {
-            const [year, gRes, sRes, tRes, rRes] = await Promise.all([
-                fetchActiveAcademicYear(), fetch('/groups/'), fetch('/subjects/'), fetch('/teachers/'), fetch('/rooms/'),
-            ]);
+            const year = await fetchActiveAcademicYear();
             if (activeYear.value?.id !== year?.id) selectedTermId.value = null;
             activeYear.value = year;
-            if (gRes.ok) groups.value = await gRes.json();
-            if (sRes.ok) subjects.value = await sRes.json();
-            if (tRes.ok) teachers.value = await tRes.json();
-            if (rRes.ok) rooms.value = await rRes.json();
+            [groups.value, subjects.value, teachers.value, rooms.value] = await Promise.all([
+                fetchYearResource('groups', year?.id), fetchYearResource('subjects', year?.id),
+                fetchYearResource('teachers', year?.id), fetchYearResource('rooms', year?.id),
+            ]);
             if (!year) return;
             const yearParam = `?academic_year_id=${year.id}`;
             const [pRes, termRes] = await Promise.all([

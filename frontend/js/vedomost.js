@@ -31,12 +31,11 @@ createApp({ render: window.elunaviRenders["vedomost.html"], setup() {
     const canNextMonth = computed(() => currentRange.value && calendarMonth.value < currentRange.value.end.slice(0, 7));
     const load = async () => {
         try {
-            const [year, groupsResponse, teachersResponse] = await Promise.all([
-                fetchActiveAcademicYear(), fetch('/groups/'), fetch('/teachers/'),
-            ]);
+            const year = await fetchActiveAcademicYear();
             activeYear.value = year;
-            if (groupsResponse.ok) groups.value = await groupsResponse.json();
-            if (teachersResponse.ok) teachers.value = await teachersResponse.json();
+            [groups.value, teachers.value] = await Promise.all([
+                fetchYearResource('groups', year?.id), fetchYearResource('teachers', year?.id),
+            ]);
             if (!year) return;
             const response = await fetch(`/group-terms/?academic_year_id=${year.id}`);
             if (!response.ok) throw new Error('Не удалось загрузить семестры для ведомости.');

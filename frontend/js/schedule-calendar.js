@@ -105,16 +105,17 @@ function useScheduleCalendar({
     };
     const fetchData = async () => {
         currentAcademicYear.value = await fetchActiveAcademicYear();
-        const [gRes, tRes, rRes, cRes, [yearPlans, yearTerms]] = await Promise.all([
-            fetch('/groups/'), fetch('/teachers/'), fetch('/rooms/'), fetch('/curator-hours/'),
-            fetchYearData(selectedAcademicYearId.value),
+        const yearId = selectedAcademicYearId.value;
+        const [yearGroups, yearTeachers, yearRooms, cRes, [yearPlans, yearTerms]] = await Promise.all([
+            fetchYearResource('groups', yearId), fetchYearResource('teachers', yearId),
+            fetchYearResource('rooms', yearId), fetch('/curator-hours/'), fetchYearData(yearId),
         ]);
-        if (gRes.ok) {
-            groups.value = await gRes.json();
-            if (groups.value.length && !selectedGroupId.value) selectedGroupId.value = groups.value[0].id;
+        groups.value = yearGroups;
+        teachers.value = yearTeachers;
+        rooms.value = yearRooms;
+        if (!yearGroups.some(group => group.id === selectedGroupId.value)) {
+            selectedGroupId.value = yearGroups[0]?.id ?? null;
         }
-        if (tRes.ok) teachers.value = await tRes.json();
-        if (rRes.ok) rooms.value = await rRes.json();
         if (cRes.ok) curatorHours.value = await cRes.json();
         plans.value = yearPlans;
         terms.value = yearTerms;

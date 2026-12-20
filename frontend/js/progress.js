@@ -31,9 +31,9 @@ createApp({ render: window.elunaviRenders["progress.html"], setup() {
     watch([selectedGroupId, selectedTermId, asOf], fetchProgress);
     onMounted(async () => {
         try {
-            const [year, groupResponse] = await Promise.all([fetchActiveAcademicYear(), fetch('/groups/')]);
+            const year = await fetchActiveAcademicYear();
             activeYear.value = year;
-            if (groupResponse.ok) groups.value = await groupResponse.json();
+            groups.value = await fetchYearResource('groups', year?.id);
             if (!year) return;
             const response = await fetch(`/group-terms/?academic_year_id=${year.id}`);
             if (!response.ok) throw new Error('Не удалось загрузить семестры.');

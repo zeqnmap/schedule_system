@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>База колледжа | elunavi</title>
+    <link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
+    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261220-college-catalog">
+    <link rel="stylesheet" href="/css/app-shell.css?v=20261220-college-catalog">
+    <link rel="stylesheet" href="/css/catalog.css?v=20261220-year-cards">
+    <script src="/vendor/vue.runtime.global.prod.js"></script>
+    <script src="/vendor/templates.js?v=20261220-college-catalog"></script>
+    <script src="/js/csrf.js?v=1" defer></script>
+    <script src="/js/auth.js" defer></script>
+    <script src="/js/app-nav.js?v=20261220-statement-location" defer></script>
+    <script src="/js/catalog.js?v=20261219-year-catalog" defer></script>
+    <script src="/js/college_catalog.js?v=20261220-college-catalog" defer></script>
+</head>
+<body class="page-college-catalog min-h-screen text-slate-800 antialiased">
+    <nav class="site-nav" aria-label="Основная навигация"></nav>
+    <main id="app" v-cloak class="page-shell mx-auto max-w-7xl px-6 pb-16 pt-32 lg:px-10">
+        <header class="page-hero page-hero--with-actions catalog-library-hero">
+            <div>
+                <a href="/html/algorithm_settings.html" class="catalog-back">← Прочее</a>
+                <h1 class="page-title">База колледжа</h1>
+                <p class="page-subtitle">Общие записи для всех учебных лет.</p>
+            </div>
+            <a href="/html/groups_subjects.html" class="catalog-button">К данным учебного года <span aria-hidden="true">→</span></a>
+        </header>
+
+        <section class="catalog-panel bento-card" aria-label="Записи базы колледжа">
+            <div class="catalog-tabs" role="group" aria-label="Разделы базы колледжа">
+                <button v-for="item in catalogSections" :key="item.key" type="button" class="catalog-tab"
+                    :aria-pressed="kind === item.key" :disabled="busy" @click="kind = item.key">
+                    {{ item.label }} <span v-if="!loading && catalog[item.key]">{{ catalog[item.key].length }}</span>
+                </button>
+            </div>
+            <div class="catalog-toolbar">
+                <label class="catalog-search">
+                    <span class="sr-only">Поиск по разделу</span>
+                    <span class="catalog-search-icon" aria-hidden="true"></span>
+                    <input v-model="search" type="search" placeholder="Поиск по разделу">
+                </label>
+                <button type="button" :disabled="busy || loading || !catalog[kind]" @click="openForm(null, $event)"
+                    class="catalog-button catalog-button--primary">Новая запись</button>
+            </div>
+            <p v-if="error" ref="feedback" role="alert" tabindex="-1" class="catalog-feedback">{{ error }}</p>
+            <p v-else-if="message" role="status" class="catalog-feedback catalog-feedback--success">{{ message }}</p>
+            <form v-if="form" ref="editor" class="catalog-form" aria-labelledby="catalog-form-title" @submit.prevent="save">
+                <h2 id="catalog-form-title" class="text-lg font-extrabold text-slate-900">{{ editingId ? 'Изменить запись' : 'Новая запись' }}</h2>
+                <fieldset :disabled="busy" class="catalog-fields mt-3">
+                    <template v-if="kind === 'groups'">
+                        <label>Номер группы<input v-model.number="form.number" required type="number" min="1" class="input-modern"></label>
+                        <label>Курс<input v-model.number="form.course" required type="number" min="1" class="input-modern"></label>
+                        <label>Часов в неделю<input v-model.number="form.weekly_hours" required type="number" min="1" max="72" class="input-modern"></label>
+                        <label>Обычная длина семестра, недель<input v-model.number="form.semester_weeks" required type="number" min="1" class="input-modern"></label>
+                        <label>Куратор
+                            <select v-model.number="form.curator_teacher_id" class="input-modern">
+                                <option :value="null">Без куратора</option>
+                                <option v-for="teacher in catalog.teachers" :key="teacher.id" :value="teacher.id">{{ teacher.name }}</option>
+                            </select>
+                        </label>
+                        <label>Кабинет кураторских
+                            <select v-model="form.curator_room_name" class="input-modern">
+                                <option :value="null">Без кабинета</option>
+                                <option v-for="room in catalog.rooms" :key="room.id" :value="room.name">{{ room.name }}</option>
+                            </select>
+                        </label>
+                        <label class="catalog-check"><input v-model="form.has_saturday" type="checkbox"> Учится по субботам</label>
+                    </template>
+                    <template v-else>
+                        <label>{{ kind === 'teachers' ? 'Имя' : 'Название' }}
+                            <input v-model="form.name" type="text" required class="input-modern">
+                        </label>
+                        <template v-if="kind === 'teachers'">
+                            <label>Кабинет
+                                <select v-model.number="form.room_id" class="input-modern">
+                                    <option :value="null">Без кабинета</option>
+                                    <option v-for="room in catalog.rooms" :key="room.id" :value="room.id">{{ room.name }}</option>
+                                </select>
+                            </label>
+                            <label>Максимум часов в неделю<input v-model.number="form.max_hours_per_week" type="number" required min="1" class="input-modern"></label>
+                            <fieldset>
+                                <legend class="mb-2">Рабочие дни</legend>
+                                <div class="flex flex-wrap gap-3">
+                                    <label v-for="(day, index) in weekDays" :key="day" class="catalog-check">
+                                        <input v-model="form.working_days" type="checkbox" :value="index + 1"> {{ day }}
+                                    </label>
+                                </div>
+                            </fieldset>
+                        </template>
+                        <label v-if="kind === 'rooms'">Сколько групп помещается одновременно
+                            <input v-model.number="form.max_simultaneous_groups" type="number" required min="1" max="100" class="input-modern">
+                        </label>
+                    </template>
+                </fieldset>
+                <div class="mt-4 flex flex-wrap gap-3">
+                    <button type="submit" :disabled="busy" class="catalog-button catalog-button--primary">{{ busy ? 'Сохраняем…' : 'Сохранить' }}</button>
+                    <button type="button" :disabled="busy" @click="closeForm" class="catalog-button">Отмена</button>
+                </div>
+            </form>
+            <p v-if="loading" role="status" class="catalog-empty">Загружаем базу…</p>
+            <p v-else-if="!visible.length && catalog[kind]" class="catalog-empty">{{ search ? 'Ничего не найдено.' : 'В этом разделе пока нет записей.' }}</p>
+            <ul v-else-if="visible.length" class="catalog-list">
+                <li v-for="item in visible" :key="item.id" class="catalog-row">
+                    <div class="min-w-0">
+                        <span class="catalog-row-title">{{ section.name(item) }}</span>
+                        <p v-if="section.detail(item)" class="text-sm text-slate-500">{{ section.detail(item) }}</p>
+                    </div>
+                    <div class="catalog-row-actions">
+                        <button v-if="kind !== 'subjects'" type="button" :disabled="busy" @click="openForm(item, $event)"
+                            class="catalog-button catalog-button--compact" :aria-label="`Изменить: ${section.name(item)}`">Изменить</button>
+                        <button type="button" :disabled="busy" @click="remove(item)" class="catalog-button catalog-button--compact catalog-button--danger"
+                            :aria-label="`Удалить из базы: ${section.name(item)}`">Удалить</button>
+                    </div>
+                </li>
+            </ul>
+        </section>
+    </main>
+</body>
+</html>

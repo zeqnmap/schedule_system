@@ -48,7 +48,7 @@ def home_page():
 
 @router.get("/{page_name}.html", include_in_schema=False)
 def legacy_page(page_name: str):
-    allowed_pages = {"index", "login", "groups_subjects", "teachers", "admin", "progress", "users", "algorithm_settings"}
+    allowed_pages = {"index", "login", "groups_subjects", "college_catalog", "teachers", "admin", "progress", "users", "algorithm_settings"}
     if page_name not in allowed_pages:
         raise HTTPException(status_code=404, detail="Страница не найдена")
     return RedirectResponse(f"/html/{page_name}.html")

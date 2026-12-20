@@ -11,14 +11,22 @@ from .. import database, models, schemas
 from ..data_access import remove_entries_for_dates
 from ..security import require_admin, require_user
 from ..services.teacher_workload import scheduled_week_workload, summarize_workload
+from ..services.year_catalog import ensure_no_catalog_links, year_resource_ids
 
 router = APIRouter()
 
 
 @router.post("/teachers/", response_model=schemas.TeacherOut)
-def create_teacher(teacher: schemas.TeacherCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+def create_teacher(teacher: schemas.TeacherCreate, academic_year_id: Optional[int] = None, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+    if academic_year_id is not None and db.get(models.AcademicYear, academic_year_id) is None:
+        raise HTTPException(status_code=404, detail="Учебный год не найден")
     db_teacher = models.Teacher(**teacher.model_dump())
     db.add(db_teacher)
+    if academic_year_id is not None:
+        db.flush()
+        db.execute(models.YEAR_CATALOG_TABLES["teachers"].insert().values(
+            academic_year_id=academic_year_id, resource_id=db_teacher.id,
+        ))
     db.commit()
     db.refresh(db_teacher)
     # Ручное добавление room_name для ответа
@@ -28,8 +36,12 @@ def create_teacher(teacher: schemas.TeacherCreate, _: models.User = Depends(requ
 
 
 @router.get("/teachers/", response_model=List[schemas.TeacherOut])
-def read_teachers(skip: int = 0, limit: Optional[int] = None, db: Session = Depends(database.get_db)):
-    teachers = db.query(models.Teacher).order_by(models.Teacher.id).offset(skip).limit(limit).all()
+def read_teachers(skip: int = 0, limit: Optional[int] = None, academic_year_id: Optional[int] = None, db: Session = Depends(database.get_db)):
+    teacher = models.Teacher
+    query = db.query(teacher)
+    if academic_year_id is not None:
+        query = query.filter(teacher.id.in_(year_resource_ids("teachers", academic_year_id)))
+    teachers = query.order_by(teacher.id).offset(skip).limit(limit).all()
     rooms_dict = {r.id: r.name for r in db.query(models.Room).all()}
     for t in teachers:
         t.room_name = rooms_dict.get(t.room_id)
@@ -100,6 +112,7 @@ def delete_teacher(teacher_id: int, _: models.User = Depends(require_admin), db:
     teacher = db.query(models.Teacher).filter_by(id=teacher_id).first()
     if not teacher:
         raise HTTPException(status_code=404, detail="Преподаватель не найден")
+    ensure_no_catalog_links(db, "teachers", teacher_id)
     if db.query(models.CoursePlan).filter(or_(models.CoursePlan.teacher_id == teacher_id, models.CoursePlan.teacher2_id == teacher_id)).first():
         raise HTTPException(status_code=409, detail="Преподаватель используется в учебном плане")
     if db.query(models.ScheduleEntry).filter(or_(models.ScheduleEntry.teacher_id == teacher_id, models.ScheduleEntry.teacher2_id == teacher_id)).first():

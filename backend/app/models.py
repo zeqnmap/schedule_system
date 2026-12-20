@@ -1,4 +1,4 @@
-from sqlalchemy import JSON, CheckConstraint, Column, Integer, String, Boolean, Date, ForeignKey, DateTime, Text
+from sqlalchemy import JSON, CheckConstraint, Column, Integer, String, Boolean, Date, ForeignKey, DateTime, Table, Text
 from sqlalchemy.orm import relationship
 from .database import Base
 from .schedule_slots import MAX_GRID_SLOTS
@@ -168,6 +168,20 @@ class Subject(Base):
     __tablename__ = "subjects"
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, unique=True, index=True)
+
+
+def year_catalog_table(resource: str) -> Table:
+    return Table(
+        f"academic_year_{resource}", Base.metadata,
+        Column("academic_year_id", ForeignKey("academic_years.id"), primary_key=True),
+        Column("resource_id", ForeignKey(f"{resource}.id"), primary_key=True, index=True),
+    )
+
+
+YEAR_CATALOG_TABLES = {
+    resource: year_catalog_table(resource)
+    for resource in ("groups", "teachers", "rooms", "subjects")
+}
 
 
 class AlgorithmRule(Base):

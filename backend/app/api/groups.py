@@ -12,24 +12,30 @@ from ..data_access import common_curator_hour_filter
 from ..security import require_admin, require_user
 from ..services.academic_calendar import calendar_week_for_date, ensure_lessons_fit_calendar
 from ..services.schedule_validation import entry_room_names
+from ..services.year_catalog import ensure_no_catalog_links, year_resource_ids
 
 router = APIRouter()
 
 
 @router.post("/groups/", response_model=schemas.GroupOut)
-def create_group(group: schemas.GroupCreate, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
+def create_group(group: schemas.GroupCreate, create_term: bool = True, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
     validate_group_curator_assignment(None, group.curator_teacher_id, group.curator_room_name, db)
     db_group = models.Group(**group.model_dump())
     db.add(db_group)
     db.commit()
     db.refresh(db_group)
-    ensure_group_first_term(db, db_group)
+    if create_term:
+        ensure_group_first_term(db, db_group)
     return db_group
 
 
 @router.get("/groups/", response_model=List[schemas.GroupOut])
-def read_groups(skip: int = 0, limit: Optional[int] = None, _: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
-    return db.query(models.Group).order_by(models.Group.id).offset(skip).limit(limit).all()
+def read_groups(skip: int = 0, limit: Optional[int] = None, academic_year_id: Optional[int] = None, _: models.User = Depends(require_user), db: Session = Depends(database.get_db)):
+    group = models.Group
+    query = db.query(group)
+    if academic_year_id is not None:
+        query = query.filter(group.id.in_(year_resource_ids("groups", academic_year_id)))
+    return query.order_by(group.id).offset(skip).limit(limit).all()
 
 
 @router.post("/groups/schedule-settings/", response_model=List[schemas.GroupOut])
@@ -129,6 +135,7 @@ def delete_group(group_id: int, _: models.User = Depends(require_admin), db: Ses
     group = db.query(models.Group).filter_by(id=group_id).first()
     if not group:
         raise HTTPException(status_code=404, detail="Группа не найдена")
+    ensure_no_catalog_links(db, "groups", group_id)
     if db.query(models.CoursePlan).filter_by(group_id=group_id).first() or db.query(models.ScheduleEntry).filter_by(group_id=group_id).first():
         raise HTTPException(status_code=409, detail="Группа используется в учебных планах или расписании")
     if db.query(models.GroupTerm).filter_by(group_id=group_id, is_locked=True).first():

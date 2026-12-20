@@ -31,13 +31,13 @@
     nav.setAttribute('aria-label', 'Основная навигация');
 
     const current = location.pathname.split('/').pop() || 'index.html';
+    const currentSection = ['college_catalog.html', 'vedomost.html'].includes(current) ? 'algorithm_settings.html' : current;
     const pages = [
         ['groups_subjects.html', 'Данные', 'editor'],
         ['academic_years.html', 'Учебные годы', 'editor'],
         ['teachers.html', 'Преподаватели', 'editor'],
         ['admin.html', 'Учебные планы', 'editor'],
         ['progress.html', 'Часы', 'editor'],
-        ['vedomost.html', 'Ведомость', 'editor'],
         ['algorithm_settings.html', 'Прочее', 'editor'],
         ['users.html', 'Доступы', 'owner'],
         ['index.html', 'Расписание', 'all'],
@@ -48,7 +48,7 @@
             || (role === 'editor' && ['owner', 'admin'].includes(user?.role))
             || (role === 'owner' && user?.role === 'owner')
         ));
-        const links = visible.map(([href, label]) => `<a href="/html/${href}" class="app-nav-link ${href === current ? 'is-active' : ''} ${href === 'index.html' ? 'is-schedule' : ''}">${label}</a>`).join('');
+        const links = visible.map(([href, label]) => `<a href="/html/${href}" class="app-nav-link ${href === currentSection ? 'is-active' : ''} ${href === 'index.html' ? 'is-schedule' : ''}">${label}</a>`).join('');
         const userBlock = user ? `<div class="app-user"><span data-user-login></span><button type="button" title="Выйти" aria-label="Выйти" data-logout>↗</button></div>` : '';
         nav.innerHTML = `<div class="app-nav"><div class="app-brand-group"><a class="app-brand" href="/html/index.html" aria-label="elunavi"><span class="app-brand-mark" aria-hidden="true"></span><span class="app-brand-name">elunavi</span></a><button type="button" class="theme-toggle" data-theme-toggle aria-label="Переключить тему" title="Переключить тему"><span class="theme-toggle-icon theme-toggle-sun">☼</span><span class="theme-toggle-track"><span class="theme-toggle-thumb"></span></span><span class="theme-toggle-icon theme-toggle-moon">☾</span></button></div><div class="app-nav-links">${links}${userBlock}</div></div>`;
         const linksContainer = nav.querySelector('.app-nav-links');

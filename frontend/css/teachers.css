@@ -8,6 +8,20 @@ body { font-family: 'Inter', sans-serif; background-color: #F8FAFC; }
 .btn-coral:hover { background-color: #FFE4E6; color: #BE123C; border-color: #FECDD3; }
 ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: transparent; } ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 10px; } ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
 [v-cloak] { display: none; }
+.teacher-card { border-color: #c8cdd4; }
+.teacher-card:hover, .teacher-card:focus-within { border-color: #a4acb7; }
+body.dark-theme .teacher-card { border-color: #4d4d4d; }
+body.dark-theme .teacher-card:hover, body.dark-theme .teacher-card:focus-within { border-color: #737373; }
+.teacher-form--editing {
+    background: #f0fbf5;
+    border-color: #9bd9be;
+}
+.teacher-form__title { color: #065f46; }
+body.dark-theme .teacher-form--editing {
+    background: #1a3027;
+    border-color: #3a745d;
+}
+body.dark-theme .teacher-form__title { color: #a7f3d0; }
 .teacher-vacation-calendar { padding: 10px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; }
 .calendar-nav { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 8px; background: #f1f5f9; color: #475569; font-weight: 900; }
 .teacher-calendar-day { height: 24px; display: grid; place-items: center; border: 1px solid transparent; border-radius: 7px; color: #475569; font-size: 10px; font-weight: 800; transition: .15s ease; }

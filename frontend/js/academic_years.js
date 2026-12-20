@@ -13,7 +13,21 @@ createApp({ render: window.elunaviRenders["academic_years.html"], setup() {
     const calendarDays=computed(()=>{const d=selectedMonth.value, first=new Date(d.getFullYear(),d.getMonth(),1), offset=(first.getDay()+6)%7, count=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();return Array.from({length:offset+count},(_,i)=>{if(i<offset)return null;const x=new Date(d.getFullYear(),d.getMonth(),i-offset+1),value=localDate(x);return {value,number:x.getDate(),sunday:x.getDay()===0,outside:!activeYear.value||value<activeYear.value.start_date||value>activeYear.value.end_date,off:daysOff.value.some(item=>item.day_date===value)}})});
     const loadTerms=async()=>{if(!activeYearId.value){terms.value=[];return;}const r=await fetch(`/group-terms/?academic_year_id=${activeYearId.value}`);if(r.ok)terms.value=await r.json()};
     const loadDaysOff=async()=>{if(!activeYearId.value){daysOff.value=[];return;}const r=await fetch(`/academic-days-off/?academic_year_id=${activeYearId.value}`);if(r.ok)daysOff.value=await r.json()};
-    const load=async()=>{const [a,b]=await Promise.all([fetch('/academic-years/'),fetch('/groups/')]);if(a.ok)years.value=await a.json();if(b.ok){groups.value=await b.json();if(!selectedGroupId.value)selectedGroupId.value=groups.value[0]?.id||null}if(!calendarMonth.value&&activeYear.value)calendarMonth.value=activeYear.value.start_date.slice(0,7);await Promise.all([loadTerms(),loadDaysOff()])};
+    const load = async () => {
+        try {
+            const response = await fetch('/academic-years/');
+            if (!response.ok) throw new Error('Не удалось загрузить учебные годы.');
+            years.value = await response.json();
+            groups.value = await fetchYearResource('groups', activeYearId.value);
+            if (!groups.value.some(group => group.id === selectedGroupId.value)) {
+                selectedGroupId.value = groups.value[0]?.id ?? null;
+            }
+            if (!calendarMonth.value && activeYear.value) calendarMonth.value = activeYear.value.start_date.slice(0, 7);
+            await Promise.all([loadTerms(), loadDaysOff()]);
+        } catch (error) {
+            errorMessage.value = error.message;
+        }
+    };
     const failed=async (r, target=errorMessage)=>{const d=await r.json().catch(()=>({}));target.value=d.detail||'Не удалось сохранить изменения'};
     const save = async () => {
         yearError.value = '';
@@ -81,5 +95,5 @@ createApp({ render: window.elunaviRenders["academic_years.html"], setup() {
     const nextMonth=()=>{const d=new Date(selectedMonth.value.getFullYear(),selectedMonth.value.getMonth()+1,1);calendarMonth.value=localDate(d).slice(0,7)};
     const edit=y=>{yearError.value='';editingId.value=y.id;form.value={name:y.name,start_date:y.start_date,end_date:y.end_date}}, reset=()=>{editingId.value=null;form.value={name:'',start_date:'',end_date:''}};
     watch(selectedGroupId,()=>{termError.value='';termForm.value={start_date:'',end_date:'',weekly_hours_limit:null};editingTermId.value=null});onMounted(load);
-    return {formatDate,years,groups,selectedGroupId,groupTerms,termForm,termWeeks,form,editingId,editingTermId,errorMessage,yearError,termError,notice,calendarMonth,calendarTitle,calendarDays,save,activate,edit,reset,removeYear,deletingYearId,addTerm,lockTerm,editTerm,saveTerm,deleteTerm,toggleDayOff,previousMonth,nextMonth};
+    return {formatDate,years,activeYear,groups,selectedGroupId,groupTerms,termForm,termWeeks,form,editingId,editingTermId,errorMessage,yearError,termError,notice,calendarMonth,calendarTitle,calendarDays,save,activate,edit,reset,removeYear,deletingYearId,addTerm,lockTerm,editTerm,saveTerm,deleteTerm,toggleDayOff,previousMonth,nextMonth};
 } }).component('date-field', DateField).mount('#app');

@@ -121,3 +121,30 @@ body.dark-theme .generation-result__row, body.dark-theme .generation-result__hin
     .generation-trigger, .generation-fade-enter-active, .generation-fade-leave-active { transition: none; }
     .generation-trigger:not(:disabled) .generation-trigger__flask, .generation-spinner { animation: none; }
 }
+
+.settings-page-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem;
+    border-color: #9bd9c8;
+    color: inherit;
+    transition: border-color .15s, box-shadow .15s;
+}
+.settings-page-link:hover { border-color: var(--accent); }
+.settings-page-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.settings-page-link__action {
+    display: inline-flex;
+    align-items: center;
+    gap: .55rem;
+    padding: .55rem .85rem;
+    border-radius: .75rem;
+    background: #e7f8f2;
+    color: #075e49;
+    font-size: .875rem;
+    font-weight: 750;
+}
+body.dark-theme .settings-page-link { border-color: #347b69 !important; }
+body.dark-theme .settings-page-link:hover { border-color: var(--accent) !important; }
+body.dark-theme .settings-page-link__action { background: #183e34; color: #adf1df; }

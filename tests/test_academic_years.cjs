@@ -38,7 +38,7 @@ test('calendar shows the active year as text even when the displayed semester ch
   const fetch = async (url, options) => {
     requests.push({ url, method: options?.method || 'GET' });
     if (url === '/academic-years/') return respond(years);
-    if (url === '/groups/') return respond([{ id: 11, number: 345 }]);
+    if (url === '/groups/?academic_year_id=8') return respond([{ id: 11, number: 345 }]);
     if (url === '/group-terms/?academic_year_id=8') {
       return respond([
         { id: 18, group_id: 11, term_number: 1, name: 'Осенний семестр',
@@ -79,7 +79,7 @@ test('calendar shows the active year even when its semester is closed', async t 
   let active = true;
   const fetch = async url => {
     if (url === '/academic-years/') return respond(active ? years : years.map(year => ({ ...year, is_active: false })));
-    if (url === '/groups/') return respond([{ id: 11, number: 345 }]);
+    if (url === '/groups/?academic_year_id=8') return respond([{ id: 11, number: 345 }]);
     if (url === '/group-terms/?academic_year_id=8') {
       assert.ok(active);
       return respond([{ id: 18, group_id: 11, term_number: 1, name: 'Осенний семестр',
@@ -256,7 +256,7 @@ test('calendar conflicts appear next to the year and semester forms', async t =>
   const reject = detail => ({ ok: false, status: 409, json: async () => ({ detail }) });
   const window = mountPage(t, 'academic_years', async (url, options) => {
     if (url === '/academic-years/') return respond(years);
-    if (url === '/groups/') return respond([{ id: 11, number: 345 }]);
+    if (url === '/groups/?academic_year_id=8') return respond([{ id: 11, number: 345 }]);
     if (url === '/group-terms/?academic_year_id=8') {
       return respond([{ id: 18, group_id: 11, academic_year_id: 8, term_number: 1, name: 'Осенний семестр',
         start_date: '2026-09-01', end_date: '2026-12-30', weeks: 18 }]);
@@ -281,4 +281,102 @@ test('calendar conflicts appear next to the year and semester forms', async t =>
   Array.from(window.document.querySelectorAll('button')).find(button => button.textContent === 'Сохранить даты').click();
   await wait();
   assert.equal(window.document.querySelector('#term-date-error[role="alert"]').textContent, termConflict);
+});
+
+test('Data follows the active year and adds multiple groups to that year', async t => {
+  const groups = [
+    { id: 11, number: 345, course: 1, weekly_hours: 30 },
+    { id: 12, number: 711, course: 1, weekly_hours: 30 },
+  ];
+  const membership = new Map([[7, [11]], [8, []]]);
+  const writes = [];
+  let activeYearId = 8;
+  const window = mountPage(t, 'groups_subjects', async (url, options) => {
+    const path = new URL(url, 'http://localhost');
+    if (path.pathname === '/academic-years/') return respond(years.map(year => ({ ...year, is_active: year.id === activeYearId })));
+    const year = path.searchParams.get('academic_year_id');
+    if (path.pathname === '/groups/') {
+      return respond(year ? groups.filter(group => membership.get(Number(year)).includes(group.id)) : groups);
+    }
+    if (options?.method === 'POST') {
+      writes.push(url);
+      assert.equal(url, '/academic-years/8/catalog/groups');
+      membership.set(8, JSON.parse(options.body).ids);
+    }
+    if (options?.method === 'DELETE') {
+      writes.push(url);
+      assert.equal(url, '/academic-years/8/catalog/groups/11');
+      membership.set(8, [12]);
+    }
+    return respond([]);
+  }, window => {
+    window.confirm = () => true;
+    window.localStorage.setItem(yearKey, '7');
+  });
+  await wait();
+
+  const { document } = window;
+  const groupPanel = document.querySelector('[data-section="groups"]');
+  const rows = () => groupPanel.querySelector('.directory-records')?.textContent || '';
+  assert.deepEqual(
+    Array.from(document.querySelectorAll('.directory-panel h2'), heading => heading.textContent),
+    ['Учебные группы', 'Аудиторный фонд', 'Каталог дисциплин'],
+  );
+  assert.equal(document.querySelector('a[href$="college_catalog.html"]'), null);
+  const buttons = label => Array.from(document.querySelectorAll('button'))
+    .find(button => button.textContent.trim() === label);
+  const activeYear = () => document.querySelector('#data-active-year').textContent.trim();
+  assert.equal(activeYear(), '2026–2027');
+  assert.equal(document.querySelector('main > header').querySelector('select, button, input, [tabindex]'), null);
+  assert.doesNotMatch(document.querySelector('main').textContent, /Преподаватели года/);
+  assert.equal(rows(), '');
+
+  groupPanel.querySelector('button').click();
+  await wait();
+  for (const input of document.querySelectorAll('[role="dialog"] input[type="checkbox"]')) {
+    input.click();
+    await wait();
+  }
+  buttons('Добавить (2)').click();
+  await wait();
+  assert.match(rows(), /Группа 345/);
+  assert.match(rows(), /Группа 711/);
+  document.querySelector('[aria-label="Убрать из года: Группа 345"]').click();
+  await wait();
+  assert.doesNotMatch(rows(), /Группа 345/);
+  assert.match(rows(), /Группа 711/);
+
+  activeYearId = 7;
+  window.dispatchEvent(new window.PageTransitionEvent('pageshow', { persisted: true }));
+  await wait();
+  assert.equal(activeYear(), '2025–2026');
+  assert.match(rows(), /Группа 345/);
+  assert.doesNotMatch(rows(), /Группа 711/);
+  assert.deepEqual(writes, ['/academic-years/8/catalog/groups', '/academic-years/8/catalog/groups/11']);
+});
+
+test('College base creates a group without adding it to any year', async t => {
+  const groups = [];
+  const requests = [];
+  const window = mountPage(t, 'college_catalog', async (url, options) => {
+    requests.push(url);
+    if (url === '/groups/') return respond(groups);
+    if (url === '/groups/?create_term=false' && options?.method === 'POST') {
+      groups.push({ id: 12, ...JSON.parse(options.body) });
+    }
+    return respond([]);
+  });
+  await wait();
+  const { document } = window;
+  Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === 'Новая запись').click();
+  await wait();
+  const form = document.querySelector('form');
+  const number = form.querySelector('input[type="number"]');
+  number.value = '711';
+  number.dispatchEvent(new window.Event('input', { bubbles: true }));
+  form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  await wait();
+  assert.match(document.querySelector('.catalog-list').textContent, /Группа 711/);
+  assert.ok(requests.includes('/groups/?create_term=false'));
+  assert.ok(requests.every(url => !url.includes('academic_year_id') && !url.startsWith('/academic-years/')));
 });

@@ -11,13 +11,18 @@ from sqlalchemy.orm import Session
 from .. import database, models, schemas, solver
 from ..data_access import in_academic_year, plan_scope, PlanAssignments, schedule_entries_for_plans
 from ..security import require_admin
+from ..services.year_catalog import ensure_no_catalog_links, year_resource_ids
 
 router = APIRouter()
 
 
 @router.get("/subjects/", response_model=List[schemas.SubjectOut])
-def get_subjects(db: Session = Depends(database.get_db)):
-    return db.query(models.Subject).all()
+def get_subjects(academic_year_id: Optional[int] = None, db: Session = Depends(database.get_db)):
+    subject = models.Subject
+    query = db.query(subject)
+    if academic_year_id is not None:
+        query = query.filter(subject.id.in_(year_resource_ids("subjects", academic_year_id)))
+    return query.order_by(subject.id).all()
 
 
 @router.post("/subjects/", response_model=schemas.SubjectOut)
@@ -31,7 +36,14 @@ def create_subject(subj: schemas.SubjectCreate, _: models.User = Depends(require
 
 @router.delete("/subjects/{subject_id}")
 def delete_subject(subject_id: int, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
-    db.query(models.Subject).filter(models.Subject.id == subject_id).delete()
+    subject = db.get(models.Subject, subject_id)
+    if subject is None:
+        raise HTTPException(status_code=404, detail="Дисциплина не найдена")
+    ensure_no_catalog_links(db, "subjects", subject_id)
+    if any(db.query(model.id).filter_by(subject_name=subject.name).first()
+           for model in (models.CoursePlan, models.ScheduleEntry, models.AlgorithmRule)):
+        raise HTTPException(status_code=409, detail="Дисциплина используется в планах, расписании или правилах")
+    db.delete(subject)
     db.commit()
     return {"ok": True}
 

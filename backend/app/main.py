@@ -27,6 +27,7 @@ try:
         schedule,
         system,
         teachers,
+        year_catalog,
     )
     from .api.publication import create_publication_router
     from .middleware import browser_security_headers, log_http_error, log_server_error, protect_site
@@ -69,6 +70,7 @@ for module in (
     rooms,
     teachers,
     academic_calendar,
+    year_catalog,
     groups,
     course_plans,
     curator_hours,

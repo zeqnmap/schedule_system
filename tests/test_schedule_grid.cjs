@@ -26,7 +26,7 @@ function calendarResponses(defaultSlots, lessons = [], requests = []) {
     if (url === '/academic-years/') return reply([
       { id: 8, is_active: true, start_date: '2020-09-07', end_date: '2021-08-31' },
     ]);
-    if (url === '/groups/') return reply([{ id: 11, number: 345 }]);
+    if (url === '/groups/?academic_year_id=8') return reply([{ id: 11, number: 345 }]);
     if (url.startsWith('/group-terms/')) return reply([
       { id: 21, group_id: 11, name: 'Семестр', start_week: 1, weeks: 2, start_date: '2020-09-07', end_date: '2020-09-20' },
     ]);

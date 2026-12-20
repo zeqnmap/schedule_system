@@ -20,9 +20,9 @@ test('the lesson dialog offers an overlapping subject by search and saves it as 
   let saved;
   const fixtures = {
     '/academic-years/': [{ id: 4, start_date: '2026-09-07', end_date: '2027-07-01', is_active: true }],
-    '/groups/': [{ id: 2, number: 652 }],
-    '/teachers/': [{ id: 5, name: 'Иванов' }, { id: 8, name: 'Петрова' }],
-    '/rooms/': [{ name: '101' }, { name: '102' }],
+    '/groups/?academic_year_id=4': [{ id: 2, number: 652 }],
+    '/teachers/?academic_year_id=4': [{ id: 5, name: 'Иванов' }, { id: 8, name: 'Петрова' }],
+    '/rooms/?academic_year_id=4': [{ name: '101' }, { name: '102' }],
     '/course_plans/?academic_year_id=4': plans,
     '/group-terms/?academic_year_id=4': [{ id: 6, group_id: 2, term_number: 1, start_week: 1, weeks: 4, start_date: '2026-09-07', end_date: '2026-10-04' }]
   };

@@ -1,174 +1,120 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Данные | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
-    <link rel="stylesheet" href="/vendor/tailwind.css">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js"></script>
-    <link rel="stylesheet" href="../css/app-shell.css?v=20261219-day-month-year">
-    <link rel="stylesheet" href="../css/groups-subjects.css?v=20261206-room-width">
-    <script src="../js/csrf.js?v=1" defer></script>
-    <script src="../js/auth.js" defer></script>
-    <script src="../js/app-nav.js?v=20261219-active-year-scope" defer></script>
-    <script src="../js/date-field.js?v=20261219-day-month-year" defer></script>
-    <script src="../js/academic-year.js?v=20261219-active-year-scope" defer></script>
-    <script src="../js/groups_subjects.js?v=20261219-active-year-scope" defer></script>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Данные | elunavi</title>
+    <link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
+    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261220-active-year-label">
+    <link rel="stylesheet" href="/css/app-shell.css?v=20261220-college-catalog">
+    <link rel="stylesheet" href="/css/groups-subjects.css?v=20261220-active-year-label">
+    <link rel="stylesheet" href="/css/catalog.css?v=20261220-year-cards">
+    <script src="/vendor/vue.runtime.global.prod.js"></script>
+    <script src="/vendor/templates.js?v=20261220-active-year-label"></script>
+    <script src="/js/csrf.js?v=1" defer></script>
+    <script src="/js/auth.js" defer></script>
+    <script src="/js/app-nav.js?v=20261220-statement-location" defer></script>
+    <script src="/js/catalog.js?v=20261219-year-catalog" defer></script>
+    <script src="/js/academic-year.js?v=20261219-year-catalog" defer></script>
+    <script src="/js/groups_subjects.js?v=20261220-active-year-label" defer></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 </head>
-<body class="page-directories text-slate-800 antialiased min-h-screen">
-
+<body class="page-directories min-h-screen text-slate-800 antialiased">
     <nav class="site-nav" aria-label="Основная навигация"></nav>
-
     <main id="app" v-cloak class="page-shell max-w-[1600px] mx-auto px-6 lg:px-10 pt-32 pb-16">
-
-        <header class="page-hero">
-            <p class="page-eyebrow">Данные</p>
-            <h1 class="page-title">Данные</h1>
-            <p class="page-subtitle">Учебные группы, кабинеты и каталог дисциплин</p>
+        <header class="page-hero page-hero--with-actions flex flex-wrap items-end justify-between gap-5">
+            <div>
+                <p class="page-eyebrow">Данные</p>
+                <h1 class="page-title">Данные</h1>
+                <p class="page-subtitle">Учебные группы, кабинеты и дисциплины активного года</p>
+            </div>
+            <div v-if="year">
+                <p class="mb-1 text-sm font-bold text-slate-600">Активный учебный год</p>
+                <p id="data-active-year" class="directory-active-year">{{ year.name }}</p>
+            </div>
         </header>
 
+        <p v-if="error" role="alert" class="mb-4 rounded-xl bg-rose-50 p-4 text-sm font-bold text-rose-700">{{ error }}</p>
+        <p v-if="loading" role="status" class="mb-4 text-sm text-slate-500">Загружаем данные…</p>
+        <p v-else-if="!year && !error" class="mb-4 text-sm text-slate-500">Учебный год не активирован.</p>
         <div class="directory-grid">
-
-            <div class="bento-card directory-panel directory-groups p-8 flex flex-col">
-                <div class="flex justify-between items-center mb-8 border-b border-slate-100 pb-5">
-                    <h2 class="text-2xl font-extrabold text-slate-900 tracking-tight">Учебные группы</h2>
-                    <span class="bg-slate-100 text-slate-600 font-bold text-xs px-4 py-2 rounded-xl">Всего: {{ groups.length }}</span>
+            <section v-for="panel in panels" :key="panel.key" :data-section="panel.key"
+                class="bento-card directory-panel flex flex-col p-8"
+                :aria-labelledby="`year-panel-${panel.key}`">
+                <div class="mb-8 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-5">
+                    <h2 :id="`year-panel-${panel.key}`" class="text-2xl font-extrabold tracking-tight text-slate-900">{{ panel.heading }}</h2>
+                    <span v-if="catalog[panel.key]" class="rounded-xl bg-slate-100 px-4 py-2 text-xs font-bold text-slate-600">Всего: {{ catalog[panel.key].length }}</span>
                 </div>
 
-                <form @submit.prevent="saveGroup" class="mb-10 space-y-5">
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                            <label class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">Группа</label>
-                            <input v-model.number="newGroup.number" type="number" required placeholder="Напр. 451" class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-lg">
-                        </div>
-                        <div>
-                            <label class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">Курс</label>
-                            <input v-model.number="newGroup.course" type="number" min="1" step="1" required class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-lg">
-                        </div>
-                    </div>
-
-                    <div v-if="editingGroupId" class="curator-fields grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                            <label class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">Куратор</label>
-                            <select v-model="newGroup.curator_teacher_id" class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-lg cursor-pointer">
-                                <option :value="null">Не выбран</option>
-                                <option v-if="newGroup.curator_teacher_id && !availableCuratorTeachers.some(t => t.id === newGroup.curator_teacher_id)" :value="newGroup.curator_teacher_id">Текущий выбор</option>
-                                <option v-for="t in availableCuratorTeachers" :value="t.id">{{ t.name }}</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">Кабинет кураторского часа</label>
-                            <select v-model="newGroup.curator_room_name" class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-lg cursor-pointer">
-                                <option value="">Не выбран</option>
-                                <option v-if="newGroup.curator_room_name && !availableCuratorRooms.some(r => r.name === newGroup.curator_room_name)" :value="newGroup.curator_room_name">Текущий выбор</option>
-                                <option v-for="r in availableCuratorRooms" :value="r.name">{{ r.name }}</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <section class="semester-panel hidden">
-                        <div class="flex items-center justify-between gap-4 mb-4"><div><h3 class="font-black text-lg text-slate-900">Семестры группы<template v-if="activeYear"> · {{ activeYear.name }}</template></h3><p class="text-xs font-semibold text-slate-400 mt-1">Периоды с разными датами и каникулами.</p></div><span v-if="editingGroupId" class="text-xs font-black text-emerald-700">Группа {{ newGroup.number }}</span></div>
-                        <div v-if="editingGroupId" class="grid gap-3 md:grid-cols-2"><div v-for="term in groupTerms" :key="term.id" class="semester-item"><div><strong>{{ term.name }}</strong><p>{{ formatDate(term.start_date) }} — {{ formatDate(termEnd(term)) }} · {{ termWeeks(term) }} нед.</p><p v-if="term.weekly_hours_limit">{{ term.weekly_hours_limit }} учебных ч/нед.</p></div><div class="flex items-center gap-2"><button v-if="!term.is_locked" type="button" @click.stop="editTerm(term)" class="semester-edit">Даты</button><button v-if="!term.is_locked" type="button" @click.stop="lockTerm(term)" class="semester-lock">Завершить</button><span v-else class="semester-locked">Завершён</span></div></div></div>
-                        <div v-if="editingTermId" class="semester-editor mt-4"><div class="flex items-center justify-between mb-3"><strong>Сдвинуть период: {{ editingTermName }}</strong><button @click="cancelTermEdit" type="button">✕</button></div><div class="grid gap-3 md:grid-cols-[1fr_1fr_auto]"><label><span>Начало семестра</span><date-field v-model="termForm.start_date" class="input-modern px-4 py-3 text-sm font-bold"></date-field></label><label><span>Окончание рассчитывается автоматически</span><input :value="calculatedTermEnd" type="text" readonly class="input-modern px-4 py-3 text-sm font-bold"></label><button @click="saveTermDates" type="button" class="btn-emerald rounded-2xl px-5 font-extrabold self-end">Сохранить дату</button></div></div>
-                        <div v-if="editingGroupId" class="grid gap-3 mt-4 md:grid-cols-[1fr_1fr_auto]"><date-field v-model="newTermForm.start_date" aria-label="Начало нового семестра" class="input-modern px-4 py-3 text-sm font-bold"></date-field><date-field v-model="newTermForm.end_date" aria-label="Окончание нового семестра" class="input-modern px-4 py-3 text-sm font-bold"></date-field><button @click.stop="addTerm" type="button" :disabled="!activeYear" class="btn-emerald disabled:opacity-50 rounded-2xl px-5 font-extrabold">Добавить семестр {{ nextTermNumber }}</button></div>
-                        <p v-else class="text-sm font-semibold text-slate-400">Сначала сохраните группу, затем задайте ей семестры.</p>
-                    </section>
-
-                    <div class="flex gap-3 pt-2">
-                        <button type="submit" class="flex-1 btn-emerald font-extrabold text-base py-4 rounded-2xl">
-                            {{ editingGroupId ? 'Сохранить изменения' : 'Добавить группу' }}
-                        </button>
-                        <button v-if="editingGroupId" @click="resetGroupForm" type="button" class="px-6 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-2xl transition-all">
-                            Отмена
-                        </button>
-                    </div>
-                </form>
-
-                <div class="space-y-4 overflow-y-auto max-h-[600px] pr-3">
-                    <div v-for="g in groups" :key="g.id" class="group flex flex-col justify-between items-start gap-4 p-6 rounded-3xl bg-white border border-slate-100 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.02)] hover:border-slate-200 hover:shadow-md transition-all">
-                        <div>
-                            <div class="flex items-center gap-3 mb-1.5">
-                                <h3 class="font-black text-2xl text-slate-900 tracking-tight">Группа {{ g.number }}</h3>
-                                <span class="bg-slate-100 text-slate-700 font-extrabold text-[10px] px-2.5 py-1 rounded-lg uppercase tracking-widest">{{ g.course }} курс</span>
-                            </div>
-                            <div class="text-xs font-bold" :class="g.has_saturday ? 'text-indigo-500' : 'text-slate-400'">
-                                {{ g.has_saturday ? '📅 6 дней (с субботой)' : '☕ 5 дней (без субботы)' }}
-                            </div>
-                        </div>
-                        <div class="flex flex-wrap items-center gap-2 w-full opacity-100 lg:opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button @click="toggleSaturday(g.id)" class="bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold px-4 py-2.5 rounded-xl text-xs transition-all border border-slate-200">
-                                {{ g.has_saturday ? 'Сделать 5-дневку' : 'Сделать 6-дневку' }}
-                            </button>
-                            <button @click="editGroup(g)" class="bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold px-4 py-2.5 rounded-xl text-xs transition-all border border-slate-200">Изменить</button>
-                            <button @click="deleteGroup(g.id)" class="btn-coral font-bold px-4 py-2.5 rounded-xl text-xs">Удалить</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="bento-card directory-panel directory-rooms p-8 flex flex-col">
-                <div class="flex justify-between items-center mb-8 border-b border-slate-100 pb-5">
-                    <h2 class="text-2xl font-extrabold text-slate-900 tracking-tight">Аудиторный фонд</h2>
-                    <span class="bg-slate-100 text-slate-600 font-bold text-xs px-4 py-2 rounded-xl">Всего: {{ rooms.length }}</span>
+                <div class="mb-8 space-y-3">
+                    <input v-model="search[panel.key]" type="search" :aria-label="`Поиск: ${panel.heading}`"
+                        placeholder="Поиск по списку" class="input-modern w-full px-4 py-3 text-sm font-bold">
+                    <button type="button" :disabled="loading || busy || !catalog[panel.key]"
+                        @click="openPicker(panel, $event)" class="btn-emerald w-full rounded-2xl px-4 py-3 font-extrabold disabled:opacity-50">Добавить из базы</button>
                 </div>
 
-                <form @submit.prevent="saveRoom" class="mb-10 space-y-5">
-                    <div>
-                        <label class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">Номер/название кабинета</label>
-                        <input v-model="newRoom.name" type="text" required placeholder="Напр. 15, Актовый зал" class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-lg">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">Групп одновременно</label>
-                        <input v-model.number="newRoom.max_simultaneous_groups" type="number" min="1" max="100" required class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-lg">
-                    </div>
-                    <button type="submit" class="w-full btn-emerald font-extrabold text-base px-6 py-4 rounded-2xl">{{ editingRoomId ? 'Сохранить кабинет' : 'Добавить кабинет' }}</button>
-                    <button v-if="editingRoomId" @click="resetRoomForm" type="button" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-3 rounded-2xl transition-all">Отмена</button>
-                </form>
-
-                <div class="space-y-4 overflow-y-auto max-h-[600px] pr-3">
-                    <div v-for="r in rooms" :key="r.id" class="room-row group p-5 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.02)] hover:border-slate-200 transition-all">
+                <ul v-if="visible[panel.key]?.length" class="directory-records max-h-[600px] space-y-4 overflow-y-auto pr-3">
+                    <li v-for="item in visible[panel.key]" :key="item.id"
+                        class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-5 transition-all hover:border-slate-200"
+                        :class="{ 'directory-group-record': panel.key === 'groups' }">
                         <div class="room-row__details">
-                            <span class="font-extrabold text-lg text-slate-800 tracking-tight">Каб. {{ r.name }} <small class="text-xs text-slate-400">до {{ r.max_simultaneous_groups }} гр.</small></span>
-                            <span v-if="getRoomOccupant(r.id)" class="room-row__occupant text-[10px] font-bold text-slate-400">{{ getRoomOccupant(r.id) }}</span>
+                            <div v-if="panel.key === 'groups'" class="mb-1.5 flex flex-wrap items-center gap-2">
+                                <h3 class="text-2xl font-black tracking-tight text-slate-900">{{ panel.name(item) }}</h3>
+                                <span class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-extrabold text-slate-700">{{ item.course }} курс</span>
+                            </div>
+                            <span v-else class="text-lg font-extrabold tracking-tight text-slate-800">
+                                {{ panel.key === 'rooms' ? 'Каб. ' : '' }}{{ panel.name(item) }}
+                            </span>
+                            <p v-if="panel.key === 'groups'" class="text-xs font-bold text-slate-500">
+                                {{ item.has_saturday ? '6 дней (с субботой)' : '5 дней (без субботы)' }}
+                            </p>
+                            <p v-else-if="panel.detail(item)" class="text-xs font-bold text-slate-500">{{ panel.detail(item) }}</p>
+                            <span v-if="panel.key === 'rooms' && roomOccupants[item.id]" class="room-row__occupant text-xs text-slate-500">
+                                {{ roomOccupants[item.id] }}
+                            </span>
                         </div>
-                        <div class="room-row__actions">
-                            <button @click="editRoom(r)" class="bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold px-4 py-2 rounded-xl text-xs border border-slate-200">Изменить</button>
-                            <button @click="deleteRoom(r.id)" class="btn-coral font-bold px-4 py-2 rounded-xl text-xs">Удалить</button>
-                        </div>
-                    </div>
-                    <div v-if="rooms.length === 0" class="text-center text-slate-400 py-12 font-bold text-lg">Нет добавленных кабинетов.</div>
-                </div>
-            </div>
-
-
-            <div class="bento-card directory-panel directory-subjects p-8 flex flex-col">
-                <div class="flex justify-between items-center mb-8 border-b border-slate-100 pb-5">
-                    <h2 class="text-2xl font-extrabold text-slate-900 tracking-tight">Каталог дисциплин</h2>
-                    <span class="bg-slate-100 text-slate-600 font-bold text-xs px-4 py-2 rounded-xl">Всего: {{ subjects.length }}</span>
-                </div>
-
-                <form @submit.prevent="addSubject" class="mb-10 space-y-5">
-                    <div>
-                        <label class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">Название дисциплины</label>
-                        <input v-model="newSubject.name" type="text" required placeholder="Напр. Высшая математика" class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-lg">
-                    </div>
-                    <button type="submit" class="w-full btn-emerald font-extrabold text-base py-4 rounded-2xl">Добавить в каталог</button>
-                </form>
-
-                <div class="space-y-4 overflow-y-auto max-h-[600px] pr-3">
-                    <div v-for="s in subjects" :key="s.id" class="group flex flex-wrap gap-2 justify-between items-center p-5 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.02)] hover:border-slate-200 transition-all">
-                        <span class="font-extrabold text-lg text-slate-800 tracking-tight">{{ s.name }}</span>
-                        <button @click="deleteSubject(s.id)" class="btn-coral font-bold px-4 py-2 rounded-xl text-xs opacity-100 lg:opacity-0 group-hover:opacity-100 transition-opacity">Удалить</button>
-                    </div>
-                </div>
-            </div>
-
+                        <button type="button" :disabled="busy" @click="remove(panel, item)" class="btn-coral rounded-xl px-3 py-2 text-xs font-bold disabled:opacity-50"
+                            :aria-label="`Убрать из года: ${panel.name(item)}`">Убрать из года</button>
+                    </li>
+                </ul>
+                <p v-else-if="catalog[panel.key]" class="py-6 text-center text-sm font-semibold text-slate-500">
+                    {{ search[panel.key]?.trim() ? 'Ничего не найдено.' : 'В этом разделе пока нет записей активного года.' }}
+                </p>
+            </section>
         </div>
 
-        <Transition name="fade"><div v-if="errorMessage" class="fixed bottom-8 right-8 max-w-sm bg-rose-600 text-white p-5 rounded-2xl shadow-2xl z-50"><div class="flex items-start gap-3"><div class="flex-1"><strong class="block mb-1">Нельзя сохранить</strong><span class="text-sm">{{ errorMessage }}</span></div><button type="button" @click="errorMessage = ''" class="text-xl leading-none opacity-80 hover:opacity-100" aria-label="Закрыть">×</button></div></div></Transition>
-
+        <Teleport to="body">
+            <div v-if="pickerOpen" class="catalog-overlay modal-glass" @click.self="!busy && closePicker()" @keydown.esc.stop="!busy && closePicker()" @keydown.tab="keepPickerFocus">
+                <section role="dialog" aria-modal="true" aria-labelledby="year-catalog-picker" class="catalog-dialog bento-card p-5 md:p-7">
+                    <div class="flex items-start justify-between gap-3">
+                        <div>
+                            <h2 id="year-catalog-picker" class="text-xl font-black text-slate-900">{{ section.label }} из базы колледжа</h2>
+                            <p class="mt-1 text-sm text-slate-500">Добавить в {{ year?.name }}</p>
+                        </div>
+                        <button type="button" class="text-xl font-bold text-slate-500" aria-label="Закрыть" :disabled="busy" @click="closePicker">×</button>
+                    </div>
+                    <input ref="pickerSearchInput" v-model="selectionSearch" type="search" aria-label="Поиск по базе колледжа" placeholder="Поиск по базе" class="input-modern mt-4 w-full px-4 py-2 text-sm">
+                    <p v-if="pickerError" role="alert" class="mt-2 text-sm font-bold text-rose-600">{{ pickerError }}</p>
+                    <p v-if="pickerLoading" role="status" class="catalog-empty">Загружаем базу…</p>
+                    <p v-else-if="!candidates.length && !pickerError" class="catalog-empty">{{ selectionSearch ? 'Ничего не найдено.' : 'Все записи этого раздела уже добавлены или база пуста.' }}</p>
+                    <ul v-else-if="candidates.length" class="catalog-list catalog-picker-list mt-2">
+                        <li v-for="item in candidates" :key="item.id">
+                            <label class="catalog-row cursor-pointer justify-start">
+                                <input v-model="selected" type="checkbox" :value="item.id" :disabled="busy" class="h-4 w-4 accent-emerald-600">
+                                <span class="font-bold text-slate-900">{{ section.name(item) }}</span>
+                                <span v-if="section.detail(item)" class="text-sm text-slate-500">{{ section.detail(item) }}</span>
+                            </label>
+                        </li>
+                    </ul>
+                    <div class="mt-5 flex flex-wrap justify-end gap-3">
+                        <button type="button" @click="closePicker" :disabled="busy" class="rounded-xl px-4 py-2 text-sm font-bold text-slate-600">Отмена</button>
+                        <button type="button" @click="addSelected" :disabled="busy || !selectedCount" class="btn-emerald rounded-xl px-5 py-2 text-sm font-bold disabled:opacity-50">
+                            {{ selectedCount ? `Добавить (${selectedCount})` : 'Добавить' }}
+                        </button>
+                    </div>
+                </section>
+            </div>
+        </Teleport>
     </main>
-
 </body>
 </html>

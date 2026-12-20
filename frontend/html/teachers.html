@@ -4,17 +4,17 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Преподаватели | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
-    <link rel="stylesheet" href="/vendor/tailwind.css">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js"></script>
-    <link rel="stylesheet" href="../css/app-shell.css?v=20261219-day-month-year">
-    <link rel="stylesheet" href="../css/teachers.css">
+    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261220-teacher-edit">
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261220-teacher-edit-highlight"></script>
+    <link rel="stylesheet" href="../css/app-shell.css?v=20261220-college-catalog">
+    <link rel="stylesheet" href="../css/teachers.css?v=20261220-teacher-edit-highlight">
     <script src="../js/csrf.js?v=1" defer></script>
     <script src="../js/auth.js" defer></script>
-    <script src="../js/app-nav.js?v=20261219-active-year-scope" defer></script>
+    <script src="../js/app-nav.js?v=20261220-statement-location" defer></script>
     <script src="../js/searchable-select.js"></script>
     <script src="../js/date-field.js?v=20261219-day-month-year" defer></script>
-    <script src="../js/academic-year.js?v=20261219-active-year-scope" defer></script>
-    <script src="../js/teachers.js?v=20261219-active-year-scope" defer></script>
+    <script src="../js/academic-year.js?v=20261219-year-catalog" defer></script>
+    <script src="../js/teachers.js?v=20261220-teacher-edit-top" defer></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 </head>
 <body class="page-teachers text-slate-800 antialiased min-h-screen">
@@ -37,8 +37,9 @@
                     <span class="bg-slate-100 text-slate-600 font-bold text-xs px-4 py-2 rounded-xl">Всего: {{ teachers.length }}</span>
                 </div>
 
-                <form ref="teacherForm" @submit.prevent="saveTeacher" class="mb-10 scroll-mt-24 p-6 bg-slate-50/50 border border-slate-100 rounded-3xl space-y-5">
-                    <h3 v-if="editingTeacherId" class="text-base font-extrabold text-slate-900">Редактирование преподавателя</h3>
+                <form v-if="activeYear" @submit.prevent="saveTeacher" class="mb-10 p-6 border rounded-3xl space-y-5"
+                    :class="editingTeacherId ? 'teacher-form--editing' : 'bg-slate-50/50 border-slate-100'">
+                    <h3 v-if="editingTeacherId" class="teacher-form__title text-base font-extrabold">Редактирование преподавателя</h3>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
                         <div>
                             <label for="teacher-name" class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">ФИО Преподавателя</label>
@@ -90,7 +91,7 @@
                 </div>
 
                 <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 overflow-y-auto max-h-[700px] pr-3">
-                    <div v-for="t in teachers" :key="t.id" class="group relative flex flex-col gap-4 p-5 rounded-3xl bg-white border border-slate-100 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.02)] hover:border-emerald-300 hover:shadow-md transition-all">
+                    <div v-for="t in teachers" :key="t.id" class="teacher-card group relative flex flex-col gap-4 p-5 rounded-3xl bg-white border shadow-[0_2px_12px_-4px_rgba(0,0,0,0.02)] hover:shadow-md transition-all">
                         <div class="flex items-center gap-4 w-full">
                             <div class="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center font-black text-slate-400 text-lg shrink-0">
                                 {{ t.name.charAt(0) }}
@@ -130,7 +131,7 @@
                         </div>
                         <div class="absolute top-4 right-4 flex gap-1.5">
                             <button type="button" @click.stop="editTeacher(t)" :aria-label="`Редактировать преподавателя ${t.name}`" title="Изменить" class="bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold w-8 h-8 rounded-lg text-xs border border-slate-200">✎</button>
-                            <button @click.stop="deleteTeacher(t.id)" title="Удалить" class="btn-coral font-bold w-8 h-8 rounded-lg text-xs">×</button>
+                            <button @click.stop="deleteTeacher(t.id)" title="Убрать из учебного года" aria-label="Убрать из учебного года" class="btn-coral font-bold w-8 h-8 rounded-lg text-xs">×</button>
                         </div>
                     </div>
                     <div v-if="teachers.length === 0" class="xl:col-span-2 text-center text-slate-400 py-12 font-bold text-lg">Нет преподавателей.</div>

@@ -43,3 +43,18 @@ body.dark-theme .semester-editor label, body.dark-theme .semester-editor button:
 body.dark-theme .semester-editor input[readonly] { background: #1d1d1d; }
 ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: transparent; } ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 10px; } ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
 [v-cloak] { display: none; }
+
+.directory-active-year {
+    padding: .6rem 1rem;
+    border: 1px solid #a7f3d0;
+    border-radius: .75rem;
+    background: #ecfdf5;
+    color: #065f46;
+    font-weight: 800;
+}
+body.dark-theme .directory-active-year {
+    border-color: #296a54;
+    background: #173d32;
+    color: #a7f3d0;
+}
+.directory-group-record { flex-direction: column; align-items: flex-start; }
