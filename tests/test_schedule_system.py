@@ -3513,7 +3513,7 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(self.db.query(models.AcademicDayOff).count(), 1)
         self.assertEqual(self.db.query(models.ScheduleEntry).count(), 1)
 
-    def test_academic_day_off_serializes_its_check_with_a_concurrent_lesson(self):
+    def assert_calendar_write_blocks_lesson(self, path, payload, lesson):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event
 
@@ -3521,20 +3521,11 @@ class ScheduleSystemTests(unittest.TestCase):
 
         from backend.app.api import academic_calendar as calendar_api
 
-        item = self.fixture()
-        off_path = "/academic-days-off/"
-        lesson_path = "/schedule/"
-        day_off = {"academic_year_id": item.year.id, "day_date": "2026-09-01"}
-        lesson = {
-            "group_id": item.group.id, "term_id": item.term.id, "plan_id": item.plan.id,
-            "subject_name": item.plan.subject_name, "teacher_id": item.teacher.id, "room_name": item.room.name,
-            "week_number": 1, "day_of_week": 2, "time_slot": 1,
-        }
         checked, lesson_started, lesson_locked, release = Event(), Event(), Event(), Event()
         check_dates = calendar_api.remove_entries_for_dates
 
-        def pause_after_check(*args):
-            result = check_dates(*args)
+        def pause_after_check(*args, **kwargs):
+            result = check_dates(*args, **kwargs)
             checked.set()
             if not release.wait(5):
                 raise TimeoutError("Calendar request did not resume")
@@ -3556,10 +3547,10 @@ class ScheduleSystemTests(unittest.TestCase):
                 CsrfTestClient(main.app, cookies=self.client.cookies) as editor,
                 ThreadPoolExecutor(max_workers=2) as pool,
             ):
-                calendar = pool.submit(self.client.post, off_path, json=day_off)
+                calendar = pool.submit(self.client.post, path, json=payload)
                 try:
                     self.assertTrue(checked.wait(3))
-                    schedule = pool.submit(editor.post, lesson_path, json=lesson)
+                    schedule = pool.submit(editor.post, "/schedule/", json=lesson)
                     self.assertTrue(lesson_started.wait(3))
                     # The lesson transaction must wait for the checked calendar write.
                     self.assertFalse(lesson_locked.wait(0.25))
@@ -3573,8 +3564,43 @@ class ScheduleSystemTests(unittest.TestCase):
 
         self.assertEqual(off_response.status_code, 200, off_response.text)
         self.assertEqual(lesson_response.status_code, 409, lesson_response.text)
-        self.assertEqual(self.db.query(models.AcademicDayOff).count(), 1)
         self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
+
+    def test_calendar_writes_serialize_their_checks_with_concurrent_lessons(self):
+        item = self.fixture()
+        day_off = {"academic_year_id": item.year.id, "day_date": "2026-09-01"}
+        group = {"academic_year_id": item.year.id, "group_id": item.group.id}
+        lesson = {
+            "group_id": item.group.id, "term_id": item.term.id, "plan_id": item.plan.id,
+            "subject_name": item.plan.subject_name, "teacher_id": item.teacher.id, "room_name": item.room.name,
+            "week_number": 1, "time_slot": 1,
+        }
+        for path, payload, weekday in (
+            ("/academic-days-off/", day_off, 2),
+            ("/group-break-days/", {**group, "day_date": "2026-09-02"}, 3),
+            ("/group-break-days/range/", {**group, "start_date": "2026-09-03", "end_date": "2026-09-04"}, 4),
+        ):
+            with self.subTest(path=path):
+                self.assert_calendar_write_blocks_lesson(path, payload, {**lesson, "day_of_week": weekday})
+
+        self.assertEqual(self.db.query(models.AcademicDayOff).count(), 1)
+        self.assertEqual(self.db.query(models.GroupBreakDay).count(), 3)
+
+    def test_group_break_range_rolls_back_earlier_days_if_a_later_date_has_a_lesson(self):
+        item = self.fixture()
+        self.db.add(models.ScheduleEntry(
+            academic_year_id=item.year.id, group_id=item.group.id, term_id=item.term.id,
+            schedule_date=date(2026, 9, 3), week_number=1, day_of_week=4, time_slot=1,
+            subject_name=item.plan.subject_name,
+        ))
+        self.db.commit()
+        response = self.client.post("/group-break-days/range/", json={
+            "academic_year_id": item.year.id, "group_id": item.group.id,
+            "start_date": "2026-09-02", "end_date": "2026-09-03",
+        })
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(self.db.query(models.GroupBreakDay).count(), 0)
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 1)
 
     def test_academic_day_off_response_survives_request_audit_commit_failure(self):
         item = self.fixture()
@@ -3838,9 +3864,9 @@ class ScheduleSystemTests(unittest.TestCase):
         item.plan.teacher2_id = second_teacher.id
         self.db.add_all([
             models.ScheduleEntry(
-                group_id=item.group.id, academic_year_id=item.year.id, term_id=item.term.id, plan_id=item.plan.id,
+                group_id=item.group.id, academic_year_id=item.year.id if day % 2 else None, term_id=item.term.id, plan_id=item.plan.id,
                 subject_name=item.plan.subject_name, teacher_id=item.teacher.id, teacher2_id=second_teacher.id,
-                schedule_date=date(2026, 9, day), week_number=1, day_of_week=day + 1, time_slot=1,
+                schedule_date=date(2026, 9, day) if day % 2 else None, week_number=1, day_of_week=day + 1, time_slot=1,
             )
             for day in (1, 2, 3, 4)
         ])
@@ -3865,6 +3891,47 @@ class ScheduleSystemTests(unittest.TestCase):
                     self.assertEqual(rows[1][3:6], ["1", "1", "2"])
                 else:
                     self.assertEqual(next(row for row in rows if row[0] == "Всего"), ["Всего", 2, 2])
+
+    def test_teacher_statement_uses_each_allocation_and_only_overlapping_semesters(self):
+        item = self.fixture()
+        other = models.Teacher(name="Второй преподаватель")
+        next_term = models.GroupTerm(
+            academic_year_id=item.year.id, group_id=item.group.id, term_number=2, name="Семестр 2",
+            start_week=19, weeks=4, start_date=date(2027, 1, 4), end_date=date(2027, 1, 31),
+        )
+        self.db.add_all([other, next_term])
+        self.db.flush()
+        item.plan.teacher2_id = other.id
+        item.plan.total_hours, item.plan.teacher_hours, item.plan.teacher2_hours = 32, 20, 12
+        self.db.add(models.CoursePlan(
+            group_id=item.group.id, term_id=next_term.id, subject_name="Второй семестр",
+            teacher_id=item.teacher.id, total_hours=8,
+        ))
+        self.db.commit()
+        for teacher, start_date, end_date, expected in (
+            (item.teacher, "2026-09-01", "2026-09-30", 20),
+            (other, "2026-09-01", "2026-09-30", 12),
+            (item.teacher, "2027-01-04", "2027-01-31", 8),
+            (item.teacher, "2026-09-01", "2027-01-31", 28),
+        ):
+            with self.subTest(teacher=teacher.id, start_date=start_date, end_date=end_date):
+                with patch.object(hours_pdf, "Table", wraps=hours_pdf.Table) as table:
+                    response = self.client.get("/export/teacher-hours-statement.pdf", params={
+                        "teacher_id": teacher.id, "academic_year_id": item.year.id,
+                        "start_date": start_date, "end_date": end_date,
+                    })
+                self.assertEqual(response.status_code, 200, response.text if not response.is_success else "")
+                self.assertEqual(next(row for row in table.call_args.args[0] if row[0] == "По плану"),
+                                 ["По плану", expected, expected])
+
+    def test_schedule_pdf_rejects_reversed_period(self):
+        item = self.fixture()
+        for path in ("/export/schedule.pdf", "/export/teachers.pdf"):
+            with self.subTest(path=path):
+                response = self.client.get(path, params={
+                    "academic_year_id": item.year.id, "start_date": "2026-09-03", "end_date": "2026-09-02",
+                })
+                self.assertEqual(response.status_code, 400, response.text)
 
     def pdf_table_slots(self, path, params):
         with patch.object(schedule_pdf, "Table", wraps=schedule_pdf.Table) as table:

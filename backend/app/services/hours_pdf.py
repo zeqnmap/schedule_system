@@ -13,10 +13,48 @@ from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session, joinedload
 
 from .. import models
-from ..data_access import in_academic_year, plan_scope, PlanAssignments
+from ..data_access import (
+    PlanAssignments, entries_in_date_range, in_academic_year, plan_scope, schedule_entry_date, teacher_plan_allocations,
+)
+
+
+def statement_plans(db, academic_year_id, start_date, end_date, selection):
+    plan = models.CoursePlan
+    query = db.query(plan).options(joinedload(plan.term)).filter(selection)
+    if academic_year_id is not None:
+        query = query.filter(in_academic_year(plan, academic_year_id))
+    for item in query:
+        term = item.term
+        if term and ((term.end_date and term.end_date < start_date) or
+                     (term.start_date and term.start_date > end_date)):
+            continue
+        yield item
+
+
+def statement_entries(db, academic_year_id, start_date, end_date, selection):
+    entry = models.ScheduleEntry
+    if academic_year_id is not None:
+        year = db.get(models.AcademicYear, academic_year_id)
+        if year is None:
+            return
+        dated_entries = ((item, year) for item in entries_in_date_range(db, year, start_date, end_date).filter(selection))
+    else:
+        term, year = models.GroupTerm, models.AcademicYear
+        dated_entries = db.query(entry, year).outerjoin(term, entry.term_id == term.id).outerjoin(
+            year, year.id == func.coalesce(entry.academic_year_id, term.academic_year_id),
+        ).filter(selection, or_(
+            entry.schedule_date.between(start_date, end_date),
+            entry.schedule_date.is_(None) & year.id.is_not(None),
+        ))
+    for item, year in dated_entries:
+        day = schedule_entry_date(item, year)
+        if day is not None and start_date <= day <= end_date:
+            yield item, day
+
 
 def build_hours_statement_pdf(db: Session, group_id: int, start_date: date, end_date: date, academic_year_id: int | None = None):
     group = db.query(models.Group).filter_by(id=group_id).first()
@@ -32,27 +70,9 @@ def build_hours_statement_pdf(db: Session, group_id: int, start_date: date, end_
     bold_font_path = next((path for path in ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/Library/Fonts/Arial Bold.ttf"] if Path(path).exists()), font_path)
     pdfmetrics.registerFont(TTFont("StatementFont-Bold", bold_font_path))
 
-    term_by_id = {term.id: term for term in db.query(models.GroupTerm).filter_by(group_id=group.id).all()}
     teachers = {teacher.id: teacher.name for teacher in db.query(models.Teacher).all()}
-    plans = []
-    plan_query = db.query(models.CoursePlan).filter_by(group_id=group.id)
-    if academic_year_id is not None:
-        plan_query = plan_query.filter(in_academic_year(models.CoursePlan, academic_year_id))
-    for plan in plan_query:
-        term = term_by_id.get(plan.term_id)
-        if term and ((term.end_date and term.end_date < start_date) or (term.start_date and term.start_date > end_date)):
-            continue
-        plans.append(plan)
-
-    entries = db.query(models.ScheduleEntry).filter(
-        models.ScheduleEntry.group_id == group.id,
-        models.ScheduleEntry.schedule_date.isnot(None),
-        models.ScheduleEntry.schedule_date >= start_date,
-        models.ScheduleEntry.schedule_date <= end_date,
-    )
-    if academic_year_id is not None:
-        entries = entries.filter(in_academic_year(models.ScheduleEntry, academic_year_id))
-    entries = entries.order_by(models.ScheduleEntry.schedule_date, models.ScheduleEntry.time_slot)
+    plans = list(statement_plans(db, academic_year_id, start_date, end_date, models.CoursePlan.group_id == group.id))
+    entries = statement_entries(db, academic_year_id, start_date, end_date, models.ScheduleEntry.group_id == group.id)
 
     assignments = PlanAssignments(plans)
     rows_by_key = {}
@@ -64,7 +84,7 @@ def build_hours_statement_pdf(db: Session, group_id: int, start_date: date, end_
             "plan": int(plan.total_hours or 0),
             "hours": {},
         }
-    for entry in entries:
+    for entry, day in entries:
         plan = assignments.for_entry(entry)
         key = ("plan", plan.id) if plan else ("entry", plan_scope(entry), entry.teacher_id, entry.teacher2_id)
         if key not in rows_by_key:
@@ -74,7 +94,7 @@ def build_hours_statement_pdf(db: Session, group_id: int, start_date: date, end_
                 "plan": 0,
                 "hours": {},
             }
-        rows_by_key[key]["hours"][entry.schedule_date] = rows_by_key[key]["hours"].get(entry.schedule_date, 0) + 1
+        rows_by_key[key]["hours"][day] = rows_by_key[key]["hours"].get(day, 0) + 1
 
     buffer = io.BytesIO()
     document = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=8 * mm, rightMargin=8 * mm, topMargin=9 * mm, bottomMargin=9 * mm)
@@ -150,29 +170,23 @@ def build_teacher_hours_statement_pdf(db: Session, teacher_id: int, start_date: 
     pdfmetrics.registerFont(TTFont("TeacherStatementFont-Bold", bold_font_path))
 
     groups = {group.id: group for group in db.query(models.Group).all()}
-    plans = db.query(models.CoursePlan).filter(
-        (models.CoursePlan.teacher_id == teacher_id) | (models.CoursePlan.teacher2_id == teacher_id)
+    plan = models.CoursePlan
+    plans = statement_plans(
+        db, academic_year_id, start_date, end_date, or_(plan.teacher_id == teacher_id, plan.teacher2_id == teacher_id),
     )
-    if academic_year_id is not None:
-        plans = plans.filter(in_academic_year(models.CoursePlan, academic_year_id))
     plan_by_group = {}
-    for plan in plans:
-        plan_by_group[plan.group_id] = plan_by_group.get(plan.group_id, 0) + int(plan.total_hours or 0)
-    entries = db.query(models.ScheduleEntry).filter(
-        (models.ScheduleEntry.teacher_id == teacher_id) | (models.ScheduleEntry.teacher2_id == teacher_id),
-        models.ScheduleEntry.schedule_date.isnot(None),
-        models.ScheduleEntry.schedule_date >= start_date,
-        models.ScheduleEntry.schedule_date <= end_date,
+    for item in plans:
+        allocation = teacher_plan_allocations(item).get(teacher_id) or 0
+        plan_by_group[item.group_id] = plan_by_group.get(item.group_id, 0) + int(allocation)
+    entry = models.ScheduleEntry
+    entries = statement_entries(
+        db, academic_year_id, start_date, end_date, or_(entry.teacher_id == teacher_id, entry.teacher2_id == teacher_id),
     )
-    if academic_year_id is not None:
-        entries = entries.filter(in_academic_year(models.ScheduleEntry, academic_year_id))
-    entries = entries.order_by(models.ScheduleEntry.schedule_date, models.ScheduleEntry.time_slot)
     actual = {}
-    for entry in entries:
-        actual[(entry.group_id, entry.schedule_date)] = actual.get((entry.group_id, entry.schedule_date), 0) + 1
-    group_ids = sorted(set(plan_by_group) | {entry.group_id for entry in entries}, key=lambda group_id: int(groups.get(group_id).number if groups.get(group_id) else group_id))
-    if not group_ids:
-        group_ids = []
+    for item, day in entries:
+        key = (item.group_id, day)
+        actual[key] = actual.get(key, 0) + 1
+    group_ids = sorted(set(plan_by_group) | {group_id for group_id, _ in actual}, key=lambda group_id: int(groups.get(group_id).number if groups.get(group_id) else group_id))
 
     buffer = io.BytesIO()
     document = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=8 * mm, rightMargin=8 * mm, topMargin=9 * mm, bottomMargin=9 * mm)

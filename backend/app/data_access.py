@@ -44,6 +44,23 @@ def entries_in_date_range(db: Session, year: models.AcademicYear, start_date: da
     )
 
 
+def schedule_entry_date(entry: models.ScheduleEntry, year: models.AcademicYear | None) -> date | None:
+    if entry.schedule_date is not None:
+        return entry.schedule_date
+    if year is None or not entry.week_number or not entry.day_of_week:
+        return None
+    monday = year.start_date - timedelta(days=year.start_date.weekday())
+    return monday + timedelta(weeks=entry.week_number - 1, days=entry.day_of_week - 1)
+
+
+def teacher_plan_allocations(plan: models.CoursePlan) -> dict[int, int | None]:
+    assigned = {plan.teacher2_id: plan.teacher2_hours, plan.teacher_id: plan.teacher_hours}
+    if plan.teacher_id == plan.teacher2_id and plan.teacher_hours is None:
+        assigned[plan.teacher_id] = plan.teacher2_hours
+    return {teacher: plan.total_hours if hours is None else hours for teacher, hours in assigned.items()
+            if teacher is not None}
+
+
 class PlanAssignments:
     def __init__(self, plans):
         self.by_scope = defaultdict(list)

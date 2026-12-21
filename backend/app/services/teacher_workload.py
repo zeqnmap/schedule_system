@@ -4,7 +4,7 @@ from datetime import timedelta
 from sqlalchemy import or_
 
 from .. import models
-from ..data_access import group_has_classes_on_date, in_academic_year
+from ..data_access import group_has_classes_on_date, in_academic_year, schedule_entry_date, teacher_plan_allocations
 
 
 WEEK = timedelta(weeks=1)
@@ -26,10 +26,8 @@ def scheduled_week_workload(db, week_start, academic_year_id=None):
         entries = entries.filter(in_academic_year(models.ScheduleEntry, academic_year_id))
     years = {year.id: year for year in year_query}
     for entry in entries:
-        lesson_date = entry.schedule_date
         year = years.get(entry.academic_year_id or academic_year_id)
-        if lesson_date is None and year and entry.week_number and entry.day_of_week:
-            lesson_date = monday(year.start_date) + timedelta(weeks=entry.week_number - 1, days=entry.day_of_week - 1)
+        lesson_date = schedule_entry_date(entry, year)
         if lesson_date is None or not week_start <= lesson_date <= week_end:
             continue
         for teacher_id in {entry.teacher_id, entry.teacher2_id} - {None}:
@@ -126,13 +124,8 @@ def summarize_workload(db, year, term_number, include_unscoped_legacy):
             if group_id != plan.group_id:
                 continue
             subject = (plan.subject_name or "").strip()
-            allocations = {plan.teacher2_id: plan.teacher2_hours, plan.teacher_id: plan.teacher_hours}
-            if plan.teacher_id == plan.teacher2_id and plan.teacher_hours is None:
-                allocations[plan.teacher_id] = plan.teacher2_hours
-            for teacher_id, hours in allocations.items():
-                if teacher_id is not None:
-                    assigned[teacher_id].append((subject, plan.total_hours if hours is None else hours,
-                                                plan.max_weekly_hours or 0, weeks))
+            for teacher_id, hours in teacher_plan_allocations(plan).items():
+                assigned[teacher_id].append((subject, hours, plan.max_weekly_hours or 0, weeks))
 
     result = []
     for teacher in teachers:

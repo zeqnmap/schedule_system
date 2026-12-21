@@ -1,5 +1,6 @@
 """Academic years and days when teaching is suspended."""
 
+from contextlib import contextmanager
 from datetime import date, timedelta
 from typing import List
 
@@ -153,6 +154,17 @@ def delete_academic_year(year_id: int, _: models.User = Depends(require_admin), 
     return Response(status_code=204)
 
 
+@contextmanager
+def calendar_write(db: Session):
+    db.connection().execute(text("BEGIN IMMEDIATE"))
+    try:
+        yield
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+
 @router.get("/academic-days-off/", response_model=List[schemas.AcademicDayOffOut])
 def read_academic_days_off(academic_year_id: int, db: Session = Depends(database.get_db)):
     return db.query(models.AcademicDayOff).filter_by(academic_year_id=academic_year_id).order_by(models.AcademicDayOff.day_date).all()
@@ -160,8 +172,7 @@ def read_academic_days_off(academic_year_id: int, db: Session = Depends(database
 
 @router.post("/academic-days-off/", response_model=schemas.AcademicDayOffOut)
 def create_academic_day_off(data: schemas.AcademicDayOffCreate, response: Response, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
-    db.connection().execute(text("BEGIN IMMEDIATE"))
-    try:
+    with calendar_write(db):
         year = db.get(models.AcademicYear, data.academic_year_id)
         if not year or data.day_date < year.start_date or data.day_date > year.end_date:
             raise HTTPException(status_code=400, detail="Дата должна находиться внутри выбранного учебного года")
@@ -173,10 +184,6 @@ def create_academic_day_off(data: schemas.AcademicDayOffCreate, response: Respon
             day_off = models.AcademicDayOff(**data.model_dump())
             db.add(day_off)
             response.headers["X-Removed-Schedule-Entries"] = str(removed)
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
     db.refresh(day_off)
     return day_off
 
@@ -199,80 +206,78 @@ def read_group_break_days(group_id: int, academic_year_id: int, db: Session = De
 
 @router.post("/group-break-days/", response_model=schemas.GroupBreakDayOut)
 def create_group_break_day(data: schemas.GroupBreakDayCreate, response: Response, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
-    group = db.query(models.Group).filter_by(id=data.group_id).first()
-    year = db.query(models.AcademicYear).filter_by(id=data.academic_year_id).first()
-    if not group or not year:
-        raise HTTPException(status_code=404, detail="Группа или учебный год не найдены")
-    in_group_term = db.query(models.GroupTerm).filter(
-        models.GroupTerm.group_id == data.group_id,
-        models.GroupTerm.academic_year_id == data.academic_year_id,
-        models.GroupTerm.start_date <= data.day_date,
-        models.GroupTerm.end_date >= data.day_date,
-    ).first()
-    if not in_group_term:
-        raise HTTPException(status_code=400, detail="Дата должна находиться в одном из семестров выбранной группы")
-    existing = db.query(models.GroupBreakDay).filter_by(
-        group_id=data.group_id, academic_year_id=data.academic_year_id, day_date=data.day_date
-    ).first()
-    if existing:
-        return existing
-    item = models.GroupBreakDay(**data.model_dump())
-    db.add(item)
-    removed = remove_entries_for_dates(
-        db, data.academic_year_id, data.day_date, data.day_date, group_id=data.group_id
-    )
-    db.commit(); db.refresh(item)
-    response.headers["X-Removed-Schedule-Entries"] = str(removed)
-    return item
+    with calendar_write(db):
+        group = db.query(models.Group).filter_by(id=data.group_id).first()
+        year = db.query(models.AcademicYear).filter_by(id=data.academic_year_id).first()
+        if not group or not year:
+            raise HTTPException(status_code=404, detail="Группа или учебный год не найдены")
+        in_group_term = db.query(models.GroupTerm).filter(
+            models.GroupTerm.group_id == data.group_id,
+            models.GroupTerm.academic_year_id == data.academic_year_id,
+            models.GroupTerm.start_date <= data.day_date,
+            models.GroupTerm.end_date >= data.day_date,
+        ).first()
+        if not in_group_term:
+            raise HTTPException(status_code=400, detail="Дата должна находиться в одном из семестров выбранной группы")
+        existing = db.query(models.GroupBreakDay).filter_by(
+            group_id=data.group_id, academic_year_id=data.academic_year_id, day_date=data.day_date
+        ).first()
+        if existing:
+            return existing
+        item = models.GroupBreakDay(**data.model_dump())
+        db.add(item)
+        removed = remove_entries_for_dates(
+            db, data.academic_year_id, data.day_date, data.day_date, group_id=data.group_id
+        )
+        response.headers["X-Removed-Schedule-Entries"] = str(removed)
+        return item
 
 
 @router.post("/group-break-days/range/", response_model=List[schemas.GroupBreakDayOut])
 def create_group_break_range(data: schemas.GroupBreakRangeCreate, response: Response, _: models.User = Depends(require_admin), db: Session = Depends(database.get_db)):
-    group = db.query(models.Group).filter_by(id=data.group_id).first()
-    year = db.query(models.AcademicYear).filter_by(id=data.academic_year_id).first()
-    if not group or not year:
-        raise HTTPException(status_code=404, detail="Группа или учебный год не найдены")
+    with calendar_write(db):
+        group = db.query(models.Group).filter_by(id=data.group_id).first()
+        year = db.query(models.AcademicYear).filter_by(id=data.academic_year_id).first()
+        if not group or not year:
+            raise HTTPException(status_code=404, detail="Группа или учебный год не найдены")
 
-    start_date, end_date = sorted((data.start_date, data.end_date))
-    terms = db.query(models.GroupTerm).filter_by(
-        group_id=data.group_id, academic_year_id=data.academic_year_id
-    ).all()
-    if not terms:
-        raise HTTPException(status_code=400, detail="Для выбранной группы нет семестров в этом учебном году")
-
-    common_days_off = {
-        item.day_date for item in db.query(models.AcademicDayOff).filter_by(academic_year_id=data.academic_year_id).all()
-    }
-    existing_dates = {
-        item.day_date for item in db.query(models.GroupBreakDay).filter_by(
+        start_date, end_date = sorted((data.start_date, data.end_date))
+        terms = db.query(models.GroupTerm).filter_by(
             group_id=data.group_id, academic_year_id=data.academic_year_id
         ).all()
-    }
-    new_items, removed = [], 0
-    current = start_date
-    while current <= end_date:
-        in_term = any(term.start_date <= current <= term.end_date for term in terms)
-        is_working_day = current.weekday() != 6 and (group.has_saturday or current.weekday() != 5)
-        if in_term and is_working_day and current not in common_days_off and current not in existing_dates:
-            item = models.GroupBreakDay(
-                academic_year_id=data.academic_year_id,
-                group_id=data.group_id,
-                day_date=current,
-                title=data.title or "Перерыв группы",
-            )
-            db.add(item)
-            new_items.append(item)
-            removed += remove_entries_for_dates(db, data.academic_year_id, current, current, group_id=data.group_id)
-        current += timedelta(days=1)
+        if not terms:
+            raise HTTPException(status_code=400, detail="Для выбранной группы нет семестров в этом учебном году")
 
-    if not new_items:
-        raise HTTPException(status_code=400, detail="В выбранном диапазоне нет доступных учебных дней")
-    db.commit()
-    for item in new_items:
-        db.refresh(item)
-    response.headers["X-Removed-Schedule-Entries"] = str(removed)
-    response.headers["X-Added-Group-Break-Days"] = str(len(new_items))
-    return new_items
+        common_days_off = {
+            item.day_date for item in db.query(models.AcademicDayOff).filter_by(academic_year_id=data.academic_year_id).all()
+        }
+        existing_dates = {
+            item.day_date for item in db.query(models.GroupBreakDay).filter_by(
+                group_id=data.group_id, academic_year_id=data.academic_year_id
+            ).all()
+        }
+        new_items, removed = [], 0
+        current = start_date
+        while current <= end_date:
+            in_term = any(term.start_date <= current <= term.end_date for term in terms)
+            is_working_day = current.weekday() != 6 and (group.has_saturday or current.weekday() != 5)
+            if in_term and is_working_day and current not in common_days_off and current not in existing_dates:
+                item = models.GroupBreakDay(
+                    academic_year_id=data.academic_year_id,
+                    group_id=data.group_id,
+                    day_date=current,
+                    title=data.title or "Перерыв группы",
+                )
+                db.add(item)
+                new_items.append(item)
+                removed += remove_entries_for_dates(db, data.academic_year_id, current, current, group_id=data.group_id)
+            current += timedelta(days=1)
+
+        if not new_items:
+            raise HTTPException(status_code=400, detail="В выбранном диапазоне нет доступных учебных дней")
+        response.headers["X-Removed-Schedule-Entries"] = str(removed)
+        response.headers["X-Added-Group-Break-Days"] = str(len(new_items))
+        return new_items
 
 
 @router.delete("/group-break-days/{break_day_id}")

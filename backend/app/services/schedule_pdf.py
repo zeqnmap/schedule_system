@@ -17,7 +17,9 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, 
 from sqlalchemy.orm import Session
 
 from .. import models
-from ..data_access import common_curator_hour_filter, entries_in_date_range, group_has_classes_on_date, in_academic_year
+from ..data_access import (
+    common_curator_hour_filter, entries_in_date_range, group_has_classes_on_date, in_academic_year, schedule_entry_date,
+)
 from ..schedule_slots import DEFAULT_GRID_SLOTS
 from .academic_calendar import calendar_week_for_date
 from .pdf_service import PdfService
@@ -45,6 +47,8 @@ def timetable_entries(db, year, academic_year_id, week_number, day, start_date, 
     entry = models.ScheduleEntry
     query = db.query(entry)
     if start_date and end_date:
+        if start_date > end_date:
+            raise HTTPException(status_code=400, detail="Дата окончания раньше даты начала")
         if year is not None:
             query = entries_in_date_range(db, year, start_date, end_date)
         else:
@@ -60,13 +64,8 @@ def timetable_entries(db, year, academic_year_id, week_number, day, start_date, 
 
 def timetable_entries_by_day(entries, year, by_date):
     by_day = defaultdict(list)
-    monday = year.start_date - timedelta(days=year.start_date.weekday()) if year is not None else None
     for entry in entries:
-        day = entry.day_of_week
-        if by_date:
-            day = entry.schedule_date
-            if day is None and monday is not None and entry.week_number and entry.day_of_week:
-                day = monday + timedelta(days=(entry.week_number - 1) * 7 + entry.day_of_week - 1)
+        day = schedule_entry_date(entry, year) if by_date else entry.day_of_week
         by_day[day].append(entry)
     return by_day
 
