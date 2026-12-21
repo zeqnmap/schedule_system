@@ -128,6 +128,9 @@ def read_load(path):
                 if component not in INCLUDED:
                     exclusions[component or "без компонента"] += 1
                     continue
+                if re.search(r"\bпракт[иы]кум\w*\b", subject):
+                    exclusions["практикумы"] += 1
+                    continue
                 if subject.startswith("учебная практика") or subject in {"преддипломная", "технологическая"}:
                     exclusions["практики"] += 1
                     continue

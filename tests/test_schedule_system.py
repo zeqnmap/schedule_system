@@ -2909,6 +2909,9 @@ class ScheduleSystemTests(unittest.TestCase):
         for index, values in enumerate((importer.HEADINGS, {
             "B": str(item.group.number), "D": "профессиональный", "F": "Математика",
             "M": "8", "X": item.teacher.name,
+        }, {
+            "B": str(item.group.number), "D": "профессиональный", "F": "Практикум «Наладка»",
+            "M": "4", "X": item.teacher.name,
         }), 1):
             row = ET.SubElement(sheet_data, ns + "row", r=str(index))
             for col, value in values.items():
@@ -2923,6 +2926,8 @@ class ScheduleSystemTests(unittest.TestCase):
                 ):
                     book.writestr(name, ET.tostring(node))
             loads, exclusions = importer.read_load(path)
+        self.assertEqual(exclusions["практикумы"], 1)
+        self.assertEqual([load.subject for load in loads[int(item.group.number)]], ["математика"])
         with sqlite3.connect(self.db.get_bind().url.database) as connection:
             connection.row_factory = sqlite3.Row
             report = importer.semester_import(connection, loads, exclusions)
