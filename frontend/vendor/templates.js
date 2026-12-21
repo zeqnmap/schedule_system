@@ -676,7 +676,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, createTextVNode: _createTextVNode, toDisplayString: _toDisplayString, renderList: _renderList, Fragment: _Fragment, openBlock: _openBlock, createElementBlock: _createElementBlock, vModelSelect: _vModelSelect, withDirectives: _withDirectives, createCommentVNode: _createCommentVNode, resolveComponent: _resolveComponent, createVNode: _createVNode, normalizeClass: _normalizeClass, vModelText: _vModelText, withModifiers: _withModifiers, vModelRadio: _vModelRadio, vModelCheckbox: _vModelCheckbox, Transition: _Transition, withCtx: _withCtx, normalizeStyle: _normalizeStyle, withKeys: _withKeys, Teleport: _Teleport, createBlock: _createBlock } = _Vue
+    const { createElementVNode: _createElementVNode, renderList: _renderList, Fragment: _Fragment, openBlock: _openBlock, createElementBlock: _createElementBlock, toDisplayString: _toDisplayString, createTextVNode: _createTextVNode, vShow: _vShow, withDirectives: _withDirectives, vModelSelect: _vModelSelect, createCommentVNode: _createCommentVNode, resolveComponent: _resolveComponent, createVNode: _createVNode, normalizeClass: _normalizeClass, vModelText: _vModelText, withModifiers: _withModifiers, Transition: _Transition, withCtx: _withCtx, vModelRadio: _vModelRadio, vModelCheckbox: _vModelCheckbox, normalizeStyle: _normalizeStyle, withKeys: _withKeys, Teleport: _Teleport, createBlock: _createBlock } = _Vue
 
     const _component_date_field = _resolveComponent("date-field")
 
@@ -684,863 +684,968 @@ return function render(_ctx, _cache) {
       _createElementVNode("header", { class: "page-hero" }, [
         _createElementVNode("p", { class: "page-eyebrow" }, "Управление расписанием"),
         _createElementVNode("h1", { class: "page-title" }, "Прочие функции"),
-        _createElementVNode("p", { class: "page-subtitle" }, "Календарь, общие часы и правила расписания.")
+        _createElementVNode("p", { class: "page-subtitle" }, "Выберите раздел.")
       ]),
-      _createElementVNode("a", {
-        href: "/html/college_catalog.html",
-        class: "settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8"
+      _createElementVNode("nav", {
+        class: "mb-8 grid gap-4 sm:grid-cols-2",
+        "aria-label": "Разделы прочих функций"
       }, [
-        _createElementVNode("div", null, [
-          _createElementVNode("h2", { class: "text-xl font-black" }, "База колледжа"),
-          _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "Группы, преподаватели, кабинеты и дисциплины для всех учебных лет.")
-        ]),
-        _createElementVNode("span", {
-          class: "settings-page-link__action",
-          "aria-hidden": "true"
-        }, [
-          _createTextVNode("Открыть базу "),
-          _createElementVNode("span", null, "→")
-        ])
+        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(settingsSections, (section) => {
+          return (_openBlock(), _createElementBlock("button", {
+            key: section.id,
+            id: 'settings-button-' + section.id,
+            type: "button",
+            class: "settings-page-link rule-card rounded-3xl bg-white p-5 text-left md:p-6",
+            "aria-expanded": activeSettingsSection === section.id,
+            "aria-controls": 'settings-panel-' + section.id,
+            onClick: $event => (activeSettingsSection = activeSettingsSection === section.id ? null : section.id)
+          }, [
+            _createElementVNode("span", null, [
+              _createElementVNode("span", { class: "block text-xl font-black" }, _toDisplayString(section.title), 1 /* TEXT */),
+              _createElementVNode("span", { class: "mt-1 block text-sm text-slate-500" }, _toDisplayString(section.description), 1 /* TEXT */)
+            ]),
+            _createElementVNode("span", {
+              class: "settings-page-link__action",
+              "aria-hidden": "true"
+            }, _toDisplayString(activeSettingsSection === section.id ? '−' : '→'), 1 /* TEXT */)
+          ], 8 /* PROPS */, ["id", "aria-expanded", "aria-controls", "onClick"]))
+        }), 128 /* KEYED_FRAGMENT */))
       ]),
-      _createElementVNode("section", { class: "calendar-management-card rule-card mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
-        _createElementVNode("div", { class: "flex flex-wrap items-start justify-between gap-4" }, [
+      _withDirectives(_createElementVNode("section", {
+        class: "settings-panel",
+        id: "settings-panel-catalog",
+        "aria-labelledby": "settings-button-catalog"
+      }, [
+        _createElementVNode("a", {
+          href: "/html/college_catalog.html",
+          class: "settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8"
+        }, [
           _createElementVNode("div", null, [
-            _createElementVNode("p", { class: "mb-2 text-xs font-black uppercase tracking-[.18em] text-emerald-600" }, "Календарь занятий"),
-            _createElementVNode("h2", { class: "text-xl font-black" }, "Выходные и перерывы"),
-            _createElementVNode("p", { class: "mt-1 max-w-2xl text-sm text-slate-500" }, "Выберите все группы для общего выходного или одну группу для практики и перерыва.")
+            _createElementVNode("h2", { class: "text-xl font-black" }, "База колледжа"),
+            _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "Группы, преподаватели, кабинеты и дисциплины для всех учебных лет.")
           ]),
-          _createElementVNode("div", { class: "group-break-counter" }, _toDisplayString(calendarScope === 'all' ? `Общих выходных: ${daysOff.length}` : `Перерывов: ${groupBreaks.length}`), 1 /* TEXT */)
-        ]),
-        _createElementVNode("div", { class: "mt-6 grid gap-5 xl:grid-cols-[minmax(0,280px)_1fr]" }, [
-          _createElementVNode("div", null, [
-            _createElementVNode("label", { class: "block text-xs font-black uppercase tracking-widest text-slate-400" }, "Применить к"),
-            _withDirectives(_createElementVNode("select", {
-              "onUpdate:modelValue": $event => ((calendarScope) = $event),
-              onChange: selectCalendarScope,
-              class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold"
-            }, [
-              _createElementVNode("option", { value: "all" }, "Все группы"),
-              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(groups, (group) => {
-                return (_openBlock(), _createElementBlock("option", {
-                  key: group.id,
-                  value: String(group.id)
-                }, "Группа " + _toDisplayString(group.number) + " · " + _toDisplayString(group.course) + " курс", 9 /* TEXT, PROPS */, ["value"]))
-              }), 128 /* KEYED_FRAGMENT */))
-            ], 40 /* PROPS, NEED_HYDRATION */, ["onUpdate:modelValue", "onChange"]), [
-              [_vModelSelect, calendarScope]
-            ]),
-            _createElementVNode("p", { class: "mt-3 text-xs font-semibold leading-relaxed text-slate-500" }, _toDisplayString(calendarScope === 'all' ? 'Нажмите на дату, чтобы сделать её общим выходным. Занятия всех групп в этот день будут удалены.' : 'Нажмите дату начала, затем дату конца. Доступны только учебные дни выбранной группы.'), 1 /* TEXT */),
-            (calendarScope !== 'all' && breakRangeStart)
-              ? (_openBlock(), _createElementBlock("div", {
-                  key: 0,
-                  class: "group-break-range mt-3"
-                }, [
-                  _createTextVNode("Начало: " + _toDisplayString(formatDate(breakRangeStart)) + " ", 1 /* TEXT */),
-                  _createElementVNode("button", {
-                    type: "button",
-                    onClick: $event => (breakRangeStart = '')
-                  }, "Сбросить", 8 /* PROPS */, ["onClick"])
-                ]))
-              : _createCommentVNode("v-if", true),
-            (calendarScope !== 'all' && groupBreaks.length)
-              ? (_openBlock(), _createElementBlock("div", {
-                  key: 1,
-                  class: "group-break-list mt-4"
-                }, [
-                  (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(groupBreaks, (item) => {
-                    return (_openBlock(), _createElementBlock("button", {
-                      key: item.id,
-                      type: "button",
-                      onClick: $event => (toggleCalendarDay({ value: item.day_date, outside: false })),
-                      class: "group-break-chip",
-                      title: `Убрать перерыв: ${formatDate(item.day_date)}`
-                    }, [
-                      _createTextVNode(_toDisplayString(formatDate(item.day_date)) + " ", 1 /* TEXT */),
-                      _createElementVNode("span", null, "×")
-                    ], 8 /* PROPS */, ["onClick", "title"]))
-                  }), 128 /* KEYED_FRAGMENT */))
-                ]))
-              : _createCommentVNode("v-if", true)
-          ]),
-          _createElementVNode("div", { class: "calendar-management-grid" }, [
-            _createElementVNode("div", { class: "mb-4 flex items-center justify-between gap-2" }, [
-              _createElementVNode("button", {
-                onClick: previousMonth,
-                type: "button",
-                class: "calendar-nav",
-                "aria-label": "Предыдущий месяц"
-              }, "‹", 8 /* PROPS */, ["onClick"]),
-              _createVNode(_component_date_field, {
-                modelValue: calendarMonth,
-                "onUpdate:modelValue": $event => ((calendarMonth) = $event),
-                month: "",
-                "aria-label": "Месяц календаря",
-                class: "rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold"
-              }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"]),
-              _createElementVNode("button", {
-                onClick: nextMonth,
-                type: "button",
-                class: "calendar-nav",
-                "aria-label": "Следующий месяц"
-              }, "›", 8 /* PROPS */, ["onClick"])
-            ]),
-            _createElementVNode("h3", { class: "mb-4 text-center font-bold capitalize" }, _toDisplayString(calendarTitle), 1 /* TEXT */),
-            _createElementVNode("div", { class: "mb-2 grid grid-cols-7 gap-2 text-center text-xs font-black text-slate-400" }, [
-              _createElementVNode("span", null, "Пн"),
-              _createElementVNode("span", null, "Вт"),
-              _createElementVNode("span", null, "Ср"),
-              _createElementVNode("span", null, "Чт"),
-              _createElementVNode("span", null, "Пт"),
-              _createElementVNode("span", null, "Сб"),
-              _createElementVNode("span", null, "Вс")
-            ]),
-            _createElementVNode("div", { class: "grid grid-cols-7 gap-2" }, [
-              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(calendarDays, (day, index) => {
-                return (_openBlock(), _createElementBlock("button", {
-                  key: day?.value || index,
-                  title: day && formatDate(day.value),
-                  "aria-label": day && formatDate(day.value),
-                  onClick: $event => (toggleCalendarDay(day)),
-                  type: "button",
-                  class: _normalizeClass(['algorithm-calendar-day', { 'algorithm-calendar-day--off': day?.off, 'group-break-calendar-day--selected': day?.selected, 'group-break-calendar-day--range-start': day?.rangeStart, 'group-break-calendar-day--common-off': day?.commonOff, 'algorithm-calendar-day--disabled': day?.outside }])
-                }, _toDisplayString(day?.number), 11 /* TEXT, CLASS, PROPS */, ["title", "aria-label", "onClick"]))
-              }), 128 /* KEYED_FRAGMENT */))
-            ]),
-            notice
-              ? (_openBlock(), _createElementBlock("p", {
-                  key: 0,
-                  class: "mt-4 text-sm font-bold text-emerald-700"
-                }, _toDisplayString(notice), 1 /* TEXT */))
-              : _createCommentVNode("v-if", true)
+          _createElementVNode("span", {
+            class: "settings-page-link__action",
+            "aria-hidden": "true"
+          }, [
+            _createTextVNode("Открыть базу "),
+            _createElementVNode("span", null, "→")
           ])
         ])
+      ], 512 /* NEED_PATCH */), [
+        [_vShow, activeSettingsSection === 'catalog']
       ]),
-      _createElementVNode("section", { class: "rule-card compact-curator-settings mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
-        _createElementVNode("div", { class: "mb-5" }, [
-          _createElementVNode("h2", { class: "text-xl font-black" }, "Общие часы для всех групп"),
-          _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "День, урок и тип часа общие для всех учебных лет. Куратора и кабинет для конкретной даты можно указать в расписании группы.")
-        ]),
-        _createElementVNode("form", {
-          onSubmit: _withModifiers(createCuratorHours, ["prevent"]),
-          class: "space-y-3"
-        }, [
-          _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
-            _createTextVNode("Количество общих часов"),
-            _withDirectives(_createElementVNode("select", {
-              "onUpdate:modelValue": $event => ((curatorCount) = $event),
-              class: "ml-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
-            }, [
-              _createElementVNode("option", { value: 1 }, "1", 8 /* PROPS */, ["value"]),
-              _createElementVNode("option", { value: 2 }, "2", 8 /* PROPS */, ["value"])
-            ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-              [
-                _vModelSelect,
-                curatorCount,
-                void 0,
-                { number: true }
-              ]
-            ])
-          ]),
-          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(curatorForms.slice(0, curatorCount), (curator, index) => {
-            return (_openBlock(), _createElementBlock("div", {
-              key: `compact-${index}`,
-              class: "grid gap-3 rounded-2xl border border-emerald-100 bg-emerald-50 p-4 md:grid-cols-4"
-            }, [
-              _createElementVNode("label", { class: "text-sm font-bold" }, [
-                _createTextVNode("Тип"),
-                _withDirectives(_createElementVNode("select", {
-                  "onUpdate:modelValue": $event => ((curator.hour_type) = $event),
-                  class: "mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
-                }, [
-                  _createElementVNode("option", { value: "curator" }, "Кураторский"),
-                  _createElementVNode("option", { value: "information" }, "Информационный")
-                ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                  [_vModelSelect, curator.hour_type]
-                ])
-              ]),
-              _createElementVNode("label", { class: "text-sm font-bold" }, [
-                _createTextVNode("День"),
-                _withDirectives(_createElementVNode("select", {
-                  "onUpdate:modelValue": $event => ((curator.day_of_week) = $event),
-                  class: "mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
-                }, [
-                  _createElementVNode("option", { value: 1 }, "Понедельник", 8 /* PROPS */, ["value"]),
-                  _createElementVNode("option", { value: 2 }, "Вторник", 8 /* PROPS */, ["value"]),
-                  _createElementVNode("option", { value: 3 }, "Среда", 8 /* PROPS */, ["value"]),
-                  _createElementVNode("option", { value: 4 }, "Четверг", 8 /* PROPS */, ["value"]),
-                  _createElementVNode("option", { value: 5 }, "Пятница", 8 /* PROPS */, ["value"]),
-                  _createElementVNode("option", { value: 6 }, "Суббота", 8 /* PROPS */, ["value"])
-                ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                  [
-                    _vModelSelect,
-                    curator.day_of_week,
-                    void 0,
-                    { number: true }
-                  ]
-                ])
-              ]),
-              _createElementVNode("label", { class: "text-sm font-bold" }, [
-                _createTextVNode("Урок"),
-                _withDirectives(_createElementVNode("input", {
-                  "onUpdate:modelValue": $event => ((curator.time_slot) = $event),
-                  type: "number",
-                  min: "1",
-                  max: "12",
-                  class: "mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
-                }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                  [
-                    _vModelText,
-                    curator.time_slot,
-                    void 0,
-                    { number: true }
-                  ]
-                ])
-              ]),
-              _createElementVNode("label", { class: "text-sm font-bold" }, [
-                _createTextVNode("Длительность"),
-                _withDirectives(_createElementVNode("select", {
-                  "onUpdate:modelValue": $event => ((curator.duration) = $event),
-                  class: "mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
-                }, [
-                  _createElementVNode("option", { value: 1 }, "1 урок", 8 /* PROPS */, ["value"]),
-                  _createElementVNode("option", { value: 2 }, "2 урока", 8 /* PROPS */, ["value"])
-                ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                  [
-                    _vModelSelect,
-                    curator.duration,
-                    void 0,
-                    { number: true }
-                  ]
-                ])
-              ])
-            ]))
-          }), 128 /* KEYED_FRAGMENT */)),
-          _createElementVNode("button", {
-            type: "submit",
-            disabled: curatorBusy,
-            class: "w-full rounded-xl bg-emerald-600 px-5 py-3 font-black text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors"
-          }, "Сохранить общие часы", 8 /* PROPS */, ["disabled"]),
-          curatorNotice
-            ? (_openBlock(), _createElementBlock("p", {
-                key: 0,
-                class: "text-sm font-bold text-emerald-700"
-              }, _toDisplayString(curatorNotice), 1 /* TEXT */))
-            : _createCommentVNode("v-if", true),
-          curatorError
-            ? (_openBlock(), _createElementBlock("p", {
-                key: 1,
-                class: "rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-700"
-              }, _toDisplayString(curatorError), 1 /* TEXT */))
-            : _createCommentVNode("v-if", true)
-        ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"])
-      ]),
-      _createElementVNode("section", { class: "rule-card mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
-        _createElementVNode("h2", { class: "text-xl font-black" }, "Сетка расписания"),
-        _createElementVNode("form", {
-          onSubmit: _withModifiers(saveGridSettings, ["prevent"]),
-          class: "mt-4 flex flex-wrap items-end gap-3"
-        }, [
-          _createElementVNode("label", {
-            for: "default-grid-slots",
-            class: "text-sm font-bold text-slate-700"
-          }, [
-            _createTextVNode(" Уроков в день по умолчанию "),
-            _withDirectives(_createElementVNode("input", {
-              id: "default-grid-slots",
-              "onUpdate:modelValue": $event => ((defaultGridSlots) = $event),
-              type: "number",
-              min: "1",
-              max: maxGridSlots,
-              step: "1",
-              required: "",
-              disabled: gridSettingsBusy || !gridSettingsLoaded,
-              class: "mt-1 block w-28 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
-            }, null, 8 /* PROPS */, ["onUpdate:modelValue", "max", "disabled"]), [
-              [
-                _vModelText,
-                defaultGridSlots,
-                void 0,
-                { number: true }
-              ]
-            ])
-          ]),
-          _createElementVNode("button", {
-            type: "submit",
-            disabled: gridSettingsBusy || !gridSettingsLoaded,
-            class: "rounded-xl bg-emerald-600 px-5 py-2 font-bold text-white disabled:opacity-50"
-          }, "Сохранить", 8 /* PROPS */, ["disabled"])
-        ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"]),
-        gridSettingsMessage
-          ? (_openBlock(), _createElementBlock("p", {
-              key: 0,
-              role: "status",
-              class: "mt-3 text-sm font-bold text-emerald-700"
-            }, _toDisplayString(gridSettingsMessage), 1 /* TEXT */))
-          : _createCommentVNode("v-if", true),
-        gridSettingsError
-          ? (_openBlock(), _createElementBlock("p", {
-              key: 1,
-              role: "alert",
-              class: "mt-3 text-sm font-bold text-rose-700"
-            }, _toDisplayString(gridSettingsError), 1 /* TEXT */))
-          : _createCommentVNode("v-if", true)
-      ]),
-      _createElementVNode("section", { class: "legacy-curator-settings rule-card mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
-        _createElementVNode("div", { class: "mb-6" }, [
-          _createElementVNode("h2", { class: "text-xl font-black" }, "Кураторские часы для групп")
-        ])
-      ]),
-      _createElementVNode("section", { class: "rule-card generated-delete-card mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
-        _createElementVNode("div", { class: "mb-6" }, [
-          _createElementVNode("h2", { class: "text-xl font-black" }, "Удаление расписания"),
-          _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "Выберите период, группы и тип занятий. Перед удалением сайт покажет количество записей. Архивные недели и заблокированные периоды защищены.")
-        ]),
-        _createElementVNode("form", {
-          method: "post",
-          action: "/schedule/generated-delete",
-          onSubmit: _withModifiers(deleteGeneratedSchedule, ["prevent"]),
-          class: "max-w-3xl"
-        }, [
-          _createElementVNode("fieldset", {
-            disabled: generatedDeleteBusy,
-            class: "space-y-4"
-          }, [
-            _createElementVNode("div", { class: "grid gap-3 sm:grid-cols-2" }, [
-              _createElementVNode("label", { class: "block text-sm font-bold text-slate-600" }, [
-                _createTextVNode("Учебный год "),
-                _withDirectives(_createElementVNode("select", {
-                  "onUpdate:modelValue": $event => ((deleteYearId) = $event),
-                  required: "",
-                  class: "mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
-                }, [
-                  _createElementVNode("option", {
-                    value: null,
-                    disabled: ""
-                  }, "Выберите учебный год", 8 /* PROPS */, ["value"]),
-                  (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(years, (year) => {
-                    return (_openBlock(), _createElementBlock("option", {
-                      key: year.id,
-                      value: year.id
-                    }, _toDisplayString(year.name), 9 /* TEXT, PROPS */, ["value"]))
-                  }), 128 /* KEYED_FRAGMENT */))
-                ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                  [
-                    _vModelSelect,
-                    deleteYearId,
-                    void 0,
-                    { number: true }
-                  ]
-                ])
-              ]),
-              _createElementVNode("label", { class: "block text-sm font-bold text-slate-600" }, [
-                _createTextVNode("Тип занятий "),
-                _withDirectives(_createElementVNode("select", {
-                  "onUpdate:modelValue": $event => ((generatedDeleteMode) = $event),
-                  class: "mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
-                }, [
-                  _createElementVNode("option", { value: "generated" }, "Автогенерация"),
-                  _createElementVNode("option", { value: "manual" }, "Ручное расписание"),
-                  _createElementVNode("option", { value: "all" }, "Все занятия")
-                ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                  [_vModelSelect, generatedDeleteMode]
-                ])
-              ])
+      _withDirectives(_createElementVNode("section", {
+        class: "settings-panel",
+        id: "settings-panel-calendar",
+        "aria-labelledby": "settings-button-calendar"
+      }, [
+        _createElementVNode("section", { class: "calendar-management-card rule-card mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
+          _createElementVNode("div", { class: "flex flex-wrap items-start justify-between gap-4" }, [
+            _createElementVNode("div", null, [
+              _createElementVNode("p", { class: "mb-2 text-xs font-black uppercase tracking-[.18em] text-emerald-600" }, "Календарь занятий"),
+              _createElementVNode("h2", { class: "text-xl font-black" }, "Выходные и перерывы"),
+              _createElementVNode("p", { class: "mt-1 max-w-2xl text-sm text-slate-500" }, "Выберите все группы для общего выходного или одну группу для практики и перерыва.")
             ]),
-            _createElementVNode("fieldset", { class: "rounded-xl border border-slate-200 px-3 pb-3" }, [
-              _createElementVNode("legend", { class: "px-1 text-sm font-bold text-slate-600" }, "Период"),
-              _createElementVNode("div", { class: "flex flex-wrap gap-4 py-2 text-sm" }, [
-                _createElementVNode("label", null, [
-                  _withDirectives(_createElementVNode("input", {
-                    type: "radio",
-                    "onUpdate:modelValue": $event => ((deletePeriod) = $event),
-                    value: "range",
-                    class: "accent-rose-600"
-                  }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                    [_vModelRadio, deletePeriod]
-                  ]),
-                  _createTextVNode(" По датам")
-                ]),
-                _createElementVNode("label", null, [
-                  _withDirectives(_createElementVNode("input", {
-                    type: "radio",
-                    "onUpdate:modelValue": $event => ((deletePeriod) = $event),
-                    value: "term",
-                    class: "accent-rose-600"
-                  }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                    [_vModelRadio, deletePeriod]
-                  ]),
-                  _createTextVNode(" За семестр")
-                ]),
-                _createElementVNode("label", null, [
-                  _withDirectives(_createElementVNode("input", {
-                    type: "radio",
-                    "onUpdate:modelValue": $event => ((deletePeriod) = $event),
-                    value: "year",
-                    class: "accent-rose-600"
-                  }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                    [_vModelRadio, deletePeriod]
-                  ]),
-                  _createTextVNode(" Весь учебный год")
-                ])
+            _createElementVNode("div", { class: "group-break-counter" }, _toDisplayString(calendarScope === 'all' ? `Общих выходных: ${daysOff.length}` : `Перерывов: ${groupBreaks.length}`), 1 /* TEXT */)
+          ]),
+          _createElementVNode("div", { class: "mt-6 grid gap-5 xl:grid-cols-[minmax(0,280px)_1fr]" }, [
+            _createElementVNode("div", null, [
+              _createElementVNode("label", { class: "block text-xs font-black uppercase tracking-widest text-slate-400" }, "Применить к"),
+              _withDirectives(_createElementVNode("select", {
+                "onUpdate:modelValue": $event => ((calendarScope) = $event),
+                onChange: selectCalendarScope,
+                class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold"
+              }, [
+                _createElementVNode("option", { value: "all" }, "Все группы"),
+                (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(groups, (group) => {
+                  return (_openBlock(), _createElementBlock("option", {
+                    key: group.id,
+                    value: String(group.id)
+                  }, "Группа " + _toDisplayString(group.number) + " · " + _toDisplayString(group.course) + " курс", 9 /* TEXT, PROPS */, ["value"]))
+                }), 128 /* KEYED_FRAGMENT */))
+              ], 40 /* PROPS, NEED_HYDRATION */, ["onUpdate:modelValue", "onChange"]), [
+                [_vModelSelect, calendarScope]
               ]),
-              (deletePeriod === 'term')
-                ? (_openBlock(), _createElementBlock("label", {
+              _createElementVNode("p", { class: "mt-3 text-xs font-semibold leading-relaxed text-slate-500" }, _toDisplayString(calendarScope === 'all' ? 'Нажмите на дату, чтобы сделать её общим выходным. Занятия всех групп в этот день будут удалены.' : 'Нажмите дату начала, затем дату конца. Доступны только учебные дни выбранной группы.'), 1 /* TEXT */),
+              (calendarScope !== 'all' && breakRangeStart)
+                ? (_openBlock(), _createElementBlock("div", {
                     key: 0,
-                    class: "block text-sm font-bold text-slate-600"
+                    class: "group-break-range mt-3"
                   }, [
-                    _createTextVNode("Семестр "),
-                    _withDirectives(_createElementVNode("select", {
-                      "onUpdate:modelValue": $event => ((deleteTermNumber) = $event),
-                      required: "",
-                      class: "mt-1 w-full rounded-lg border border-slate-300 p-2"
-                    }, [
-                      _createElementVNode("option", {
-                        value: null,
-                        disabled: ""
-                      }, "Выберите семестр", 8 /* PROPS */, ["value"]),
-                      (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(deleteTerms, (number) => {
-                        return (_openBlock(), _createElementBlock("option", {
-                          key: number,
-                          value: number
-                        }, _toDisplayString(number), 9 /* TEXT, PROPS */, ["value"]))
-                      }), 128 /* KEYED_FRAGMENT */))
-                    ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                      [
-                        _vModelSelect,
-                        deleteTermNumber,
-                        void 0,
-                        { number: true }
-                      ]
-                    ])
+                    _createTextVNode("Начало: " + _toDisplayString(formatDate(breakRangeStart)) + " ", 1 /* TEXT */),
+                    _createElementVNode("button", {
+                      type: "button",
+                      onClick: $event => (breakRangeStart = '')
+                    }, "Сбросить", 8 /* PROPS */, ["onClick"])
                   ]))
                 : _createCommentVNode("v-if", true),
-              (deletePeriod === 'range')
+              (calendarScope !== 'all' && groupBreaks.length)
                 ? (_openBlock(), _createElementBlock("div", {
                     key: 1,
-                    class: "grid gap-3 sm:grid-cols-2"
+                    class: "group-break-list mt-4"
                   }, [
-                    _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
-                      _createTextVNode("С "),
-                      _createVNode(_component_date_field, {
-                        modelValue: deleteStart,
-                        "onUpdate:modelValue": $event => ((deleteStart) = $event),
-                        min: deleteYear?.start_date,
-                        max: deleteEnd || deleteYear?.end_date,
-                        class: "mt-1 block w-full rounded-lg border border-slate-300 p-2"
-                      }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "min", "max"])
-                    ]),
-                    _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
-                      _createTextVNode("По включительно "),
-                      _createVNode(_component_date_field, {
-                        modelValue: deleteEnd,
-                        "onUpdate:modelValue": $event => ((deleteEnd) = $event),
-                        min: deleteStart || deleteYear?.start_date,
-                        max: deleteYear?.end_date,
-                        class: "mt-1 block w-full rounded-lg border border-slate-300 p-2"
-                      }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "min", "max"])
-                    ])
+                    (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(groupBreaks, (item) => {
+                      return (_openBlock(), _createElementBlock("button", {
+                        key: item.id,
+                        type: "button",
+                        onClick: $event => (toggleCalendarDay({ value: item.day_date, outside: false })),
+                        class: "group-break-chip",
+                        title: `Убрать перерыв: ${formatDate(item.day_date)}`
+                      }, [
+                        _createTextVNode(_toDisplayString(formatDate(item.day_date)) + " ", 1 /* TEXT */),
+                        _createElementVNode("span", null, "×")
+                      ], 8 /* PROPS */, ["onClick", "title"]))
+                    }), 128 /* KEYED_FRAGMENT */))
                   ]))
                 : _createCommentVNode("v-if", true)
             ]),
-            _createElementVNode("fieldset", { class: "rounded-xl border border-slate-200 px-3 pb-3" }, [
-              _createElementVNode("legend", { class: "px-1 text-sm font-bold text-slate-600" }, "Группы"),
-              _createElementVNode("div", { class: "flex flex-wrap gap-4 py-2 text-sm" }, [
-                _createElementVNode("label", null, [
-                  _withDirectives(_createElementVNode("input", {
-                    type: "radio",
-                    "onUpdate:modelValue": $event => ((deleteGroupMode) = $event),
-                    value: "all",
-                    class: "accent-rose-600"
-                  }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                    [_vModelRadio, deleteGroupMode]
-                  ]),
-                  _createTextVNode(" Все группы")
-                ]),
-                _createElementVNode("label", null, [
-                  _withDirectives(_createElementVNode("input", {
-                    type: "radio",
-                    "onUpdate:modelValue": $event => ((deleteGroupMode) = $event),
-                    value: "selected",
-                    class: "accent-rose-600"
-                  }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                    [_vModelRadio, deleteGroupMode]
-                  ]),
-                  _createTextVNode(" Выбрать группы")
-                ]),
-                (deleteGroupMode === 'selected')
-                  ? (_openBlock(), _createElementBlock("span", {
-                      key: 0,
-                      "aria-live": "polite",
-                      class: "text-slate-600"
-                    }, "Выбрано: " + _toDisplayString(deleteGroupIds.length), 1 /* TEXT */))
-                  : _createCommentVNode("v-if", true)
+            _createElementVNode("div", { class: "calendar-management-grid" }, [
+              _createElementVNode("div", { class: "mb-4 flex items-center justify-between gap-2" }, [
+                _createElementVNode("button", {
+                  onClick: previousMonth,
+                  type: "button",
+                  class: "calendar-nav",
+                  "aria-label": "Предыдущий месяц"
+                }, "‹", 8 /* PROPS */, ["onClick"]),
+                _createVNode(_component_date_field, {
+                  modelValue: calendarMonth,
+                  "onUpdate:modelValue": $event => ((calendarMonth) = $event),
+                  month: "",
+                  "aria-label": "Месяц календаря",
+                  class: "rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold"
+                }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"]),
+                _createElementVNode("button", {
+                  onClick: nextMonth,
+                  type: "button",
+                  class: "calendar-nav",
+                  "aria-label": "Следующий месяц"
+                }, "›", 8 /* PROPS */, ["onClick"])
               ]),
-              (deleteGroupMode === 'selected')
-                ? (_openBlock(), _createElementBlock("div", { key: 0 }, [
-                    _withDirectives(_createElementVNode("input", {
-                      type: "search",
-                      "onUpdate:modelValue": $event => ((deleteGroupSearch) = $event),
-                      placeholder: "Номер группы",
-                      "aria-label": "Поиск по номеру группы",
-                      class: "mb-2 w-full rounded-lg border border-slate-300 p-2 text-sm"
-                    }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                      [_vModelText, deleteGroupSearch]
-                    ]),
-                    deleteYearLoading
-                      ? (_openBlock(), _createElementBlock("p", {
-                          key: 0,
-                          role: "status",
-                          class: "text-sm text-slate-500"
-                        }, "Загружаем группы…"))
-                      : (deleteGroups.length)
+              _createElementVNode("h3", { class: "mb-4 text-center font-bold capitalize" }, _toDisplayString(calendarTitle), 1 /* TEXT */),
+              _createElementVNode("div", { class: "mb-2 grid grid-cols-7 gap-2 text-center text-xs font-black text-slate-400" }, [
+                _createElementVNode("span", null, "Пн"),
+                _createElementVNode("span", null, "Вт"),
+                _createElementVNode("span", null, "Ср"),
+                _createElementVNode("span", null, "Чт"),
+                _createElementVNode("span", null, "Пт"),
+                _createElementVNode("span", null, "Сб"),
+                _createElementVNode("span", null, "Вс")
+              ]),
+              _createElementVNode("div", { class: "grid grid-cols-7 gap-2" }, [
+                (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(calendarDays, (day, index) => {
+                  return (_openBlock(), _createElementBlock("button", {
+                    key: day?.value || index,
+                    title: day && formatDate(day.value),
+                    "aria-label": day && formatDate(day.value),
+                    onClick: $event => (toggleCalendarDay(day)),
+                    type: "button",
+                    class: _normalizeClass(['algorithm-calendar-day', { 'algorithm-calendar-day--off': day?.off, 'group-break-calendar-day--selected': day?.selected, 'group-break-calendar-day--range-start': day?.rangeStart, 'group-break-calendar-day--common-off': day?.commonOff, 'algorithm-calendar-day--disabled': day?.outside }])
+                  }, _toDisplayString(day?.number), 11 /* TEXT, CLASS, PROPS */, ["title", "aria-label", "onClick"]))
+                }), 128 /* KEYED_FRAGMENT */))
+              ]),
+              notice
+                ? (_openBlock(), _createElementBlock("p", {
+                    key: 0,
+                    class: "mt-4 text-sm font-bold text-emerald-700"
+                  }, _toDisplayString(notice), 1 /* TEXT */))
+                : _createCommentVNode("v-if", true)
+            ])
+          ])
+        ]),
+        _createElementVNode("section", { class: "rule-card compact-curator-settings mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
+          _createElementVNode("div", { class: "mb-5" }, [
+            _createElementVNode("h2", { class: "text-xl font-black" }, "Общие часы для всех групп"),
+            _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "День, урок и тип часа общие для всех учебных лет. Куратора и кабинет для конкретной даты можно указать в расписании группы.")
+          ]),
+          _createElementVNode("form", {
+            onSubmit: _withModifiers(createCuratorHours, ["prevent"]),
+            class: "space-y-3"
+          }, [
+            _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
+              _createTextVNode("Количество общих часов"),
+              _withDirectives(_createElementVNode("select", {
+                "onUpdate:modelValue": $event => ((curatorCount) = $event),
+                class: "ml-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+              }, [
+                _createElementVNode("option", { value: 1 }, "1", 8 /* PROPS */, ["value"]),
+                _createElementVNode("option", { value: 2 }, "2", 8 /* PROPS */, ["value"])
+              ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                [
+                  _vModelSelect,
+                  curatorCount,
+                  void 0,
+                  { number: true }
+                ]
+              ])
+            ]),
+            (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(curatorForms.slice(0, curatorCount), (curator, index) => {
+              return (_openBlock(), _createElementBlock("div", {
+                key: `compact-${index}`,
+                class: "grid gap-3 rounded-2xl border border-emerald-100 bg-emerald-50 p-4 md:grid-cols-4"
+              }, [
+                _createElementVNode("label", { class: "text-sm font-bold" }, [
+                  _createTextVNode("Тип"),
+                  _withDirectives(_createElementVNode("select", {
+                    "onUpdate:modelValue": $event => ((curator.hour_type) = $event),
+                    class: "mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                  }, [
+                    _createElementVNode("option", { value: "curator" }, "Кураторский"),
+                    _createElementVNode("option", { value: "information" }, "Информационный")
+                  ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                    [_vModelSelect, curator.hour_type]
+                  ])
+                ]),
+                _createElementVNode("label", { class: "text-sm font-bold" }, [
+                  _createTextVNode("День"),
+                  _withDirectives(_createElementVNode("select", {
+                    "onUpdate:modelValue": $event => ((curator.day_of_week) = $event),
+                    class: "mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                  }, [
+                    _createElementVNode("option", { value: 1 }, "Понедельник", 8 /* PROPS */, ["value"]),
+                    _createElementVNode("option", { value: 2 }, "Вторник", 8 /* PROPS */, ["value"]),
+                    _createElementVNode("option", { value: 3 }, "Среда", 8 /* PROPS */, ["value"]),
+                    _createElementVNode("option", { value: 4 }, "Четверг", 8 /* PROPS */, ["value"]),
+                    _createElementVNode("option", { value: 5 }, "Пятница", 8 /* PROPS */, ["value"]),
+                    _createElementVNode("option", { value: 6 }, "Суббота", 8 /* PROPS */, ["value"])
+                  ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                    [
+                      _vModelSelect,
+                      curator.day_of_week,
+                      void 0,
+                      { number: true }
+                    ]
+                  ])
+                ]),
+                _createElementVNode("label", { class: "text-sm font-bold" }, [
+                  _createTextVNode("Урок"),
+                  _withDirectives(_createElementVNode("input", {
+                    "onUpdate:modelValue": $event => ((curator.time_slot) = $event),
+                    type: "number",
+                    min: "1",
+                    max: "12",
+                    class: "mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                  }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                    [
+                      _vModelText,
+                      curator.time_slot,
+                      void 0,
+                      { number: true }
+                    ]
+                  ])
+                ]),
+                _createElementVNode("label", { class: "text-sm font-bold" }, [
+                  _createTextVNode("Длительность"),
+                  _withDirectives(_createElementVNode("select", {
+                    "onUpdate:modelValue": $event => ((curator.duration) = $event),
+                    class: "mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                  }, [
+                    _createElementVNode("option", { value: 1 }, "1 урок", 8 /* PROPS */, ["value"]),
+                    _createElementVNode("option", { value: 2 }, "2 урока", 8 /* PROPS */, ["value"])
+                  ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                    [
+                      _vModelSelect,
+                      curator.duration,
+                      void 0,
+                      { number: true }
+                    ]
+                  ])
+                ])
+              ]))
+            }), 128 /* KEYED_FRAGMENT */)),
+            _createElementVNode("button", {
+              type: "submit",
+              disabled: curatorBusy,
+              class: "w-full rounded-xl bg-emerald-600 px-5 py-3 font-black text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors"
+            }, "Сохранить общие часы", 8 /* PROPS */, ["disabled"]),
+            curatorNotice
+              ? (_openBlock(), _createElementBlock("p", {
+                  key: 0,
+                  class: "text-sm font-bold text-emerald-700"
+                }, _toDisplayString(curatorNotice), 1 /* TEXT */))
+              : _createCommentVNode("v-if", true),
+            curatorError
+              ? (_openBlock(), _createElementBlock("p", {
+                  key: 1,
+                  class: "rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-700"
+                }, _toDisplayString(curatorError), 1 /* TEXT */))
+              : _createCommentVNode("v-if", true)
+          ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"])
+        ]),
+        _createElementVNode("section", { class: "legacy-curator-settings rule-card mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
+          _createElementVNode("div", { class: "mb-6" }, [
+            _createElementVNode("h2", { class: "text-xl font-black" }, "Кураторские часы для групп")
+          ])
+        ])
+      ], 512 /* NEED_PATCH */), [
+        [_vShow, activeSettingsSection === 'calendar']
+      ]),
+      _withDirectives(_createElementVNode("section", {
+        class: "settings-panel",
+        id: "settings-panel-schedule",
+        "aria-labelledby": "settings-button-schedule"
+      }, [
+        _createElementVNode("a", {
+          href: "/html/index.html",
+          class: "settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8"
+        }, [
+          _createElementVNode("h2", { class: "text-xl font-black" }, "Открыть расписание"),
+          _createElementVNode("span", {
+            class: "settings-page-link__action",
+            "aria-hidden": "true"
+          }, "→")
+        ]),
+        _createElementVNode("section", {
+          class: "generation-section mb-8",
+          "aria-label": "Генерация расписания"
+        }, [
+          _createElementVNode("button", {
+            id: "open-generation-dialog",
+            type: "button",
+            onClick: openGenerationDialog,
+            disabled: generationDataLoading || generationDataError || !activeYear,
+            "aria-haspopup": "dialog",
+            class: "generation-trigger"
+          }, [
+            (_openBlock(), _createElementBlock("svg", {
+              class: "generation-trigger__flask",
+              "aria-hidden": "true",
+              fill: "none",
+              stroke: "currentColor",
+              viewBox: "0 0 24 24"
+            }, [
+              _createElementVNode("path", {
+                "stroke-linecap": "round",
+                "stroke-linejoin": "round",
+                "stroke-width": "2",
+                d: "M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"
+              })
+            ])),
+            _createElementVNode("span", null, "Сгенерировать расписание")
+          ], 8 /* PROPS */, ["onClick", "disabled"]),
+          generationDataError
+            ? (_openBlock(), _createElementBlock("p", {
+                key: 0,
+                role: "alert",
+                class: "mt-3 text-sm font-bold text-rose-700"
+              }, _toDisplayString(generationDataError), 1 /* TEXT */))
+            : (!generationDataLoading && !activeYear)
+              ? (_openBlock(), _createElementBlock("p", {
+                  key: 1,
+                  class: "mt-3 text-sm font-semibold text-slate-600"
+                }, "Для генерации активируйте учебный год."))
+              : _createCommentVNode("v-if", true),
+          (generationError && !generationScope)
+            ? (_openBlock(), _createElementBlock("p", {
+                key: 2,
+                role: "alert",
+                class: "mt-3 text-sm font-bold text-rose-700"
+              }, _toDisplayString(generationError), 1 /* TEXT */))
+            : _createCommentVNode("v-if", true),
+          _createVNode(_Transition, { name: "generation-fade" }, {
+            default: _withCtx(() => [
+              generationNotice
+                ? (_openBlock(), _createElementBlock("section", {
+                    key: 0,
+                    class: _normalizeClass(["generation-result", generationNotice.cancelled || generationNotice.partial || generationNotice.shortages.length ? 'generation-result--partial' : 'generation-result--complete']),
+                    role: "status",
+                    "aria-live": "polite"
+                  }, [
+                    _createElementVNode("div", {
+                      class: "generation-result__icon",
+                      "aria-hidden": "true"
+                    }, _toDisplayString(generationNotice.cancelled || generationNotice.partial || generationNotice.shortages.length ? '!' : '✓'), 1 /* TEXT */),
+                    _createElementVNode("div", { class: "min-w-0 flex-1" }, [
+                      _createElementVNode("p", { class: "generation-result__eyebrow" }, "Результат генерации"),
+                      _createElementVNode("h2", { class: "generation-result__title" }, _toDisplayString(generationNotice.cancelled ? 'Генерация отменена' : generationNotice.partial || generationNotice.shortages.length ? 'Расписание создано частично' : generationNotice.byDate ? 'Генерация по датам завершена' : 'Расписание создано полностью'), 1 /* TEXT */),
+                      _createElementVNode("p", { class: "generation-result__summary whitespace-pre-line" }, _toDisplayString(generationNotice.summary), 1 /* TEXT */),
+                      (generationNotice.shortages.length)
                         ? (_openBlock(), _createElementBlock("div", {
-                            key: 1,
-                            class: "grid max-h-40 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-4"
+                            key: 0,
+                            class: "generation-result__details"
                           }, [
-                            (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(deleteGroups, (group) => {
-                              return (_openBlock(), _createElementBlock("label", {
-                                key: group.id,
-                                class: "flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                            _createElementVNode("p", { class: "generation-result__details-title" }, _toDisplayString(generationNotice.byDate ? 'Часы по планам, оставшиеся без расписания' : 'Не удалось разместить'), 1 /* TEXT */),
+                            (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(generationNotice.shortages, (item) => {
+                              return (_openBlock(), _createElementBlock("div", {
+                                key: `${item.group}-${item.subject}`,
+                                class: "generation-result__row"
                               }, [
-                                _withDirectives(_createElementVNode("input", {
-                                  type: "checkbox",
-                                  "onUpdate:modelValue": $event => ((deleteGroupIds) = $event),
-                                  value: group.id,
-                                  class: "accent-rose-600"
-                                }, null, 8 /* PROPS */, ["onUpdate:modelValue", "value"]), [
-                                  [_vModelCheckbox, deleteGroupIds]
+                                _createElementVNode("span", null, [
+                                  _createElementVNode("strong", null, "Гр. " + _toDisplayString(item.group), 1 /* TEXT */),
+                                  _createTextVNode(" · " + _toDisplayString(item.subject), 1 /* TEXT */)
                                 ]),
-                                _createTextVNode(_toDisplayString(group.number), 1 /* TEXT */)
+                                (item.hours)
+                                  ? (_openBlock(), _createElementBlock("strong", {
+                                      key: 0,
+                                      class: "whitespace-nowrap"
+                                    }, _toDisplayString(item.hours) + " ч.", 1 /* TEXT */))
+                                  : _createCommentVNode("v-if", true)
                               ]))
-                            }), 128 /* KEYED_FRAGMENT */))
+                            }), 128 /* KEYED_FRAGMENT */)),
+                            _createElementVNode("p", { class: "generation-result__hint" }, "Проверьте учебный план, доступность преподавателя и кабинета, нормы часов и ограничения по дням.")
                           ]))
-                        : (_openBlock(), _createElementBlock("p", {
-                            key: 2,
-                            class: "text-sm text-slate-600"
-                          }, "Группы не найдены."))
-                  ]))
+                        : _createCommentVNode("v-if", true)
+                    ]),
+                    _createElementVNode("button", {
+                      type: "button",
+                      class: "generation-result__close",
+                      onClick: $event => (generationNotice = null),
+                      "aria-label": "Закрыть сообщение"
+                    }, "×", 8 /* PROPS */, ["onClick"])
+                  ], 2 /* CLASS */))
                 : _createCommentVNode("v-if", true)
             ]),
-            _createElementVNode("label", { class: "block text-sm font-bold text-slate-600" }, [
-              _createTextVNode("Пароль текущего аккаунта "),
+            _: 1 /* STABLE */
+          })
+        ]),
+        _createElementVNode("section", { class: "rule-card mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
+          _createElementVNode("h2", { class: "text-xl font-black" }, "Сетка расписания"),
+          _createElementVNode("form", {
+            onSubmit: _withModifiers(saveGridSettings, ["prevent"]),
+            class: "mt-4 flex flex-wrap items-end gap-3"
+          }, [
+            _createElementVNode("label", {
+              for: "default-grid-slots",
+              class: "text-sm font-bold text-slate-700"
+            }, [
+              _createTextVNode(" Уроков в день по умолчанию "),
               _withDirectives(_createElementVNode("input", {
-                "onUpdate:modelValue": $event => ((generatedDeletePassword) = $event),
-                type: "password",
-                autocomplete: "current-password",
+                id: "default-grid-slots",
+                "onUpdate:modelValue": $event => ((defaultGridSlots) = $event),
+                type: "number",
+                min: "1",
+                max: maxGridSlots,
+                step: "1",
                 required: "",
-                class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3",
-                placeholder: "Введите пароль"
-              }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                [_vModelText, generatedDeletePassword]
+                disabled: gridSettingsBusy || !gridSettingsLoaded,
+                class: "mt-1 block w-28 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+              }, null, 8 /* PROPS */, ["onUpdate:modelValue", "max", "disabled"]), [
+                [
+                  _vModelText,
+                  defaultGridSlots,
+                  void 0,
+                  { number: true }
+                ]
               ])
             ]),
             _createElementVNode("button", {
               type: "submit",
-              disabled: !canDeleteSchedule,
-              class: "w-full rounded-xl bg-rose-600 px-5 py-3 font-black text-white hover:bg-rose-700 disabled:opacity-50"
-            }, _toDisplayString(generatedDeleteBusy ? 'Проверка и удаление...' : 'Удалить занятия'), 9 /* TEXT, PROPS */, ["disabled"]),
-            (!canDeleteSchedule)
-              ? (_openBlock(), _createElementBlock("p", {
-                  key: 0,
-                  class: "text-sm text-slate-600"
-                }, "Укажите учебный год, период и группы."))
-              : _createCommentVNode("v-if", true),
-            generatedDeleteError
-              ? (_openBlock(), _createElementBlock("p", {
-                  key: 1,
-                  role: "alert",
-                  class: "rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-700"
-                }, _toDisplayString(generatedDeleteError), 1 /* TEXT */))
-              : _createCommentVNode("v-if", true),
-            generatedDeleteNotice
-              ? (_openBlock(), _createElementBlock("p", {
-                  key: 2,
-                  role: "status",
-                  class: "rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-700"
-                }, _toDisplayString(generatedDeleteNotice), 1 /* TEXT */))
-              : _createCommentVNode("v-if", true)
-          ], 8 /* PROPS */, ["disabled"])
-        ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"])
-      ]),
-      _createElementVNode("section", {
-        class: "generation-section mb-8",
-        "aria-label": "Генерация расписания"
-      }, [
-        _createElementVNode("button", {
-          id: "open-generation-dialog",
-          type: "button",
-          onClick: openGenerationDialog,
-          disabled: generationDataLoading || generationDataError || !activeYear,
-          "aria-haspopup": "dialog",
-          class: "generation-trigger"
-        }, [
-          (_openBlock(), _createElementBlock("svg", {
-            class: "generation-trigger__flask",
-            "aria-hidden": "true",
-            fill: "none",
-            stroke: "currentColor",
-            viewBox: "0 0 24 24"
-          }, [
-            _createElementVNode("path", {
-              "stroke-linecap": "round",
-              "stroke-linejoin": "round",
-              "stroke-width": "2",
-              d: "M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"
-            })
-          ])),
-          _createElementVNode("span", null, "Сгенерировать расписание")
-        ], 8 /* PROPS */, ["onClick", "disabled"]),
-        generationDataError
-          ? (_openBlock(), _createElementBlock("p", {
-              key: 0,
-              role: "alert",
-              class: "mt-3 text-sm font-bold text-rose-700"
-            }, _toDisplayString(generationDataError), 1 /* TEXT */))
-          : (!generationDataLoading && !activeYear)
+              disabled: gridSettingsBusy || !gridSettingsLoaded,
+              class: "rounded-xl bg-emerald-600 px-5 py-2 font-bold text-white disabled:opacity-50"
+            }, "Сохранить", 8 /* PROPS */, ["disabled"])
+          ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"]),
+          gridSettingsMessage
+            ? (_openBlock(), _createElementBlock("p", {
+                key: 0,
+                role: "status",
+                class: "mt-3 text-sm font-bold text-emerald-700"
+              }, _toDisplayString(gridSettingsMessage), 1 /* TEXT */))
+            : _createCommentVNode("v-if", true),
+          gridSettingsError
             ? (_openBlock(), _createElementBlock("p", {
                 key: 1,
-                class: "mt-3 text-sm font-semibold text-slate-600"
-              }, "Для генерации активируйте учебный год."))
-            : _createCommentVNode("v-if", true),
-        (generationError && !generationScope)
-          ? (_openBlock(), _createElementBlock("p", {
-              key: 2,
-              role: "alert",
-              class: "mt-3 text-sm font-bold text-rose-700"
-            }, _toDisplayString(generationError), 1 /* TEXT */))
-          : _createCommentVNode("v-if", true),
-        _createVNode(_Transition, { name: "generation-fade" }, {
-          default: _withCtx(() => [
-            generationNotice
-              ? (_openBlock(), _createElementBlock("section", {
+                role: "alert",
+                class: "mt-3 text-sm font-bold text-rose-700"
+              }, _toDisplayString(gridSettingsError), 1 /* TEXT */))
+            : _createCommentVNode("v-if", true)
+        ]),
+        _createElementVNode("section", { class: "rule-card mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
+          _createElementVNode("div", { class: "mb-6" }, [
+            _createElementVNode("h2", { class: "text-xl font-black" }, "Добавить обязательное правило"),
+            _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "Правило можно ограничить одним семестром или оставить для всех семестров.")
+          ]),
+          _createElementVNode("form", {
+            onSubmit: _withModifiers(createRule, ["prevent"]),
+            class: "grid gap-4 lg:grid-cols-3"
+          }, [
+            _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
+              _createTextVNode("Предмет"),
+              _withDirectives(_createElementVNode("select", {
+                "onUpdate:modelValue": $event => ((form.subject_name) = $event),
+                required: "",
+                class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
+              }, [
+                _createElementVNode("option", { value: "" }, "Выберите предмет"),
+                (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(subjects, (subject) => {
+                  return (_openBlock(), _createElementBlock("option", {
+                    key: subject.id,
+                    value: subject.name
+                  }, _toDisplayString(subject.name), 9 /* TEXT, PROPS */, ["value"]))
+                }), 128 /* KEYED_FRAGMENT */))
+              ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                [_vModelSelect, form.subject_name]
+              ])
+            ]),
+            _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
+              _createTextVNode("Применить к"),
+              _withDirectives(_createElementVNode("select", {
+                "onUpdate:modelValue": $event => ((scope) = $event),
+                class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
+              }, [
+                _createElementVNode("option", { value: "course" }, "Курсу"),
+                _createElementVNode("option", { value: "group" }, "Конкретной группе")
+              ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                [_vModelSelect, scope]
+              ])
+            ]),
+            (scope === 'course')
+              ? (_openBlock(), _createElementBlock("label", {
                   key: 0,
-                  class: _normalizeClass(["generation-result", generationNotice.cancelled || generationNotice.partial || generationNotice.shortages.length ? 'generation-result--partial' : 'generation-result--complete']),
-                  role: "status",
-                  "aria-live": "polite"
+                  class: "text-sm font-bold text-slate-600"
                 }, [
-                  _createElementVNode("div", {
-                    class: "generation-result__icon",
-                    "aria-hidden": "true"
-                  }, _toDisplayString(generationNotice.cancelled || generationNotice.partial || generationNotice.shortages.length ? '!' : '✓'), 1 /* TEXT */),
-                  _createElementVNode("div", { class: "min-w-0 flex-1" }, [
-                    _createElementVNode("p", { class: "generation-result__eyebrow" }, "Результат генерации"),
-                    _createElementVNode("h2", { class: "generation-result__title" }, _toDisplayString(generationNotice.cancelled ? 'Генерация отменена' : generationNotice.partial || generationNotice.shortages.length ? 'Расписание создано частично' : generationNotice.byDate ? 'Генерация по датам завершена' : 'Расписание создано полностью'), 1 /* TEXT */),
-                    _createElementVNode("p", { class: "generation-result__summary whitespace-pre-line" }, _toDisplayString(generationNotice.summary), 1 /* TEXT */),
-                    (generationNotice.shortages.length)
-                      ? (_openBlock(), _createElementBlock("div", {
-                          key: 0,
-                          class: "generation-result__details"
-                        }, [
-                          _createElementVNode("p", { class: "generation-result__details-title" }, _toDisplayString(generationNotice.byDate ? 'Часы по планам, оставшиеся без расписания' : 'Не удалось разместить'), 1 /* TEXT */),
-                          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(generationNotice.shortages, (item) => {
-                            return (_openBlock(), _createElementBlock("div", {
-                              key: `${item.group}-${item.subject}`,
-                              class: "generation-result__row"
-                            }, [
-                              _createElementVNode("span", null, [
-                                _createElementVNode("strong", null, "Гр. " + _toDisplayString(item.group), 1 /* TEXT */),
-                                _createTextVNode(" · " + _toDisplayString(item.subject), 1 /* TEXT */)
-                              ]),
-                              (item.hours)
-                                ? (_openBlock(), _createElementBlock("strong", {
-                                    key: 0,
-                                    class: "whitespace-nowrap"
-                                  }, _toDisplayString(item.hours) + " ч.", 1 /* TEXT */))
-                                : _createCommentVNode("v-if", true)
-                            ]))
-                          }), 128 /* KEYED_FRAGMENT */)),
-                          _createElementVNode("p", { class: "generation-result__hint" }, "Проверьте учебный план, доступность преподавателя и кабинета, нормы часов и ограничения по дням.")
-                        ]))
-                      : _createCommentVNode("v-if", true)
-                  ]),
-                  _createElementVNode("button", {
-                    type: "button",
-                    class: "generation-result__close",
-                    onClick: $event => (generationNotice = null),
-                    "aria-label": "Закрыть сообщение"
-                  }, "×", 8 /* PROPS */, ["onClick"])
-                ], 2 /* CLASS */))
-              : _createCommentVNode("v-if", true)
-          ]),
-          _: 1 /* STABLE */
-        })
-      ]),
-      _createElementVNode("a", {
-        href: "/html/vedomost.html",
-        class: "settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8"
-      }, [
-        _createElementVNode("div", null, [
-          _createElementVNode("h2", { class: "text-xl font-black" }, "Ведомость"),
-          _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "Ведомость часов по группе или преподавателю с выгрузкой в PDF.")
-        ]),
-        _createElementVNode("span", {
-          class: "settings-page-link__action",
-          "aria-hidden": "true"
-        }, [
-          _createTextVNode("Открыть ведомость "),
-          _createElementVNode("span", null, "→")
-        ])
-      ]),
-      _createElementVNode("a", {
-        href: "/html/audit.html",
-        class: "settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8"
-      }, [
-        _createElementVNode("h2", { class: "text-xl font-black" }, "Журнал действий"),
-        _createElementVNode("span", {
-          class: "settings-page-link__action",
-          "aria-hidden": "true"
-        }, [
-          _createTextVNode("Открыть журнал "),
-          _createElementVNode("span", null, "→")
-        ])
-      ]),
-      _createElementVNode("section", { class: "rule-card mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
-        _createElementVNode("div", { class: "mb-6" }, [
-          _createElementVNode("h2", { class: "text-xl font-black" }, "Добавить обязательное правило"),
-          _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "Правило можно ограничить одним семестром или оставить для всех семестров.")
-        ]),
-        _createElementVNode("form", {
-          onSubmit: _withModifiers(createRule, ["prevent"]),
-          class: "grid gap-4 lg:grid-cols-3"
-        }, [
-          _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
-            _createTextVNode("Предмет"),
-            _withDirectives(_createElementVNode("select", {
-              "onUpdate:modelValue": $event => ((form.subject_name) = $event),
-              required: "",
-              class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
-            }, [
-              _createElementVNode("option", { value: "" }, "Выберите предмет"),
-              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(subjects, (subject) => {
-                return (_openBlock(), _createElementBlock("option", {
-                  key: subject.id,
-                  value: subject.name
-                }, _toDisplayString(subject.name), 9 /* TEXT, PROPS */, ["value"]))
-              }), 128 /* KEYED_FRAGMENT */))
-            ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-              [_vModelSelect, form.subject_name]
+                  _createTextVNode("Курс"),
+                  _withDirectives(_createElementVNode("select", {
+                    "onUpdate:modelValue": $event => ((form.course) = $event),
+                    class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
+                  }, [
+                    (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(courses, (course) => {
+                      return (_openBlock(), _createElementBlock("option", {
+                        key: course,
+                        value: course
+                      }, _toDisplayString(course) + " курс", 9 /* TEXT, PROPS */, ["value"]))
+                    }), 128 /* KEYED_FRAGMENT */))
+                  ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                    [
+                      _vModelSelect,
+                      form.course,
+                      void 0,
+                      { number: true }
+                    ]
+                  ])
+                ]))
+              : (_openBlock(), _createElementBlock("label", {
+                  key: 1,
+                  class: "text-sm font-bold text-slate-600"
+                }, [
+                  _createTextVNode("Группа"),
+                  _withDirectives(_createElementVNode("select", {
+                    "onUpdate:modelValue": $event => ((form.group_id) = $event),
+                    class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
+                  }, [
+                    (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(groups, (group) => {
+                      return (_openBlock(), _createElementBlock("option", {
+                        key: group.id,
+                        value: group.id
+                      }, "Группа " + _toDisplayString(group.number) + " · " + _toDisplayString(group.course) + " курс", 9 /* TEXT, PROPS */, ["value"]))
+                    }), 128 /* KEYED_FRAGMENT */))
+                  ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                    [
+                      _vModelSelect,
+                      form.group_id,
+                      void 0,
+                      { number: true }
+                    ]
+                  ])
+                ])),
+            _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
+              _createTextVNode("Семестр"),
+              _withDirectives(_createElementVNode("select", {
+                "onUpdate:modelValue": $event => ((form.term_number) = $event),
+                class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
+              }, [
+                _createElementVNode("option", { value: null }, "Все семестры", 8 /* PROPS */, ["value"]),
+                (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(termNumbers, (termNumber) => {
+                  return (_openBlock(), _createElementBlock("option", {
+                    key: termNumber,
+                    value: termNumber
+                  }, "Семестр " + _toDisplayString(termNumber), 9 /* TEXT, PROPS */, ["value"]))
+                }), 128 /* KEYED_FRAGMENT */))
+              ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                [_vModelSelect, form.term_number]
+              ])
+            ]),
+            _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
+              _createTextVNode("Точно часов в неделю"),
+              _withDirectives(_createElementVNode("input", {
+                "onUpdate:modelValue": $event => ((form.weekly_hours) = $event),
+                required: "",
+                min: "1",
+                max: "12",
+                type: "number",
+                class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
+              }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                [
+                  _vModelText,
+                  form.weekly_hours,
+                  void 0,
+                  { number: true }
+                ]
+              ])
+            ]),
+            _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
+              _createTextVNode("Формат занятий"),
+              _withDirectives(_createElementVNode("select", {
+                "onUpdate:modelValue": $event => ((form.lesson_mode) = $event),
+                class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
+              }, [
+                _createElementVNode("option", { value: "auto" }, "Авто (пары)"),
+                _createElementVNode("option", { value: "lessons" }, "Только уроки"),
+                _createElementVNode("option", { value: "pairs" }, "Только пары"),
+                _createElementVNode("option", { value: "pair_and_lesson" }, "1 пара + 1 урок (3 часа)")
+              ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                [_vModelSelect, form.lesson_mode]
+              ])
+            ]),
+            _createElementVNode("div", { class: "flex items-end" }, [
+              _createElementVNode("button", { class: "w-full rounded-xl bg-emerald-600 px-5 py-3 font-black text-white transition hover:bg-emerald-700" }, "Сохранить правило")
             ])
-          ]),
-          _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
-            _createTextVNode("Применить к"),
-            _withDirectives(_createElementVNode("select", {
-              "onUpdate:modelValue": $event => ((scope) = $event),
-              class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
-            }, [
-              _createElementVNode("option", { value: "course" }, "Курсу"),
-              _createElementVNode("option", { value: "group" }, "Конкретной группе")
-            ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-              [_vModelSelect, scope]
-            ])
-          ]),
-          (scope === 'course')
-            ? (_openBlock(), _createElementBlock("label", {
+          ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"]),
+          error
+            ? (_openBlock(), _createElementBlock("p", {
                 key: 0,
-                class: "text-sm font-bold text-slate-600"
-              }, [
-                _createTextVNode("Курс"),
-                _withDirectives(_createElementVNode("select", {
-                  "onUpdate:modelValue": $event => ((form.course) = $event),
-                  class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
-                }, [
-                  (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(courses, (course) => {
-                    return (_openBlock(), _createElementBlock("option", {
-                      key: course,
-                      value: course
-                    }, _toDisplayString(course) + " курс", 9 /* TEXT, PROPS */, ["value"]))
-                  }), 128 /* KEYED_FRAGMENT */))
-                ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                  [
-                    _vModelSelect,
-                    form.course,
-                    void 0,
-                    { number: true }
-                  ]
-                ])
-              ]))
-            : (_openBlock(), _createElementBlock("label", {
-                key: 1,
-                class: "text-sm font-bold text-slate-600"
-              }, [
-                _createTextVNode("Группа"),
-                _withDirectives(_createElementVNode("select", {
-                  "onUpdate:modelValue": $event => ((form.group_id) = $event),
-                  class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
-                }, [
-                  (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(groups, (group) => {
-                    return (_openBlock(), _createElementBlock("option", {
-                      key: group.id,
-                      value: group.id
-                    }, "Группа " + _toDisplayString(group.number) + " · " + _toDisplayString(group.course) + " курс", 9 /* TEXT, PROPS */, ["value"]))
-                  }), 128 /* KEYED_FRAGMENT */))
-                ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-                  [
-                    _vModelSelect,
-                    form.group_id,
-                    void 0,
-                    { number: true }
-                  ]
-                ])
-              ])),
-          _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
-            _createTextVNode("Семестр"),
-            _withDirectives(_createElementVNode("select", {
-              "onUpdate:modelValue": $event => ((form.term_number) = $event),
-              class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
+                class: "mt-5 rounded-xl bg-rose-50 p-4 text-sm font-bold text-rose-700"
+              }, _toDisplayString(error), 1 /* TEXT */))
+            : _createCommentVNode("v-if", true)
+        ]),
+        _createElementVNode("section", { class: "rule-card mb-8 overflow-hidden rounded-3xl bg-white" }, [
+          _createElementVNode("div", { class: "flex items-center justify-between border-b border-slate-100 px-6 py-5" }, [
+            _createElementVNode("div", null, [
+              _createElementVNode("h2", { class: "text-xl font-black" }, "Активные правила"),
+              _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "Они имеют приоритет при генерации в пределах лимита учебного плана.")
+            ]),
+            _createElementVNode("button", {
+              onClick: load,
+              class: "text-sm font-black text-emerald-700"
+            }, "Обновить", 8 /* PROPS */, ["onClick"])
+          ]),
+          (!rules.length)
+            ? (_openBlock(), _createElementBlock("div", {
+                key: 0,
+                class: "p-12 text-center font-semibold text-slate-400"
+              }, "Правил пока нет. Алгоритм использует учебные планы."))
+            : _createCommentVNode("v-if", true),
+          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(rules, (rule) => {
+            return (_openBlock(), _createElementBlock("div", {
+              key: rule.id,
+              class: "flex flex-col gap-4 border-b border-slate-100 p-5 last:border-0 md:flex-row md:items-center md:justify-between"
             }, [
-              _createElementVNode("option", { value: null }, "Все семестры", 8 /* PROPS */, ["value"]),
-              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(termNumbers, (termNumber) => {
-                return (_openBlock(), _createElementBlock("option", {
-                  key: termNumber,
-                  value: termNumber
-                }, "Семестр " + _toDisplayString(termNumber), 9 /* TEXT, PROPS */, ["value"]))
-              }), 128 /* KEYED_FRAGMENT */))
-            ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-              [_vModelSelect, form.term_number]
-            ])
+              _createElementVNode("div", null, [
+                _createElementVNode("div", { class: "flex flex-wrap items-center gap-2" }, [
+                  _createElementVNode("strong", { class: "text-lg" }, _toDisplayString(rule.subject_name), 1 /* TEXT */),
+                  _createElementVNode("span", { class: "rounded-full bg-emerald-50 px-3 py-1 text-xs font-black text-emerald-700" }, _toDisplayString(rule.weekly_hours) + " ч/нед", 1 /* TEXT */),
+                  _createElementVNode("span", { class: "rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600" }, _toDisplayString(scopeLabel(rule)), 1 /* TEXT */),
+                  _createElementVNode("span", { class: "rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600" }, _toDisplayString(termLabel(rule)), 1 /* TEXT */)
+                ]),
+                _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, _toDisplayString(modeLabel(rule.lesson_mode)) + " · обязательное правило", 1 /* TEXT */)
+              ]),
+              _createElementVNode("button", {
+                onClick: $event => (removeRule(rule)),
+                class: "self-start rounded-xl bg-rose-50 px-4 py-2 text-sm font-black text-rose-700 hover:bg-rose-100"
+              }, "Удалить", 8 /* PROPS */, ["onClick"])
+            ]))
+          }), 128 /* KEYED_FRAGMENT */))
+        ]),
+        _createElementVNode("details", { class: "rule-card generated-delete-card mb-8 rounded-3xl bg-white p-6 md:p-8" }, [
+          _createElementVNode("summary", { class: "cursor-pointer text-xl font-black text-rose-700" }, "Удаление расписания"),
+          _createElementVNode("div", { class: "mb-6 mt-3" }, [
+            _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "Выберите период, группы и тип занятий. Перед удалением сайт покажет количество записей. Архивные недели и заблокированные периоды защищены.")
           ]),
-          _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
-            _createTextVNode("Точно часов в неделю"),
-            _withDirectives(_createElementVNode("input", {
-              "onUpdate:modelValue": $event => ((form.weekly_hours) = $event),
-              required: "",
-              min: "1",
-              max: "12",
-              type: "number",
-              class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
-            }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-              [
-                _vModelText,
-                form.weekly_hours,
-                void 0,
-                { number: true }
-              ]
-            ])
-          ]),
-          _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
-            _createTextVNode("Формат занятий"),
-            _withDirectives(_createElementVNode("select", {
-              "onUpdate:modelValue": $event => ((form.lesson_mode) = $event),
-              class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
+          _createElementVNode("form", {
+            method: "post",
+            action: "/schedule/generated-delete",
+            onSubmit: _withModifiers(deleteGeneratedSchedule, ["prevent"]),
+            class: "max-w-3xl"
+          }, [
+            _createElementVNode("fieldset", {
+              disabled: generatedDeleteBusy,
+              class: "space-y-4"
             }, [
-              _createElementVNode("option", { value: "auto" }, "Авто (пары)"),
-              _createElementVNode("option", { value: "lessons" }, "Только уроки"),
-              _createElementVNode("option", { value: "pairs" }, "Только пары"),
-              _createElementVNode("option", { value: "pair_and_lesson" }, "1 пара + 1 урок (3 часа)")
-            ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
-              [_vModelSelect, form.lesson_mode]
-            ])
+              _createElementVNode("div", { class: "grid gap-3 sm:grid-cols-2" }, [
+                _createElementVNode("label", { class: "block text-sm font-bold text-slate-600" }, [
+                  _createTextVNode("Учебный год "),
+                  _withDirectives(_createElementVNode("select", {
+                    "onUpdate:modelValue": $event => ((deleteYearId) = $event),
+                    required: "",
+                    class: "mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                  }, [
+                    _createElementVNode("option", {
+                      value: null,
+                      disabled: ""
+                    }, "Выберите учебный год", 8 /* PROPS */, ["value"]),
+                    (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(years, (year) => {
+                      return (_openBlock(), _createElementBlock("option", {
+                        key: year.id,
+                        value: year.id
+                      }, _toDisplayString(year.name), 9 /* TEXT, PROPS */, ["value"]))
+                    }), 128 /* KEYED_FRAGMENT */))
+                  ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                    [
+                      _vModelSelect,
+                      deleteYearId,
+                      void 0,
+                      { number: true }
+                    ]
+                  ])
+                ]),
+                _createElementVNode("label", { class: "block text-sm font-bold text-slate-600" }, [
+                  _createTextVNode("Тип занятий "),
+                  _withDirectives(_createElementVNode("select", {
+                    "onUpdate:modelValue": $event => ((generatedDeleteMode) = $event),
+                    class: "mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                  }, [
+                    _createElementVNode("option", { value: "generated" }, "Автогенерация"),
+                    _createElementVNode("option", { value: "manual" }, "Ручное расписание"),
+                    _createElementVNode("option", { value: "all" }, "Все занятия")
+                  ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                    [_vModelSelect, generatedDeleteMode]
+                  ])
+                ])
+              ]),
+              _createElementVNode("fieldset", { class: "rounded-xl border border-slate-200 px-3 pb-3" }, [
+                _createElementVNode("legend", { class: "px-1 text-sm font-bold text-slate-600" }, "Период"),
+                _createElementVNode("div", { class: "flex flex-wrap gap-4 py-2 text-sm" }, [
+                  _createElementVNode("label", null, [
+                    _withDirectives(_createElementVNode("input", {
+                      type: "radio",
+                      "onUpdate:modelValue": $event => ((deletePeriod) = $event),
+                      value: "range",
+                      class: "accent-rose-600"
+                    }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                      [_vModelRadio, deletePeriod]
+                    ]),
+                    _createTextVNode(" По датам")
+                  ]),
+                  _createElementVNode("label", null, [
+                    _withDirectives(_createElementVNode("input", {
+                      type: "radio",
+                      "onUpdate:modelValue": $event => ((deletePeriod) = $event),
+                      value: "term",
+                      class: "accent-rose-600"
+                    }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                      [_vModelRadio, deletePeriod]
+                    ]),
+                    _createTextVNode(" За семестр")
+                  ]),
+                  _createElementVNode("label", null, [
+                    _withDirectives(_createElementVNode("input", {
+                      type: "radio",
+                      "onUpdate:modelValue": $event => ((deletePeriod) = $event),
+                      value: "year",
+                      class: "accent-rose-600"
+                    }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                      [_vModelRadio, deletePeriod]
+                    ]),
+                    _createTextVNode(" Весь учебный год")
+                  ])
+                ]),
+                (deletePeriod === 'term')
+                  ? (_openBlock(), _createElementBlock("label", {
+                      key: 0,
+                      class: "block text-sm font-bold text-slate-600"
+                    }, [
+                      _createTextVNode("Семестр "),
+                      _withDirectives(_createElementVNode("select", {
+                        "onUpdate:modelValue": $event => ((deleteTermNumber) = $event),
+                        required: "",
+                        class: "mt-1 w-full rounded-lg border border-slate-300 p-2"
+                      }, [
+                        _createElementVNode("option", {
+                          value: null,
+                          disabled: ""
+                        }, "Выберите семестр", 8 /* PROPS */, ["value"]),
+                        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(deleteTerms, (number) => {
+                          return (_openBlock(), _createElementBlock("option", {
+                            key: number,
+                            value: number
+                          }, _toDisplayString(number), 9 /* TEXT, PROPS */, ["value"]))
+                        }), 128 /* KEYED_FRAGMENT */))
+                      ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                        [
+                          _vModelSelect,
+                          deleteTermNumber,
+                          void 0,
+                          { number: true }
+                        ]
+                      ])
+                    ]))
+                  : _createCommentVNode("v-if", true),
+                (deletePeriod === 'range')
+                  ? (_openBlock(), _createElementBlock("div", {
+                      key: 1,
+                      class: "grid gap-3 sm:grid-cols-2"
+                    }, [
+                      _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
+                        _createTextVNode("С "),
+                        _createVNode(_component_date_field, {
+                          modelValue: deleteStart,
+                          "onUpdate:modelValue": $event => ((deleteStart) = $event),
+                          min: deleteYear?.start_date,
+                          max: deleteEnd || deleteYear?.end_date,
+                          class: "mt-1 block w-full rounded-lg border border-slate-300 p-2"
+                        }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "min", "max"])
+                      ]),
+                      _createElementVNode("label", { class: "text-sm font-bold text-slate-600" }, [
+                        _createTextVNode("По включительно "),
+                        _createVNode(_component_date_field, {
+                          modelValue: deleteEnd,
+                          "onUpdate:modelValue": $event => ((deleteEnd) = $event),
+                          min: deleteStart || deleteYear?.start_date,
+                          max: deleteYear?.end_date,
+                          class: "mt-1 block w-full rounded-lg border border-slate-300 p-2"
+                        }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "min", "max"])
+                      ])
+                    ]))
+                  : _createCommentVNode("v-if", true)
+              ]),
+              _createElementVNode("fieldset", { class: "rounded-xl border border-slate-200 px-3 pb-3" }, [
+                _createElementVNode("legend", { class: "px-1 text-sm font-bold text-slate-600" }, "Группы"),
+                _createElementVNode("div", { class: "flex flex-wrap gap-4 py-2 text-sm" }, [
+                  _createElementVNode("label", null, [
+                    _withDirectives(_createElementVNode("input", {
+                      type: "radio",
+                      "onUpdate:modelValue": $event => ((deleteGroupMode) = $event),
+                      value: "all",
+                      class: "accent-rose-600"
+                    }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                      [_vModelRadio, deleteGroupMode]
+                    ]),
+                    _createTextVNode(" Все группы")
+                  ]),
+                  _createElementVNode("label", null, [
+                    _withDirectives(_createElementVNode("input", {
+                      type: "radio",
+                      "onUpdate:modelValue": $event => ((deleteGroupMode) = $event),
+                      value: "selected",
+                      class: "accent-rose-600"
+                    }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                      [_vModelRadio, deleteGroupMode]
+                    ]),
+                    _createTextVNode(" Выбрать группы")
+                  ]),
+                  (deleteGroupMode === 'selected')
+                    ? (_openBlock(), _createElementBlock("span", {
+                        key: 0,
+                        "aria-live": "polite",
+                        class: "text-slate-600"
+                      }, "Выбрано: " + _toDisplayString(deleteGroupIds.length), 1 /* TEXT */))
+                    : _createCommentVNode("v-if", true)
+                ]),
+                (deleteGroupMode === 'selected')
+                  ? (_openBlock(), _createElementBlock("div", { key: 0 }, [
+                      _withDirectives(_createElementVNode("input", {
+                        type: "search",
+                        "onUpdate:modelValue": $event => ((deleteGroupSearch) = $event),
+                        placeholder: "Номер группы",
+                        "aria-label": "Поиск по номеру группы",
+                        class: "mb-2 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                      }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                        [_vModelText, deleteGroupSearch]
+                      ]),
+                      deleteYearLoading
+                        ? (_openBlock(), _createElementBlock("p", {
+                            key: 0,
+                            role: "status",
+                            class: "text-sm text-slate-500"
+                          }, "Загружаем группы…"))
+                        : (deleteGroups.length)
+                          ? (_openBlock(), _createElementBlock("div", {
+                              key: 1,
+                              class: "grid max-h-40 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-4"
+                            }, [
+                              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(deleteGroups, (group) => {
+                                return (_openBlock(), _createElementBlock("label", {
+                                  key: group.id,
+                                  class: "flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                                }, [
+                                  _withDirectives(_createElementVNode("input", {
+                                    type: "checkbox",
+                                    "onUpdate:modelValue": $event => ((deleteGroupIds) = $event),
+                                    value: group.id,
+                                    class: "accent-rose-600"
+                                  }, null, 8 /* PROPS */, ["onUpdate:modelValue", "value"]), [
+                                    [_vModelCheckbox, deleteGroupIds]
+                                  ]),
+                                  _createTextVNode(_toDisplayString(group.number), 1 /* TEXT */)
+                                ]))
+                              }), 128 /* KEYED_FRAGMENT */))
+                            ]))
+                          : (_openBlock(), _createElementBlock("p", {
+                              key: 2,
+                              class: "text-sm text-slate-600"
+                            }, "Группы не найдены."))
+                    ]))
+                  : _createCommentVNode("v-if", true)
+              ]),
+              _createElementVNode("label", { class: "block text-sm font-bold text-slate-600" }, [
+                _createTextVNode("Пароль текущего аккаунта "),
+                _withDirectives(_createElementVNode("input", {
+                  "onUpdate:modelValue": $event => ((generatedDeletePassword) = $event),
+                  type: "password",
+                  autocomplete: "current-password",
+                  required: "",
+                  class: "mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3",
+                  placeholder: "Введите пароль"
+                }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                  [_vModelText, generatedDeletePassword]
+                ])
+              ]),
+              _createElementVNode("button", {
+                type: "submit",
+                disabled: !canDeleteSchedule,
+                class: "w-full rounded-xl bg-rose-600 px-5 py-3 font-black text-white hover:bg-rose-700 disabled:opacity-50"
+              }, _toDisplayString(generatedDeleteBusy ? 'Проверка и удаление...' : 'Удалить занятия'), 9 /* TEXT, PROPS */, ["disabled"]),
+              (!canDeleteSchedule)
+                ? (_openBlock(), _createElementBlock("p", {
+                    key: 0,
+                    class: "text-sm text-slate-600"
+                  }, "Укажите учебный год, период и группы."))
+                : _createCommentVNode("v-if", true),
+              generatedDeleteError
+                ? (_openBlock(), _createElementBlock("p", {
+                    key: 1,
+                    role: "alert",
+                    class: "rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-700"
+                  }, _toDisplayString(generatedDeleteError), 1 /* TEXT */))
+                : _createCommentVNode("v-if", true),
+              generatedDeleteNotice
+                ? (_openBlock(), _createElementBlock("p", {
+                    key: 2,
+                    role: "status",
+                    class: "rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-700"
+                  }, _toDisplayString(generatedDeleteNotice), 1 /* TEXT */))
+                : _createCommentVNode("v-if", true)
+            ], 8 /* PROPS */, ["disabled"])
+          ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"])
+        ])
+      ], 512 /* NEED_PATCH */), [
+        [_vShow, activeSettingsSection === 'schedule']
+      ]),
+      _withDirectives(_createElementVNode("section", {
+        class: "settings-panel",
+        id: "settings-panel-reports",
+        "aria-labelledby": "settings-button-reports"
+      }, [
+        _createElementVNode("a", {
+          href: "/html/vedomost.html",
+          class: "settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8"
+        }, [
+          _createElementVNode("div", null, [
+            _createElementVNode("h2", { class: "text-xl font-black" }, "Ведомость"),
+            _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "Ведомость часов по группе или преподавателю с выгрузкой в PDF.")
           ]),
-          _createElementVNode("div", { class: "flex items-end" }, [
-            _createElementVNode("button", { class: "w-full rounded-xl bg-emerald-600 px-5 py-3 font-black text-white transition hover:bg-emerald-700" }, "Сохранить правило")
+          _createElementVNode("span", {
+            class: "settings-page-link__action",
+            "aria-hidden": "true"
+          }, [
+            _createTextVNode("Открыть ведомость "),
+            _createElementVNode("span", null, "→")
           ])
-        ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"]),
-        error
-          ? (_openBlock(), _createElementBlock("p", {
-              key: 0,
-              class: "mt-5 rounded-xl bg-rose-50 p-4 text-sm font-bold text-rose-700"
-            }, _toDisplayString(error), 1 /* TEXT */))
-          : _createCommentVNode("v-if", true)
+        ]),
+        _createElementVNode("a", {
+          href: "/html/audit.html",
+          class: "settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8"
+        }, [
+          _createElementVNode("h2", { class: "text-xl font-black" }, "Журнал действий"),
+          _createElementVNode("span", {
+            class: "settings-page-link__action",
+            "aria-hidden": "true"
+          }, [
+            _createTextVNode("Открыть журнал "),
+            _createElementVNode("span", null, "→")
+          ])
+        ])
+      ], 512 /* NEED_PATCH */), [
+        [_vShow, activeSettingsSection === 'reports']
       ]),
       (_openBlock(), _createBlock(_Teleport, { to: "body" }, [
         _createVNode(_Transition, { name: "generation-fade" }, {
@@ -1857,45 +1962,7 @@ return function render(_ctx, _cache) {
           ]),
           _: 1 /* STABLE */
         })
-      ])),
-      _createElementVNode("section", { class: "rule-card overflow-hidden rounded-3xl bg-white" }, [
-        _createElementVNode("div", { class: "flex items-center justify-between border-b border-slate-100 px-6 py-5" }, [
-          _createElementVNode("div", null, [
-            _createElementVNode("h2", { class: "text-xl font-black" }, "Активные правила"),
-            _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "Они имеют приоритет при генерации в пределах лимита учебного плана.")
-          ]),
-          _createElementVNode("button", {
-            onClick: load,
-            class: "text-sm font-black text-emerald-700"
-          }, "Обновить", 8 /* PROPS */, ["onClick"])
-        ]),
-        (!rules.length)
-          ? (_openBlock(), _createElementBlock("div", {
-              key: 0,
-              class: "p-12 text-center font-semibold text-slate-400"
-            }, "Правил пока нет. Алгоритм использует учебные планы."))
-          : _createCommentVNode("v-if", true),
-        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(rules, (rule) => {
-          return (_openBlock(), _createElementBlock("div", {
-            key: rule.id,
-            class: "flex flex-col gap-4 border-b border-slate-100 p-5 last:border-0 md:flex-row md:items-center md:justify-between"
-          }, [
-            _createElementVNode("div", null, [
-              _createElementVNode("div", { class: "flex flex-wrap items-center gap-2" }, [
-                _createElementVNode("strong", { class: "text-lg" }, _toDisplayString(rule.subject_name), 1 /* TEXT */),
-                _createElementVNode("span", { class: "rounded-full bg-emerald-50 px-3 py-1 text-xs font-black text-emerald-700" }, _toDisplayString(rule.weekly_hours) + " ч/нед", 1 /* TEXT */),
-                _createElementVNode("span", { class: "rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600" }, _toDisplayString(scopeLabel(rule)), 1 /* TEXT */),
-                _createElementVNode("span", { class: "rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600" }, _toDisplayString(termLabel(rule)), 1 /* TEXT */)
-              ]),
-              _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, _toDisplayString(modeLabel(rule.lesson_mode)) + " · обязательное правило", 1 /* TEXT */)
-            ]),
-            _createElementVNode("button", {
-              onClick: $event => (removeRule(rule)),
-              class: "self-start rounded-xl bg-rose-50 px-4 py-2 text-sm font-black text-rose-700 hover:bg-rose-100"
-            }, "Удалить", 8 /* PROPS */, ["onClick"])
-          ]))
-        }), 128 /* KEYED_FRAGMENT */))
-      ])
+      ]))
     ], 64 /* STABLE_FRAGMENT */))
   }
 }

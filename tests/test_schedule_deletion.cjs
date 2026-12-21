@@ -42,6 +42,11 @@ test('delete button previews its scope and confirms before sending the deletion'
     input.dispatchEvent(new window.Event(type, { bubbles: true }));
   };
   await wait();
+  window.document.getElementById('settings-button-schedule').click();
+  await wait();
+  assert.equal(panel().open, false);
+  panel().querySelector('summary').click();
+  assert.equal(panel().open, true);
   const submit = () => field('button[type="submit"]');
   const password = () => field('input[type="password"]');
   assert.equal(submit().disabled, true);

@@ -48,16 +48,31 @@ test('generation dialog uses the preflight result for the currently selected sem
     .find(item => item.textContent.trim() === label);
 
   await wait();
+  const schedulePanel = window.document.getElementById('settings-panel-schedule');
+  const reportsPanel = window.document.getElementById('settings-panel-reports');
+  const catalogPanel = window.document.getElementById('settings-panel-catalog');
+  const calendarPanel = window.document.getElementById('settings-panel-calendar');
+  assert.equal(schedulePanel.style.display, 'none');
+  for (const [id, panel] of [
+    ['catalog', catalogPanel], ['calendar', calendarPanel],
+    ['reports', reportsPanel], ['schedule', schedulePanel],
+  ]) {
+    const sectionButton = window.document.getElementById('settings-button-' + id);
+    sectionButton.click();
+    await wait();
+    assert.equal(sectionButton.getAttribute('aria-expanded'), 'true');
+    assert.equal(panel.style.display, '');
+    for (const other of [catalogPanel, calendarPanel, reportsPanel, schedulePanel]) {
+      if (other !== panel) assert.equal(other.style.display, 'none');
+    }
+  }
+  assert.equal(catalogPanel.querySelector('a').getAttribute('href'), '/html/college_catalog.html');
+  assert.ok(reportsPanel.querySelector('a[href="/html/vedomost.html"]'));
+  assert.ok(reportsPanel.querySelector('a[href="/html/audit.html"]'));
+  const removal = schedulePanel.lastElementChild;
+  assert.equal(removal.querySelector('summary').textContent, 'Удаление расписания');
+  assert.equal(removal.open, false);
   const trigger = button('Сгенерировать расписание');
-  const generation = trigger.closest('section');
-  assert.equal(generation.previousElementSibling.querySelector('h2').textContent, 'Удаление расписания');
-  const statementLink = generation.nextElementSibling;
-  assert.equal(statementLink.getAttribute('href'), '/html/vedomost.html');
-  assert.equal(statementLink.querySelector('h2').textContent, 'Ведомость');
-  const auditLink = statementLink.nextElementSibling;
-  assert.equal(auditLink.getAttribute('href'), '/html/audit.html');
-  assert.equal(auditLink.querySelector('h2').textContent, 'Журнал действий');
-  assert.equal(auditLink.nextElementSibling.querySelector('h2').textContent, 'Добавить обязательное правило');
   trigger.click();
   await wait();
   assert.match(window.document.body.textContent, /Проверяем/);
