@@ -33,6 +33,16 @@ test('login shows the code field only after the server asks for verification', a
 
   login.value = 'test-user';
   password.value = 'test-password';
+  const toggle = window.document.getElementById('toggle-password');
+  assert.equal(password.type, 'password');
+  toggle.click();
+  assert.equal(password.type, 'text');
+  assert.equal(toggle.getAttribute('aria-label'), 'Скрыть пароль');
+  toggle.click();
+  assert.equal(password.type, 'password');
+  assert.equal(toggle.getAttribute('aria-label'), 'Показать пароль');
+  assert.equal(password.value, 'test-password');
+  assert.equal(requests.length, 0);
   assert.equal(code.hidden, true);
   assert.equal(code.disabled, true);
   await submit();

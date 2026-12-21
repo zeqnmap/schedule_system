@@ -3,10 +3,10 @@
 <head>
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Вход | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
-    <link rel="stylesheet" href="/vendor/tailwind.css">
+    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261221-password-toggle">
     <link rel="stylesheet" href="../css/app-shell.css?v=20261220-college-catalog">
     <script src="../js/csrf.js?v=1" defer></script>
-    <script src="../js/login.js?v=20261213-login" defer></script>
+    <script src="../js/login.js?v=20261221-password-toggle" defer></script>
     <script src="../js/app-nav.js?v=20261220-audit-page" defer></script>
 </head>
 <body class="min-h-screen flex items-center justify-center p-6 text-slate-900">
@@ -17,10 +17,20 @@
         <p class="mb-8 font-medium text-slate-500">Доступ только для приглашённых пользователей.</p>
         <form id="login-form" method="post" action="/auth/login" class="space-y-4">
             <input name="login" required autocomplete="username" placeholder="Логин" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 outline-none focus:border-emerald-500">
-            <input name="password" required type="password" autocomplete="current-password" placeholder="Пароль" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 outline-none focus:border-emerald-500">
+            <div class="relative">
+                <input id="login-password" name="password" required type="password" autocomplete="current-password" placeholder="Пароль" class="w-full rounded-2xl border border-slate-200 bg-slate-50 py-4 pl-5 pr-14 outline-none focus:border-emerald-500">
+                <button id="toggle-password" type="button" aria-controls="login-password" aria-label="Показать пароль" title="Показать пароль"
+                    class="absolute inset-y-0 right-2 my-auto grid h-10 w-10 place-items-center rounded-xl text-slate-500 hover:text-emerald-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500">
+                    <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/>
+                        <circle cx="12" cy="12" r="2.5"/>
+                        <path class="hidden" data-password-slash d="m3 3 18 18"/>
+                    </svg>
+                </button>
+            </div>
             <input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" hidden disabled aria-label="Код подтверждения" placeholder="Код подтверждения" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 outline-none focus:border-emerald-500">
             <p id="error" class="hidden rounded-xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700"></p>
-            <button class="btn-emerald w-full rounded-2xl py-4 font-extrabold hover:bg-emerald-700">Войти в elunavi</button>
+            <button type="submit" class="btn-emerald w-full rounded-2xl py-4 font-extrabold hover:bg-emerald-700">Войти в elunavi</button>
         </form>
     </main>
 </body>

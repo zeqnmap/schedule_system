@@ -1,7 +1,19 @@
 const loginForm = document.getElementById('login-form');
 const verificationCode = loginForm.elements.namedItem('code');
 const loginError = document.getElementById('error');
-const loginButton = loginForm.querySelector('button');
+const loginButton = loginForm.querySelector('button[type="submit"]');
+const passwordField = loginForm.elements.namedItem('password');
+const passwordToggle = document.getElementById('toggle-password');
+const passwordSlash = passwordToggle.querySelector('[data-password-slash]');
+
+passwordToggle.addEventListener('click', () => {
+    const show = passwordField.type === 'password';
+    const label = show ? 'Скрыть пароль' : 'Показать пароль';
+    passwordField.type = show ? 'text' : 'password';
+    passwordToggle.setAttribute('aria-label', label);
+    passwordToggle.title = label;
+    passwordSlash.classList.toggle('hidden', !show);
+});
 
 function hideVerification() {
     verificationCode.hidden = true;
