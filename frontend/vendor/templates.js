@@ -4233,7 +4233,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, vModelText: _vModelText, withDirectives: _withDirectives, vModelSelect: _vModelSelect, withModifiers: _withModifiers, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, normalizeClass: _normalizeClass } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, vModelText: _vModelText, withDirectives: _withDirectives, vModelDynamic: _vModelDynamic, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, vModelSelect: _vModelSelect, withModifiers: _withModifiers, renderList: _renderList, Fragment: _Fragment, normalizeClass: _normalizeClass } = _Vue
 
     return (_openBlock(), _createElementBlock(_Fragment, null, [
       _createElementVNode("header", { class: "page-hero page-hero--with-actions flex flex-col gap-5 md:flex-row md:items-end md:justify-between" }, [
@@ -4284,16 +4284,52 @@ return function render(_ctx, _cache) {
               { trim: true }
             ]
           ]),
-          _withDirectives(_createElementVNode("input", {
-            "onUpdate:modelValue": $event => ((form.password) = $event),
-            required: "",
-            minlength: "8",
-            type: "password",
-            autocomplete: "new-password",
-            placeholder: "Пароль, минимум 8 символов",
-            class: "rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-emerald-500 focus:bg-white"
-          }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
-            [_vModelText, form.password]
+          _createElementVNode("div", { class: "relative min-w-0" }, [
+            _withDirectives(_createElementVNode("input", {
+              id: "create-user-password",
+              "onUpdate:modelValue": $event => ((form.password) = $event),
+              required: "",
+              minlength: "8",
+              type: showCreatePassword ? 'text' : 'password',
+              autocomplete: "new-password",
+              "aria-label": "Пароль",
+              placeholder: "Пароль, минимум 8 символов",
+              class: "w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-4 pr-14 outline-none focus:border-emerald-500 focus:bg-white"
+            }, null, 8 /* PROPS */, ["onUpdate:modelValue", "type"]), [
+              [_vModelDynamic, form.password]
+            ]),
+            _createElementVNode("button", {
+              type: "button",
+              "aria-controls": "create-user-password",
+              "aria-label": showCreatePassword ? 'Скрыть пароль' : 'Показать пароль',
+              title: showCreatePassword ? 'Скрыть пароль' : 'Показать пароль',
+              onClick: $event => (showCreatePassword = !showCreatePassword),
+              class: "absolute inset-y-0 right-2 my-auto grid h-10 w-10 place-items-center rounded-xl text-slate-500 hover:text-emerald-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500"
+            }, [
+              (_openBlock(), _createElementBlock("svg", {
+                "aria-hidden": "true",
+                class: "h-5 w-5",
+                viewBox: "0 0 24 24",
+                fill: "none",
+                stroke: "currentColor",
+                "stroke-width": "1.75",
+                "stroke-linecap": "round",
+                "stroke-linejoin": "round"
+              }, [
+                _createElementVNode("path", { d: "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" }),
+                _createElementVNode("circle", {
+                  cx: "12",
+                  cy: "12",
+                  r: "2.5"
+                }),
+                showCreatePassword
+                  ? (_openBlock(), _createElementBlock("path", {
+                      key: 0,
+                      d: "m3 3 18 18"
+                    }))
+                  : _createCommentVNode("v-if", true)
+              ]))
+            ], 8 /* PROPS */, ["aria-label", "title", "onClick"])
           ]),
           _withDirectives(_createElementVNode("select", {
             "onUpdate:modelValue": $event => ((form.role) = $event),
@@ -4307,9 +4343,90 @@ return function render(_ctx, _cache) {
           _createElementVNode("button", { class: "rounded-xl bg-emerald-600 px-6 py-3 font-bold text-white hover:bg-emerald-700" }, "Добавить аккаунт")
         ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"])
       ]),
+      passwordUser
+        ? (_openBlock(), _createElementBlock("section", {
+            key: 0,
+            ref: "passwordPanel",
+            class: "mb-8 rounded-3xl bg-white p-6 shadow-sm ring-1 ring-slate-200",
+            "aria-labelledby": "reset-password-title"
+          }, [
+            _createElementVNode("h2", {
+              id: "reset-password-title",
+              class: "text-xl font-black"
+            }, "Сменить пароль · " + _toDisplayString(passwordUser.login), 1 /* TEXT */),
+            _createElementVNode("form", {
+              onSubmit: _withModifiers(savePassword, ["prevent"]),
+              class: "mt-4 max-w-md space-y-3"
+            }, [
+              _createElementVNode("fieldset", {
+                disabled: savingPassword,
+                class: "space-y-3"
+              }, [
+                _createElementVNode("div", { class: "relative min-w-0" }, [
+                  _withDirectives(_createElementVNode("input", {
+                    id: "reset-user-password",
+                    "onUpdate:modelValue": $event => ((newPassword) = $event),
+                    required: "",
+                    minlength: "8",
+                    type: showNewPassword ? 'text' : 'password',
+                    autocomplete: "new-password",
+                    "aria-label": "Пароль",
+                    placeholder: "Новый пароль, минимум 8 символов",
+                    class: "w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-4 pr-14 outline-none focus:border-emerald-500 focus:bg-white"
+                  }, null, 8 /* PROPS */, ["onUpdate:modelValue", "type"]), [
+                    [_vModelDynamic, newPassword]
+                  ]),
+                  _createElementVNode("button", {
+                    type: "button",
+                    "aria-controls": "reset-user-password",
+                    "aria-label": showNewPassword ? 'Скрыть пароль' : 'Показать пароль',
+                    title: showNewPassword ? 'Скрыть пароль' : 'Показать пароль',
+                    onClick: $event => (showNewPassword = !showNewPassword),
+                    class: "absolute inset-y-0 right-2 my-auto grid h-10 w-10 place-items-center rounded-xl text-slate-500 hover:text-emerald-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500"
+                  }, [
+                    (_openBlock(), _createElementBlock("svg", {
+                      "aria-hidden": "true",
+                      class: "h-5 w-5",
+                      viewBox: "0 0 24 24",
+                      fill: "none",
+                      stroke: "currentColor",
+                      "stroke-width": "1.75",
+                      "stroke-linecap": "round",
+                      "stroke-linejoin": "round"
+                    }, [
+                      _createElementVNode("path", { d: "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" }),
+                      _createElementVNode("circle", {
+                        cx: "12",
+                        cy: "12",
+                        r: "2.5"
+                      }),
+                      showNewPassword
+                        ? (_openBlock(), _createElementBlock("path", {
+                            key: 0,
+                            d: "m3 3 18 18"
+                          }))
+                        : _createCommentVNode("v-if", true)
+                    ]))
+                  ], 8 /* PROPS */, ["aria-label", "title", "onClick"])
+                ]),
+                _createElementVNode("div", { class: "flex flex-wrap gap-2" }, [
+                  _createElementVNode("button", {
+                    type: "submit",
+                    class: "rounded-xl bg-emerald-600 px-4 py-2 font-bold text-white"
+                  }, "Сохранить пароль"),
+                  _createElementVNode("button", {
+                    type: "button",
+                    onClick: closePasswordForm,
+                    class: "rounded-xl bg-slate-100 px-4 py-2 font-bold text-slate-700"
+                  }, "Отмена", 8 /* PROPS */, ["onClick"])
+                ])
+              ], 8 /* PROPS */, ["disabled"])
+            ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"])
+          ], 512 /* NEED_PATCH */))
+        : _createCommentVNode("v-if", true),
       error
         ? (_openBlock(), _createElementBlock("p", {
-            key: 0,
+            key: 1,
             class: "mb-5 rounded-2xl bg-rose-50 p-4 font-bold text-rose-700"
           }, _toDisplayString(error), 1 /* TEXT */))
         : _createCommentVNode("v-if", true),
