@@ -4,10 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Прочее | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
-    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261220-settings-year">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261220-settings-year"></script>
+    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261221-clean-settings-panels">
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261221-semester-schedule"></script>
     <link rel="stylesheet" href="../css/app-shell.css?v=20261220-college-catalog">
-    <link rel="stylesheet" href="../css/algorithm-settings.css?v=20261220-statement-location">
+    <link rel="stylesheet" href="../css/algorithm-settings.css?v=20261221-clean-settings-panels">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <script src="../js/csrf.js?v=1" defer></script>
@@ -16,182 +16,214 @@
     <script src="../js/schedule-grid.js?v=20261218-grid-slots" defer></script>
     <script src="../js/schedule-generation.js?v=20261220-settings-year" defer></script>
     <script src="../js/date-field.js?v=20261219-day-month-year" defer></script>
-    <script src="../js/algorithm-settings.js?v=20261220-year-scoped-settings" defer></script>
+    <script src="../js/algorithm-settings.js?v=20261221-clean-settings-panels" defer></script>
 </head>
 <body class="page-algorithm min-h-screen text-slate-900">
     <nav class="site-nav" aria-label="Основная навигация"></nav>
     <main id="app" v-cloak class="page-shell mx-auto max-w-7xl px-6 pb-16 pt-32 lg:px-10">
-        <header class="page-hero"><p class="page-eyebrow">Управление расписанием</p><h1 class="page-title">Прочие функции</h1><p class="page-subtitle">Календарь, общие часы и правила расписания.</p></header>
-        <a href="/html/college_catalog.html" class="settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8">
-            <div>
-                <h2 class="text-xl font-black">База колледжа</h2>
-                <p class="mt-1 text-sm text-slate-500">Группы, преподаватели, кабинеты и дисциплины для всех учебных лет.</p>
-            </div>
-            <span class="settings-page-link__action" aria-hidden="true">Открыть базу <span>→</span></span>
-        </a>
-        <section class="calendar-management-card rule-card mb-8 rounded-3xl bg-white p-6 md:p-8">
-            <div class="flex flex-wrap items-start justify-between gap-4">
+        <header class="page-hero"><p class="page-eyebrow">Управление расписанием</p><h1 class="page-title">Прочие функции</h1><p class="page-subtitle">Выберите раздел.</p></header>
+        <nav class="mb-8 grid gap-4 sm:grid-cols-2" aria-label="Разделы прочих функций">
+            <button v-for="section in settingsSections" :key="section.id" :id="'settings-button-' + section.id"
+                type="button" class="settings-page-link rule-card rounded-3xl bg-white p-5 text-left md:p-6"
+                :aria-expanded="activeSettingsSection === section.id" :aria-controls="'settings-panel-' + section.id"
+                @click="activeSettingsSection = activeSettingsSection === section.id ? null : section.id">
+                <span>
+                    <span class="block text-xl font-black">{{ section.title }}</span>
+                    <span class="mt-1 block text-sm text-slate-500">{{ section.description }}</span>
+                </span>
+                <span class="settings-page-link__action" aria-hidden="true">{{ activeSettingsSection === section.id ? '−' : '→' }}</span>
+            </button>
+        </nav>
+        <section class="settings-panel" id="settings-panel-catalog" v-show="activeSettingsSection === 'catalog'" aria-labelledby="settings-button-catalog">
+            <a href="/html/college_catalog.html" class="settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8">
                 <div>
-                    <p class="mb-2 text-xs font-black uppercase tracking-[.18em] text-emerald-600">Календарь занятий</p>
-                    <h2 class="text-xl font-black">Выходные и перерывы</h2>
-                    <p class="mt-1 max-w-2xl text-sm text-slate-500">Выберите все группы для общего выходного или одну группу для практики и перерыва.</p>
+                    <h2 class="text-xl font-black">База колледжа</h2>
+                    <p class="mt-1 text-sm text-slate-500">Группы, преподаватели, кабинеты и дисциплины для всех учебных лет.</p>
                 </div>
-                <div class="group-break-counter">{{ calendarScope === 'all' ? `Общих выходных: ${daysOff.length}` : `Перерывов: ${groupBreaks.length}` }}</div>
-            </div>
-            <div class="mt-6 grid gap-5 xl:grid-cols-[minmax(0,280px)_1fr]">
+                <span class="settings-page-link__action" aria-hidden="true">Открыть базу <span>→</span></span>
+            </a>
+        </section>
+        <section class="settings-panel" id="settings-panel-calendar" v-show="activeSettingsSection === 'calendar'" aria-labelledby="settings-button-calendar">
+            <section class="calendar-management-card rule-card mb-8 rounded-3xl bg-white p-6 md:p-8">
+                <div class="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                        <p class="mb-2 text-xs font-black uppercase tracking-[.18em] text-emerald-600">Календарь занятий</p>
+                        <h2 class="text-xl font-black">Выходные и перерывы</h2>
+                        <p class="mt-1 max-w-2xl text-sm text-slate-500">Выберите все группы для общего выходного или одну группу для практики и перерыва.</p>
+                    </div>
+                    <div class="group-break-counter">{{ calendarScope === 'all' ? `Общих выходных: ${daysOff.length}` : `Перерывов: ${groupBreaks.length}` }}</div>
+                </div>
+                <div class="mt-6 grid gap-5 xl:grid-cols-[minmax(0,280px)_1fr]">
+                    <div>
+                        <label class="block text-xs font-black uppercase tracking-widest text-slate-400">Применить к</label>
+                        <select v-model="calendarScope" @change="selectCalendarScope" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold">
+                            <option value="all">Все группы</option>
+                            <option v-for="group in groups" :key="group.id" :value="String(group.id)">Группа {{ group.number }} · {{ group.course }} курс</option>
+                        </select>
+                        <p class="mt-3 text-xs font-semibold leading-relaxed text-slate-500">{{ calendarScope === 'all' ? 'Нажмите на дату, чтобы сделать её общим выходным. Занятия всех групп в этот день будут удалены.' : 'Нажмите дату начала, затем дату конца. Доступны только учебные дни выбранной группы.' }}</p>
+                        <div v-if="calendarScope !== 'all' && breakRangeStart" class="group-break-range mt-3">Начало: {{ formatDate(breakRangeStart) }} <button type="button" @click="breakRangeStart = ''">Сбросить</button></div>
+                        <div v-if="calendarScope !== 'all' && groupBreaks.length" class="group-break-list mt-4">
+                            <button v-for="item in groupBreaks" :key="item.id" type="button" @click="toggleCalendarDay({ value: item.day_date, outside: false })" class="group-break-chip" :title="`Убрать перерыв: ${formatDate(item.day_date)}`">{{ formatDate(item.day_date) }} <span>×</span></button>
+                        </div>
+                    </div>
+                    <div class="calendar-management-grid">
+                        <div class="mb-4 flex items-center justify-between gap-2">
+                            <button @click="previousMonth" type="button" class="calendar-nav" aria-label="Предыдущий месяц">‹</button>
+                            <date-field v-model="calendarMonth" month aria-label="Месяц календаря" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold"></date-field>
+                            <button @click="nextMonth" type="button" class="calendar-nav" aria-label="Следующий месяц">›</button>
+                        </div>
+                        <h3 class="mb-4 text-center font-bold capitalize">{{ calendarTitle }}</h3>
+                        <div class="mb-2 grid grid-cols-7 gap-2 text-center text-xs font-black text-slate-400"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
+                        <div class="grid grid-cols-7 gap-2"><button v-for="(day,index) in calendarDays" :key="day?.value || index" :title="day && formatDate(day.value)" :aria-label="day && formatDate(day.value)" @click="toggleCalendarDay(day)" type="button" :class="['algorithm-calendar-day', { 'algorithm-calendar-day--off': day?.off, 'group-break-calendar-day--selected': day?.selected, 'group-break-calendar-day--range-start': day?.rangeStart, 'group-break-calendar-day--common-off': day?.commonOff, 'algorithm-calendar-day--disabled': day?.outside }]">{{ day?.number }}</button></div>
+                        <p v-if="notice" class="mt-4 text-sm font-bold text-emerald-700">{{ notice }}</p>
+                    </div>
+                </div>
+            </section>
+            <section class="rule-card compact-curator-settings mb-8 rounded-3xl bg-white p-6 md:p-8"><div class="mb-5"><h2 class="text-xl font-black">Общие часы для всех групп</h2><p class="mt-1 text-sm text-slate-500">День, урок и тип часа общие для всех учебных лет. Куратора и кабинет для конкретной даты можно указать в расписании группы.</p></div><form @submit.prevent="createCuratorHours" class="space-y-3"><label class="text-sm font-bold text-slate-600">Количество общих часов<select v-model.number="curatorCount" class="ml-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"><option :value="1">1</option><option :value="2">2</option></select></label><div v-for="(curator, index) in curatorForms.slice(0, curatorCount)" :key="`compact-${index}`" class="grid gap-3 rounded-2xl border border-emerald-100 bg-emerald-50 p-4 md:grid-cols-4"><label class="text-sm font-bold">Тип<select v-model="curator.hour_type" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"><option value="curator">Кураторский</option><option value="information">Информационный</option></select></label><label class="text-sm font-bold">День<select v-model.number="curator.day_of_week" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"><option :value="1">Понедельник</option><option :value="2">Вторник</option><option :value="3">Среда</option><option :value="4">Четверг</option><option :value="5">Пятница</option><option :value="6">Суббота</option></select></label><label class="text-sm font-bold">Урок<input v-model.number="curator.time_slot" type="number" min="1" max="12" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"></label><label class="text-sm font-bold">Длительность<select v-model.number="curator.duration" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"><option :value="1">1 урок</option><option :value="2">2 урока</option></select></label></div><button type="submit" :disabled="curatorBusy" class="w-full rounded-xl bg-emerald-600 px-5 py-3 font-black text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors">Сохранить общие часы</button><p v-if="curatorNotice" class="text-sm font-bold text-emerald-700">{{ curatorNotice }}</p><p v-if="curatorError" class="rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-700">{{ curatorError }}</p></form></section>
+            <section class="legacy-curator-settings rule-card mb-8 rounded-3xl bg-white p-6 md:p-8"><div class="mb-6"><h2 class="text-xl font-black">Кураторские часы для групп</h2></div></section>
+        </section>
+        <section class="settings-panel" id="settings-panel-schedule" v-show="activeSettingsSection === 'schedule'" aria-labelledby="settings-button-schedule">
+            <a href="/html/semester_schedule.html" class="settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8">
                 <div>
-                    <label class="block text-xs font-black uppercase tracking-widest text-slate-400">Применить к</label>
-                    <select v-model="calendarScope" @change="selectCalendarScope" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold">
-                        <option value="all">Все группы</option>
-                        <option v-for="group in groups" :key="group.id" :value="String(group.id)">Группа {{ group.number }} · {{ group.course }} курс</option>
-                    </select>
-                    <p class="mt-3 text-xs font-semibold leading-relaxed text-slate-500">{{ calendarScope === 'all' ? 'Нажмите на дату, чтобы сделать её общим выходным. Занятия всех групп в этот день будут удалены.' : 'Нажмите дату начала, затем дату конца. Доступны только учебные дни выбранной группы.' }}</p>
-                    <div v-if="calendarScope !== 'all' && breakRangeStart" class="group-break-range mt-3">Начало: {{ formatDate(breakRangeStart) }} <button type="button" @click="breakRangeStart = ''">Сбросить</button></div>
-                    <div v-if="calendarScope !== 'all' && groupBreaks.length" class="group-break-list mt-4">
-                        <button v-for="item in groupBreaks" :key="item.id" type="button" @click="toggleCalendarDay({ value: item.day_date, outside: false })" class="group-break-chip" :title="`Убрать перерыв: ${formatDate(item.day_date)}`">{{ formatDate(item.day_date) }} <span>×</span></button>
-                    </div>
+                    <h2 class="text-xl font-black">Полугодовое расписание</h2>
+                    <p class="mt-1 text-sm text-slate-500">Сетка ССО и ПТО с экспортом в PDF за выбранные даты.</p>
                 </div>
-                <div class="calendar-management-grid">
-                    <div class="mb-4 flex items-center justify-between gap-2">
-                        <button @click="previousMonth" type="button" class="calendar-nav" aria-label="Предыдущий месяц">‹</button>
-                        <date-field v-model="calendarMonth" month aria-label="Месяц календаря" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold"></date-field>
-                        <button @click="nextMonth" type="button" class="calendar-nav" aria-label="Следующий месяц">›</button>
-                    </div>
-                    <h3 class="mb-4 text-center font-bold capitalize">{{ calendarTitle }}</h3>
-                    <div class="mb-2 grid grid-cols-7 gap-2 text-center text-xs font-black text-slate-400"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
-                    <div class="grid grid-cols-7 gap-2"><button v-for="(day,index) in calendarDays" :key="day?.value || index" :title="day && formatDate(day.value)" :aria-label="day && formatDate(day.value)" @click="toggleCalendarDay(day)" type="button" :class="['algorithm-calendar-day', { 'algorithm-calendar-day--off': day?.off, 'group-break-calendar-day--selected': day?.selected, 'group-break-calendar-day--range-start': day?.rangeStart, 'group-break-calendar-day--common-off': day?.commonOff, 'algorithm-calendar-day--disabled': day?.outside }]">{{ day?.number }}</button></div>
-                    <p v-if="notice" class="mt-4 text-sm font-bold text-emerald-700">{{ notice }}</p>
-                </div>
-            </div>
-        </section>
-<section class="rule-card compact-curator-settings mb-8 rounded-3xl bg-white p-6 md:p-8"><div class="mb-5"><h2 class="text-xl font-black">Общие часы для всех групп</h2><p class="mt-1 text-sm text-slate-500">День, урок и тип часа общие для всех учебных лет. Куратора и кабинет для конкретной даты можно указать в расписании группы.</p></div><form @submit.prevent="createCuratorHours" class="space-y-3"><label class="text-sm font-bold text-slate-600">Количество общих часов<select v-model.number="curatorCount" class="ml-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"><option :value="1">1</option><option :value="2">2</option></select></label><div v-for="(curator, index) in curatorForms.slice(0, curatorCount)" :key="`compact-${index}`" class="grid gap-3 rounded-2xl border border-emerald-100 bg-emerald-50 p-4 md:grid-cols-4"><label class="text-sm font-bold">Тип<select v-model="curator.hour_type" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"><option value="curator">Кураторский</option><option value="information">Информационный</option></select></label><label class="text-sm font-bold">День<select v-model.number="curator.day_of_week" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"><option :value="1">Понедельник</option><option :value="2">Вторник</option><option :value="3">Среда</option><option :value="4">Четверг</option><option :value="5">Пятница</option><option :value="6">Суббота</option></select></label><label class="text-sm font-bold">Урок<input v-model.number="curator.time_slot" type="number" min="1" max="12" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"></label><label class="text-sm font-bold">Длительность<select v-model.number="curator.duration" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"><option :value="1">1 урок</option><option :value="2">2 урока</option></select></label></div><button type="submit" :disabled="curatorBusy" class="w-full rounded-xl bg-emerald-600 px-5 py-3 font-black text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors">Сохранить общие часы</button><p v-if="curatorNotice" class="text-sm font-bold text-emerald-700">{{ curatorNotice }}</p><p v-if="curatorError" class="rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-700">{{ curatorError }}</p></form></section>
-        <section class="rule-card mb-8 rounded-3xl bg-white p-6 md:p-8">
-            <h2 class="text-xl font-black">Сетка расписания</h2>
-            <form @submit.prevent="saveGridSettings" class="mt-4 flex flex-wrap items-end gap-3">
-                <label for="default-grid-slots" class="text-sm font-bold text-slate-700">
-                    Уроков в день по умолчанию
-                    <input id="default-grid-slots" v-model.number="defaultGridSlots" type="number" min="1" :max="maxGridSlots" step="1" required
-                        :disabled="gridSettingsBusy || !gridSettingsLoaded" class="mt-1 block w-28 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
-                </label>
-                <button type="submit" :disabled="gridSettingsBusy || !gridSettingsLoaded"
-                    class="rounded-xl bg-emerald-600 px-5 py-2 font-bold text-white disabled:opacity-50">Сохранить</button>
-            </form>
-            <p v-if="gridSettingsMessage" role="status" class="mt-3 text-sm font-bold text-emerald-700">{{ gridSettingsMessage }}</p>
-            <p v-if="gridSettingsError" role="alert" class="mt-3 text-sm font-bold text-rose-700">{{ gridSettingsError }}</p>
-        </section>
-        <section class="legacy-curator-settings rule-card mb-8 rounded-3xl bg-white p-6 md:p-8"><div class="mb-6"><h2 class="text-xl font-black">Кураторские часы для групп</h2></div></section>
-        <section class="rule-card generated-delete-card mb-8 rounded-3xl bg-white p-6 md:p-8">
-            <div class="mb-6">
-                <h2 class="text-xl font-black">Удаление расписания</h2>
-                <p class="mt-1 text-sm text-slate-500">Выберите период, группы и тип занятий. Перед удалением сайт покажет количество записей. Архивные недели и заблокированные периоды защищены.</p>
-            </div>
-            <form method="post" action="/schedule/generated-delete" @submit.prevent="deleteGeneratedSchedule" class="max-w-3xl">
-                <fieldset :disabled="generatedDeleteBusy" class="space-y-4">
-                    <div class="grid gap-3 sm:grid-cols-2">
-                        <label class="block text-sm font-bold text-slate-600">Учебный год
-                            <select v-model.number="deleteYearId" required class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2">
-                                <option :value="null" disabled>Выберите учебный год</option>
-                                <option v-for="year in years" :key="year.id" :value="year.id">{{ year.name }}</option>
-                            </select>
-                        </label>
-                        <label class="block text-sm font-bold text-slate-600">Тип занятий
-                            <select v-model="generatedDeleteMode" class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2">
-                                <option value="generated">Автогенерация</option>
-                                <option value="manual">Ручное расписание</option>
-                                <option value="all">Все занятия</option>
-                            </select>
-                        </label>
-                    </div>
-                    <fieldset class="rounded-xl border border-slate-200 px-3 pb-3">
-                        <legend class="px-1 text-sm font-bold text-slate-600">Период</legend>
-                        <div class="flex flex-wrap gap-4 py-2 text-sm">
-                            <label><input type="radio" v-model="deletePeriod" value="range" class="accent-rose-600"> По датам</label>
-                            <label><input type="radio" v-model="deletePeriod" value="term" class="accent-rose-600"> За семестр</label>
-                            <label><input type="radio" v-model="deletePeriod" value="year" class="accent-rose-600"> Весь учебный год</label>
+                <span class="settings-page-link__action" aria-hidden="true">Открыть <span>→</span></span>
+            </a>
+            <a href="/html/index.html" class="settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8">
+                <h2 class="text-xl font-black">Открыть расписание</h2>
+                <span class="settings-page-link__action" aria-hidden="true">→</span>
+            </a>
+            <section class="generation-section mb-8" aria-label="Генерация расписания">
+                <button id="open-generation-dialog" type="button" @click="openGenerationDialog" :disabled="generationDataLoading || generationDataError || !activeYear" aria-haspopup="dialog" class="generation-trigger">
+                    <svg class="generation-trigger__flask" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+                    <span>Сгенерировать расписание</span>
+                </button>
+                <p v-if="generationDataError" role="alert" class="mt-3 text-sm font-bold text-rose-700">{{ generationDataError }}</p>
+                <p v-else-if="!generationDataLoading && !activeYear" class="mt-3 text-sm font-semibold text-slate-600">Для генерации активируйте учебный год.</p>
+                <p v-if="generationError && !generationScope" role="alert" class="mt-3 text-sm font-bold text-rose-700">{{ generationError }}</p>
+                <Transition name="generation-fade">
+                    <section v-if="generationNotice" class="generation-result" :class="generationNotice.cancelled || generationNotice.partial || generationNotice.shortages.length ? 'generation-result--partial' : 'generation-result--complete'" role="status" aria-live="polite">
+                        <div class="generation-result__icon" aria-hidden="true">{{ generationNotice.cancelled || generationNotice.partial || generationNotice.shortages.length ? '!' : '✓' }}</div>
+                        <div class="min-w-0 flex-1">
+                            <p class="generation-result__eyebrow">Результат генерации</p>
+                            <h2 class="generation-result__title">{{ generationNotice.cancelled ? 'Генерация отменена' : generationNotice.partial || generationNotice.shortages.length ? 'Расписание создано частично' : generationNotice.byDate ? 'Генерация по датам завершена' : 'Расписание создано полностью' }}</h2>
+                            <p class="generation-result__summary whitespace-pre-line">{{ generationNotice.summary }}</p>
+                            <div v-if="generationNotice.shortages.length" class="generation-result__details">
+                                <p class="generation-result__details-title">{{ generationNotice.byDate ? 'Часы по планам, оставшиеся без расписания' : 'Не удалось разместить' }}</p>
+                                <div v-for="item in generationNotice.shortages" :key="`${item.group}-${item.subject}`" class="generation-result__row">
+                                    <span><strong>Гр. {{ item.group }}</strong> · {{ item.subject }}</span>
+                                    <strong v-if="item.hours" class="whitespace-nowrap">{{ item.hours }} ч.</strong>
+                                </div>
+                                <p class="generation-result__hint">Проверьте учебный план, доступность преподавателя и кабинета, нормы часов и ограничения по дням.</p>
+                            </div>
                         </div>
-                        <label v-if="deletePeriod === 'term'" class="block text-sm font-bold text-slate-600">Семестр
-                            <select v-model.number="deleteTermNumber" required class="mt-1 w-full rounded-lg border border-slate-300 p-2">
-                                <option :value="null" disabled>Выберите семестр</option>
-                                <option v-for="number in deleteTerms" :key="number" :value="number">{{ number }}</option>
-                            </select>
-                        </label>
-                        <div v-if="deletePeriod === 'range'" class="grid gap-3 sm:grid-cols-2">
-                            <label class="text-sm font-bold text-slate-600">С
-                                <date-field v-model="deleteStart" :min="deleteYear?.start_date" :max="deleteEnd || deleteYear?.end_date" class="mt-1 block w-full rounded-lg border border-slate-300 p-2"></date-field>
+                        <button type="button" class="generation-result__close" @click="generationNotice = null" aria-label="Закрыть сообщение">×</button>
+                    </section>
+                </Transition>
+            </section>
+            <section class="rule-card mb-8 rounded-3xl bg-white p-6 md:p-8">
+                <h2 class="text-xl font-black">Сетка расписания</h2>
+                <form @submit.prevent="saveGridSettings" class="mt-4 flex flex-wrap items-end gap-3">
+                    <label for="default-grid-slots" class="text-sm font-bold text-slate-700">
+                        Уроков в день по умолчанию
+                        <input id="default-grid-slots" v-model.number="defaultGridSlots" type="number" min="1" :max="maxGridSlots" step="1" required
+                            :disabled="gridSettingsBusy || !gridSettingsLoaded" class="mt-1 block w-28 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                    </label>
+                    <button type="submit" :disabled="gridSettingsBusy || !gridSettingsLoaded"
+                        class="rounded-xl bg-emerald-600 px-5 py-2 font-bold text-white disabled:opacity-50">Сохранить</button>
+                </form>
+                <p v-if="gridSettingsMessage" role="status" class="mt-3 text-sm font-bold text-emerald-700">{{ gridSettingsMessage }}</p>
+                <p v-if="gridSettingsError" role="alert" class="mt-3 text-sm font-bold text-rose-700">{{ gridSettingsError }}</p>
+            </section>
+            <section class="rule-card mb-8 rounded-3xl bg-white p-6 md:p-8"><div class="mb-6"><h2 class="text-xl font-black">Добавить обязательное правило</h2><p class="mt-1 text-sm text-slate-500">Правило можно ограничить одним семестром или оставить для всех семестров.</p></div><form @submit.prevent="createRule" class="grid gap-4 lg:grid-cols-3"><label class="text-sm font-bold text-slate-600">Предмет<select v-model="form.subject_name" required class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"><option value="">Выберите предмет</option><option v-for="subject in subjects" :key="subject.id" :value="subject.name">{{ subject.name }}</option></select></label><label class="text-sm font-bold text-slate-600">Применить к<select v-model="scope" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"><option value="course">Курсу</option><option value="group">Конкретной группе</option></select></label><label v-if="scope === 'course'" class="text-sm font-bold text-slate-600">Курс<select v-model.number="form.course" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"><option v-for="course in courses" :key="course" :value="course">{{ course }} курс</option></select></label><label v-else class="text-sm font-bold text-slate-600">Группа<select v-model.number="form.group_id" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"><option v-for="group in groups" :key="group.id" :value="group.id">Группа {{ group.number }} · {{ group.course }} курс</option></select></label><label class="text-sm font-bold text-slate-600">Семестр<select v-model="form.term_number" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"><option :value="null">Все семестры</option><option v-for="termNumber in termNumbers" :key="termNumber" :value="termNumber">Семестр {{ termNumber }}</option></select></label><label class="text-sm font-bold text-slate-600">Точно часов в неделю<input v-model.number="form.weekly_hours" required min="1" max="12" type="number" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"></label><label class="text-sm font-bold text-slate-600">Формат занятий<select v-model="form.lesson_mode" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"><option value="auto">Авто (пары)</option><option value="lessons">Только уроки</option><option value="pairs">Только пары</option><option value="pair_and_lesson">1 пара + 1 урок (3 часа)</option></select></label><div class="flex items-end"><button class="w-full rounded-xl bg-emerald-600 px-5 py-3 font-black text-white transition hover:bg-emerald-700">Сохранить правило</button></div></form><p v-if="error" class="mt-5 rounded-xl bg-rose-50 p-4 text-sm font-bold text-rose-700">{{ error }}</p></section>
+            <section class="rule-card mb-8 overflow-hidden rounded-3xl bg-white"><div class="flex items-center justify-between border-b border-slate-100 px-6 py-5"><div><h2 class="text-xl font-black">Активные правила</h2><p class="mt-1 text-sm text-slate-500">Они имеют приоритет при генерации в пределах лимита учебного плана.</p></div><button @click="load" class="text-sm font-black text-emerald-700">Обновить</button></div><div v-if="!rules.length" class="p-12 text-center font-semibold text-slate-400">Правил пока нет. Алгоритм использует учебные планы.</div><div v-for="rule in rules" :key="rule.id" class="flex flex-col gap-4 border-b border-slate-100 p-5 last:border-0 md:flex-row md:items-center md:justify-between"><div><div class="flex flex-wrap items-center gap-2"><strong class="text-lg">{{ rule.subject_name }}</strong><span class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-black text-emerald-700">{{ rule.weekly_hours }} ч/нед</span><span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">{{ scopeLabel(rule) }}</span><span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">{{ termLabel(rule) }}</span></div><p class="mt-1 text-sm text-slate-500">{{ modeLabel(rule.lesson_mode) }} · обязательное правило</p></div><button @click="removeRule(rule)" class="self-start rounded-xl bg-rose-50 px-4 py-2 text-sm font-black text-rose-700 hover:bg-rose-100">Удалить</button></div></section>
+            <details class="rule-card generated-delete-card mb-8 rounded-3xl bg-white p-6 md:p-8">
+                <summary class="cursor-pointer text-xl font-black text-rose-700">Удаление расписания</summary>
+                <div class="mb-6 mt-3">
+                    <p class="mt-1 text-sm text-slate-500">Выберите период, группы и тип занятий. Перед удалением сайт покажет количество записей. Архивные недели и заблокированные периоды защищены.</p>
+                </div>
+                <form method="post" action="/schedule/generated-delete" @submit.prevent="deleteGeneratedSchedule" class="max-w-3xl">
+                    <fieldset :disabled="generatedDeleteBusy" class="space-y-4">
+                        <div class="grid gap-3 sm:grid-cols-2">
+                            <label class="block text-sm font-bold text-slate-600">Учебный год
+                                <select v-model.number="deleteYearId" required class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2">
+                                    <option :value="null" disabled>Выберите учебный год</option>
+                                    <option v-for="year in years" :key="year.id" :value="year.id">{{ year.name }}</option>
+                                </select>
                             </label>
-                            <label class="text-sm font-bold text-slate-600">По включительно
-                                <date-field v-model="deleteEnd" :min="deleteStart || deleteYear?.start_date" :max="deleteYear?.end_date" class="mt-1 block w-full rounded-lg border border-slate-300 p-2"></date-field>
+                            <label class="block text-sm font-bold text-slate-600">Тип занятий
+                                <select v-model="generatedDeleteMode" class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2">
+                                    <option value="generated">Автогенерация</option>
+                                    <option value="manual">Ручное расписание</option>
+                                    <option value="all">Все занятия</option>
+                                </select>
                             </label>
                         </div>
-                    </fieldset>
-                    <fieldset class="rounded-xl border border-slate-200 px-3 pb-3">
-                        <legend class="px-1 text-sm font-bold text-slate-600">Группы</legend>
-                        <div class="flex flex-wrap gap-4 py-2 text-sm">
-                            <label><input type="radio" v-model="deleteGroupMode" value="all" class="accent-rose-600"> Все группы</label>
-                            <label><input type="radio" v-model="deleteGroupMode" value="selected" class="accent-rose-600"> Выбрать группы</label>
-                            <span v-if="deleteGroupMode === 'selected'" aria-live="polite" class="text-slate-600">Выбрано: {{ deleteGroupIds.length }}</span>
-                        </div>
-                        <div v-if="deleteGroupMode === 'selected'">
-                            <input type="search" v-model="deleteGroupSearch" placeholder="Номер группы" aria-label="Поиск по номеру группы" class="mb-2 w-full rounded-lg border border-slate-300 p-2 text-sm">
-                            <p v-if="deleteYearLoading" role="status" class="text-sm text-slate-500">Загружаем группы…</p>
-                            <div v-else-if="deleteGroups.length" class="grid max-h-40 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-4">
-                                <label v-for="group in deleteGroups" :key="group.id" class="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
-                                    <input type="checkbox" v-model="deleteGroupIds" :value="group.id" class="accent-rose-600">{{ group.number }}
+                        <fieldset class="rounded-xl border border-slate-200 px-3 pb-3">
+                            <legend class="px-1 text-sm font-bold text-slate-600">Период</legend>
+                            <div class="flex flex-wrap gap-4 py-2 text-sm">
+                                <label><input type="radio" v-model="deletePeriod" value="range" class="accent-rose-600"> По датам</label>
+                                <label><input type="radio" v-model="deletePeriod" value="term" class="accent-rose-600"> За семестр</label>
+                                <label><input type="radio" v-model="deletePeriod" value="year" class="accent-rose-600"> Весь учебный год</label>
+                            </div>
+                            <label v-if="deletePeriod === 'term'" class="block text-sm font-bold text-slate-600">Семестр
+                                <select v-model.number="deleteTermNumber" required class="mt-1 w-full rounded-lg border border-slate-300 p-2">
+                                    <option :value="null" disabled>Выберите семестр</option>
+                                    <option v-for="number in deleteTerms" :key="number" :value="number">{{ number }}</option>
+                                </select>
+                            </label>
+                            <div v-if="deletePeriod === 'range'" class="grid gap-3 sm:grid-cols-2">
+                                <label class="text-sm font-bold text-slate-600">С
+                                    <date-field v-model="deleteStart" :min="deleteYear?.start_date" :max="deleteEnd || deleteYear?.end_date" class="mt-1 block w-full rounded-lg border border-slate-300 p-2"></date-field>
+                                </label>
+                                <label class="text-sm font-bold text-slate-600">По включительно
+                                    <date-field v-model="deleteEnd" :min="deleteStart || deleteYear?.start_date" :max="deleteYear?.end_date" class="mt-1 block w-full rounded-lg border border-slate-300 p-2"></date-field>
                                 </label>
                             </div>
-                            <p v-else class="text-sm text-slate-600">Группы не найдены.</p>
-                        </div>
-                    </fieldset>
-                    <label class="block text-sm font-bold text-slate-600">Пароль текущего аккаунта
-                        <input v-model="generatedDeletePassword" type="password" autocomplete="current-password" required class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3" placeholder="Введите пароль">
-                    </label>
-                    <button type="submit" :disabled="!canDeleteSchedule" class="w-full rounded-xl bg-rose-600 px-5 py-3 font-black text-white hover:bg-rose-700 disabled:opacity-50">{{ generatedDeleteBusy ? 'Проверка и удаление...' : 'Удалить занятия' }}</button>
-                    <p v-if="!canDeleteSchedule" class="text-sm text-slate-600">Укажите учебный год, период и группы.</p>
-                    <p v-if="generatedDeleteError" role="alert" class="rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-700">{{ generatedDeleteError }}</p>
-                    <p v-if="generatedDeleteNotice" role="status" class="rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-700">{{ generatedDeleteNotice }}</p>
-                </fieldset>
-            </form>
-        </section>
-        <section class="generation-section mb-8" aria-label="Генерация расписания">
-            <button id="open-generation-dialog" type="button" @click="openGenerationDialog" :disabled="generationDataLoading || generationDataError || !activeYear" aria-haspopup="dialog" class="generation-trigger">
-                <svg class="generation-trigger__flask" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
-                <span>Сгенерировать расписание</span>
-            </button>
-            <p v-if="generationDataError" role="alert" class="mt-3 text-sm font-bold text-rose-700">{{ generationDataError }}</p>
-            <p v-else-if="!generationDataLoading && !activeYear" class="mt-3 text-sm font-semibold text-slate-600">Для генерации активируйте учебный год.</p>
-            <p v-if="generationError && !generationScope" role="alert" class="mt-3 text-sm font-bold text-rose-700">{{ generationError }}</p>
-            <Transition name="generation-fade">
-                <section v-if="generationNotice" class="generation-result" :class="generationNotice.cancelled || generationNotice.partial || generationNotice.shortages.length ? 'generation-result--partial' : 'generation-result--complete'" role="status" aria-live="polite">
-                    <div class="generation-result__icon" aria-hidden="true">{{ generationNotice.cancelled || generationNotice.partial || generationNotice.shortages.length ? '!' : '✓' }}</div>
-                    <div class="min-w-0 flex-1">
-                        <p class="generation-result__eyebrow">Результат генерации</p>
-                        <h2 class="generation-result__title">{{ generationNotice.cancelled ? 'Генерация отменена' : generationNotice.partial || generationNotice.shortages.length ? 'Расписание создано частично' : generationNotice.byDate ? 'Генерация по датам завершена' : 'Расписание создано полностью' }}</h2>
-                        <p class="generation-result__summary whitespace-pre-line">{{ generationNotice.summary }}</p>
-                        <div v-if="generationNotice.shortages.length" class="generation-result__details">
-                            <p class="generation-result__details-title">{{ generationNotice.byDate ? 'Часы по планам, оставшиеся без расписания' : 'Не удалось разместить' }}</p>
-                            <div v-for="item in generationNotice.shortages" :key="`${item.group}-${item.subject}`" class="generation-result__row">
-                                <span><strong>Гр. {{ item.group }}</strong> · {{ item.subject }}</span>
-                                <strong v-if="item.hours" class="whitespace-nowrap">{{ item.hours }} ч.</strong>
+                        </fieldset>
+                        <fieldset class="rounded-xl border border-slate-200 px-3 pb-3">
+                            <legend class="px-1 text-sm font-bold text-slate-600">Группы</legend>
+                            <div class="flex flex-wrap gap-4 py-2 text-sm">
+                                <label><input type="radio" v-model="deleteGroupMode" value="all" class="accent-rose-600"> Все группы</label>
+                                <label><input type="radio" v-model="deleteGroupMode" value="selected" class="accent-rose-600"> Выбрать группы</label>
+                                <span v-if="deleteGroupMode === 'selected'" aria-live="polite" class="text-slate-600">Выбрано: {{ deleteGroupIds.length }}</span>
                             </div>
-                            <p class="generation-result__hint">Проверьте учебный план, доступность преподавателя и кабинета, нормы часов и ограничения по дням.</p>
-                        </div>
-                    </div>
-                    <button type="button" class="generation-result__close" @click="generationNotice = null" aria-label="Закрыть сообщение">×</button>
-                </section>
-            </Transition>
+                            <div v-if="deleteGroupMode === 'selected'">
+                                <input type="search" v-model="deleteGroupSearch" placeholder="Номер группы" aria-label="Поиск по номеру группы" class="mb-2 w-full rounded-lg border border-slate-300 p-2 text-sm">
+                                <p v-if="deleteYearLoading" role="status" class="text-sm text-slate-500">Загружаем группы…</p>
+                                <div v-else-if="deleteGroups.length" class="grid max-h-40 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-4">
+                                    <label v-for="group in deleteGroups" :key="group.id" class="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                                        <input type="checkbox" v-model="deleteGroupIds" :value="group.id" class="accent-rose-600">{{ group.number }}
+                                    </label>
+                                </div>
+                                <p v-else class="text-sm text-slate-600">Группы не найдены.</p>
+                            </div>
+                        </fieldset>
+                        <label class="block text-sm font-bold text-slate-600">Пароль текущего аккаунта
+                            <input v-model="generatedDeletePassword" type="password" autocomplete="current-password" required class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3" placeholder="Введите пароль">
+                        </label>
+                        <button type="submit" :disabled="!canDeleteSchedule" class="w-full rounded-xl bg-rose-600 px-5 py-3 font-black text-white hover:bg-rose-700 disabled:opacity-50">{{ generatedDeleteBusy ? 'Проверка и удаление...' : 'Удалить занятия' }}</button>
+                        <p v-if="!canDeleteSchedule" class="text-sm text-slate-600">Укажите учебный год, период и группы.</p>
+                        <p v-if="generatedDeleteError" role="alert" class="rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-700">{{ generatedDeleteError }}</p>
+                        <p v-if="generatedDeleteNotice" role="status" class="rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-700">{{ generatedDeleteNotice }}</p>
+                    </fieldset>
+                </form>
+            </details>
         </section>
-        <a href="/html/vedomost.html" class="settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8">
-            <div>
-                <h2 class="text-xl font-black">Ведомость</h2>
-                <p class="mt-1 text-sm text-slate-500">Ведомость часов по группе или преподавателю с выгрузкой в PDF.</p>
-            </div>
-            <span class="settings-page-link__action" aria-hidden="true">Открыть ведомость <span>→</span></span>
-        </a>
-        <a href="/html/audit.html" class="settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8">
-            <h2 class="text-xl font-black">Журнал действий</h2>
-            <span class="settings-page-link__action" aria-hidden="true">Открыть журнал <span>→</span></span>
-        </a>
-        <section class="rule-card mb-8 rounded-3xl bg-white p-6 md:p-8"><div class="mb-6"><h2 class="text-xl font-black">Добавить обязательное правило</h2><p class="mt-1 text-sm text-slate-500">Правило можно ограничить одним семестром или оставить для всех семестров.</p></div><form @submit.prevent="createRule" class="grid gap-4 lg:grid-cols-3"><label class="text-sm font-bold text-slate-600">Предмет<select v-model="form.subject_name" required class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"><option value="">Выберите предмет</option><option v-for="subject in subjects" :key="subject.id" :value="subject.name">{{ subject.name }}</option></select></label><label class="text-sm font-bold text-slate-600">Применить к<select v-model="scope" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"><option value="course">Курсу</option><option value="group">Конкретной группе</option></select></label><label v-if="scope === 'course'" class="text-sm font-bold text-slate-600">Курс<select v-model.number="form.course" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"><option v-for="course in courses" :key="course" :value="course">{{ course }} курс</option></select></label><label v-else class="text-sm font-bold text-slate-600">Группа<select v-model.number="form.group_id" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"><option v-for="group in groups" :key="group.id" :value="group.id">Группа {{ group.number }} · {{ group.course }} курс</option></select></label><label class="text-sm font-bold text-slate-600">Семестр<select v-model="form.term_number" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"><option :value="null">Все семестры</option><option v-for="termNumber in termNumbers" :key="termNumber" :value="termNumber">Семестр {{ termNumber }}</option></select></label><label class="text-sm font-bold text-slate-600">Точно часов в неделю<input v-model.number="form.weekly_hours" required min="1" max="12" type="number" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"></label><label class="text-sm font-bold text-slate-600">Формат занятий<select v-model="form.lesson_mode" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"><option value="auto">Авто (пары)</option><option value="lessons">Только уроки</option><option value="pairs">Только пары</option><option value="pair_and_lesson">1 пара + 1 урок (3 часа)</option></select></label><div class="flex items-end"><button class="w-full rounded-xl bg-emerald-600 px-5 py-3 font-black text-white transition hover:bg-emerald-700">Сохранить правило</button></div></form><p v-if="error" class="mt-5 rounded-xl bg-rose-50 p-4 text-sm font-bold text-rose-700">{{ error }}</p></section>
+        <section class="settings-panel" id="settings-panel-reports" v-show="activeSettingsSection === 'reports'" aria-labelledby="settings-button-reports">
+            <a href="/html/vedomost.html" class="settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8">
+                <div>
+                    <h2 class="text-xl font-black">Ведомость</h2>
+                    <p class="mt-1 text-sm text-slate-500">Ведомость часов по группе или преподавателю с выгрузкой в PDF.</p>
+                </div>
+                <span class="settings-page-link__action" aria-hidden="true">Открыть ведомость <span>→</span></span>
+            </a>
+            <a href="/html/audit.html" class="settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8">
+                <h2 class="text-xl font-black">Журнал действий</h2>
+                <span class="settings-page-link__action" aria-hidden="true">Открыть журнал <span>→</span></span>
+            </a>
+        </section>
 
         <Teleport to="body">
             <Transition name="generation-fade">
@@ -261,7 +293,6 @@
             </Transition>
         </Teleport>
 
-        <section class="rule-card overflow-hidden rounded-3xl bg-white"><div class="flex items-center justify-between border-b border-slate-100 px-6 py-5"><div><h2 class="text-xl font-black">Активные правила</h2><p class="mt-1 text-sm text-slate-500">Они имеют приоритет при генерации в пределах лимита учебного плана.</p></div><button @click="load" class="text-sm font-black text-emerald-700">Обновить</button></div><div v-if="!rules.length" class="p-12 text-center font-semibold text-slate-400">Правил пока нет. Алгоритм использует учебные планы.</div><div v-for="rule in rules" :key="rule.id" class="flex flex-col gap-4 border-b border-slate-100 p-5 last:border-0 md:flex-row md:items-center md:justify-between"><div><div class="flex flex-wrap items-center gap-2"><strong class="text-lg">{{ rule.subject_name }}</strong><span class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-black text-emerald-700">{{ rule.weekly_hours }} ч/нед</span><span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">{{ scopeLabel(rule) }}</span><span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">{{ termLabel(rule) }}</span></div><p class="mt-1 text-sm text-slate-500">{{ modeLabel(rule.lesson_mode) }} · обязательное правило</p></div><button @click="removeRule(rule)" class="self-start rounded-xl bg-rose-50 px-4 py-2 text-sm font-black text-rose-700 hover:bg-rose-100">Удалить</button></div></section>
     </main>
 </body>
 </html>

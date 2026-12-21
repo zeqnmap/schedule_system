@@ -1,5 +1,12 @@
 const { createApp, ref, computed, onMounted, watch } = Vue;
 createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
+    const activeSettingsSection = ref(null);
+    const settingsSections = [
+        { id: 'catalog', title: 'Справочники', description: 'База колледжа' },
+        { id: 'calendar', title: 'Календарь', description: 'Выходные, перерывы и общие часы' },
+        { id: 'schedule', title: 'Расписание', description: 'Сетка, генерация и правила' },
+        { id: 'reports', title: 'Отчёты и журнал', description: 'Ведомость и журнал действий' },
+    ];
     const subjects = ref([]), groups = ref([]), rules = ref([]), curatorHours = ref([]), years = ref([]), daysOff = ref([]), groupBreaks = ref([]), error = ref(''), notice = ref(''), curatorNotice = ref(''), curatorError = ref(''), scope = ref('course');
     const defaultGridSlots = ref(DEFAULT_GRID_SLOTS);
     const gridSettingsBusy = ref(true), gridSettingsLoaded = ref(false), gridSettingsMessage = ref(''), gridSettingsError = ref('');
@@ -274,7 +281,7 @@ createApp({ render: window.elunaviRenders["algorithm_settings.html"], setup() {
     const modeLabel = mode => ({ auto: 'Авто (пары)', lessons: 'Только уроки', pairs: 'Только пары', pair_and_lesson: '1 пара + 1 урок' })[mode] || mode;
     onMounted(load);
     onMounted(loadGridSettings);
-    return { ...generation, activeYear, generationDataLoading, generationDataError, generationError,
+    return { ...generation, activeSettingsSection, settingsSections, activeYear, generationDataLoading, generationDataError, generationError,
         defaultGridSlots, maxGridSlots: MAX_GRID_SLOTS, gridSettingsBusy, gridSettingsLoaded, gridSettingsMessage, gridSettingsError, saveGridSettings,
         subjects, groups, rules, daysOff, curatorCount, curatorForms, curatorBusy, error, notice, curatorNotice, curatorError, scope, form, courses, termNumbers, calendarScope, calendarMonth, calendarTitle, calendarDays, groupBreaks, breakRangeStart, selectCalendarScope, toggleCalendarDay, formatDate, load, createRule, removeRule, createCuratorHours, previousMonth, nextMonth, scopeLabel, termLabel, modeLabel, generatedDeleteMode, generatedDeletePassword, generatedDeleteError, generatedDeleteNotice, generatedDeleteBusy, deleteYearId, deleteYear, years, deletePeriod, deleteStart, deleteEnd, deleteTermNumber, deleteTerms,
         deleteGroupMode, deleteGroupIds, deleteGroupSearch, deleteGroups, deleteYearLoading, canDeleteSchedule, deleteGeneratedSchedule };

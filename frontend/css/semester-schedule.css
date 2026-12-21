@@ -1,0 +1,287 @@
+.semester-page {
+    --semester-surface: #fff;
+    --semester-wash: #f3f8f6;
+    --semester-accent-wash: #e6f5ef;
+    --semester-accent-ink: #125c48;
+    --semester-border: #dce8e4;
+    --semester-quiet: #52657a;
+}
+
+.semester-page.dark-theme {
+    --semester-surface: #24292c;
+    --semester-wash: #282f32;
+    --semester-accent-wash: #203d34;
+    --semester-accent-ink: #adf1d7;
+    --semester-border: #39494a;
+    --semester-quiet: #b6c7d0;
+}
+
+.semester-page .bento-card {
+    border: 1px solid var(--semester-border);
+    border-radius: 26px;
+}
+
+.semester-page .input-modern {
+    min-height: 46px;
+    color: inherit;
+    border: 1px solid var(--semester-border);
+    border-radius: 14px;
+    background: var(--semester-surface);
+}
+
+.semester-page .field-label {
+    color: inherit;
+    font-weight: 650;
+}
+
+.semester-source,
+.semester-group-actions,
+.semester-import-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: start;
+    gap: .75rem 1rem;
+}
+
+.semester-source h2, .semester-report-title {
+    font-size: 1.45rem;
+    font-weight: 800;
+}
+
+.semester-source p,
+.semester-group-actions p,
+.semester-grid small {
+    color: var(--semester-quiet);
+    font-size: .85rem;
+}
+
+.semester-import p {
+    margin: .55rem 0;
+    max-width: 22rem;
+}
+
+.semester-import-actions {
+    justify-content: flex-start;
+}
+
+.semester-button,
+.semester-import summary {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    min-height: 42px;
+    padding: .5rem .85rem;
+    border: 1px solid var(--semester-border);
+    border-radius: 13px;
+    background: var(--semester-surface);
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.semester-button:hover,
+.semester-import summary:hover,
+.semester-panel summary:hover {
+    background: var(--semester-accent-wash);
+    color: var(--semester-accent-ink);
+}
+
+.semester-button:disabled {
+    opacity: .48;
+    cursor: default;
+}
+
+.semester-button:focus-within,
+.semester-page :is(button, summary, select, input, a):focus-visible {
+    outline: 2px solid #0f9f7a;
+    outline-offset: 3px;
+}
+
+.semester-download:hover {
+    color: white;
+    filter: brightness(1.08);
+}
+
+.semester-panel {
+    border-radius: 18px;
+    border: 1px solid var(--semester-border);
+    background: var(--semester-wash);
+    padding: .75rem 1rem;
+}
+
+.semester-panel summary {
+    cursor: pointer;
+    font-weight: 750;
+}
+
+.semester-panel summary span {
+    display: inline-block;
+    margin-left: .5rem;
+    color: var(--semester-accent-ink);
+    font-size: .82rem;
+}
+
+.semester-group-actions {
+    margin-block: .8rem;
+    align-items: center;
+}
+
+.semester-scroll {
+    overflow: auto;
+}
+
+.semester-setup {
+    border-collapse: separate;
+    border-spacing: 0;
+    width: 100%;
+    min-width: 39rem;
+}
+
+.semester-setup th,
+.semester-setup td {
+    border-bottom: 1px solid var(--semester-border);
+    padding: .38rem .55rem;
+    text-align: center;
+}
+
+.semester-setup input[type="checkbox"] {
+    width: 1.1rem;
+    height: 1.1rem;
+    accent-color: #0f9f7a;
+}
+
+.semester-panel .semester-scroll {
+    max-height: 26rem;
+    border-radius: 14px;
+    background: var(--semester-surface);
+}
+
+.semester-setup thead th {
+    position: sticky;
+    top: 0;
+    background: var(--semester-accent-wash);
+    color: var(--semester-accent-ink);
+}
+
+.semester-grid {
+    border-collapse: separate;
+    border-spacing: .48rem .38rem;
+    min-width: 100%;
+}
+
+.semester-grid-frame {
+    border-radius: 20px;
+    padding: .35rem;
+    background: var(--semester-wash);
+}
+
+.semester-grid th, .semester-grid td {
+    border-radius: 14px;
+    padding: .55rem .65rem;
+    background: var(--semester-surface);
+    border: 1px solid var(--semester-border);
+}
+
+.semester-grid thead th {
+    min-width: 15rem;
+    font-size: 1.05rem;
+}
+
+.semester-grid th small {
+    display: block;
+    font-weight: normal;
+    white-space: nowrap;
+}
+
+.semester-grid tbody th {
+    text-align: left;
+    background: var(--semester-accent-wash);
+    color: var(--semester-accent-ink);
+}
+
+.semester-grid td {
+    vertical-align: top;
+}
+
+.semester-grid .semester-practice {
+    vertical-align: middle;
+    text-align: center;
+    color: var(--semester-accent-ink);
+    background: var(--semester-accent-wash);
+    font-size: 2.8rem;
+    font-weight: 850;
+    min-width: 12rem;
+}
+
+.semester-lesson {
+    display: grid;
+    grid-template-columns: 1.4rem minmax(0, 1fr);
+    min-height: 2.45em;
+    font-size: .84rem;
+}
+
+.semester-lesson > span {
+    color: var(--semester-quiet);
+}
+
+.semester-subject {
+    display: flex;
+    justify-content: space-between;
+    gap: .35rem;
+    font-weight: 650;
+}
+
+.semester-changes li {
+    padding: .65rem .85rem;
+    margin-top: .5rem;
+    border: 1px solid var(--semester-border);
+    border-radius: 14px;
+    background: var(--semester-wash);
+}
+
+.semester-report {
+    scroll-margin-top: 6rem;
+}
+
+.semester-room {
+    align-self: flex-start;
+    padding: .05rem .4rem;
+    border-radius: .45rem;
+    color: var(--semester-accent-ink);
+    background: var(--semester-accent-wash);
+    font-size: .75rem;
+    overflow-wrap: anywhere;
+    max-width: 35%;
+}
+
+.semester-teacher {
+    color: var(--semester-quiet);
+}
+
+.semester-lesson + .semester-lesson {
+    margin-top: .18rem;
+}
+
+.semester-period-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    align-items: end;
+    gap: .9rem 1rem;
+}
+
+.semester-period-fields > * {
+    min-width: 0;
+}
+
+.semester-page .semester-period-fields .input-modern {
+    font: 500 1rem/1.35 Inter, Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: normal;
+    box-sizing: border-box;
+}
+
+.semester-period-note {
+    color: var(--semester-quiet);
+    font-size: .86rem;
+    line-height: 1.5;
+}
