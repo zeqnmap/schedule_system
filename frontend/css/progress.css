@@ -73,6 +73,12 @@ body.dark-theme .progress-filters .input-modern { color: #e7e7e7; }
 .progress-card__bar { height: 6px; overflow: hidden; margin-top: 10px; background: #e2e8f0; border-radius: 999px; }
 .progress-card__bar > div { height: 100%; border-radius: inherit; transition: width .4s ease; }
 .progress-card__footer { display: flex; justify-content: flex-end; margin-top: auto; padding-top: 14px; border-top: 1px solid #edf1f5; color: #64748b; font-size: 11px; font-weight: 650; }
+.progress-card__footer { align-items: center; flex-wrap: wrap; gap: 12px; }
+.progress-card__bar--allocation {
+    flex: 1 1 72px;
+    margin-top: 0;
+    background: repeating-linear-gradient(135deg, #d7dfe9 0 2px, #eef2f6 2px 5px);
+}
 .progress-card__footer strong { color: #b45309; font-weight: 800; }
 .progress-card--complete .progress-card__footer strong { color: #047857; }
 .progress-card--over .progress-card__footer strong { color: #be123c; }
@@ -83,6 +89,9 @@ body.dark-theme .progress-card__group { color: #6ee7b7; background: #173d32; }
 body.dark-theme .progress-card__meta, body.dark-theme .progress-card__teacher, body.dark-theme .progress-card__total > span, body.dark-theme .progress-card__metric-label, body.dark-theme .progress-card__footer { color: #b5b5b5; }
 body.dark-theme .progress-card__metric { background: #1d1d1d; border-color: #383838; }
 body.dark-theme .progress-card__bar { background: #454545; }
+body.dark-theme .progress-card__bar--allocation {
+    background: repeating-linear-gradient(135deg, #515963 0 2px, #343a41 2px 5px);
+}
 body.dark-theme .progress-card__footer { border-color: #383838; }
 body.dark-theme .progress-card__footer strong { color: #fbbf24; }
 body.dark-theme .progress-card--complete .progress-card__footer strong { color: #6ee7b7; }

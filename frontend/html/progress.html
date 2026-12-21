@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Аналитика | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
     <link rel="stylesheet" href="/vendor/tailwind.css?v=20261221-course-hours">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261221-course-hours"></script>
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261221-plan-footer"></script>
     <link rel="stylesheet" href="../css/app-shell.css?v=20261220-college-catalog">
-    <link rel="stylesheet" href="../css/progress.css?v=20261220-progress-filters-dark">
+    <link rel="stylesheet" href="../css/progress.css?v=20261221-plan-footer">
     <script src="../js/csrf.js?v=1" defer></script>
     <script src="../js/auth.js" defer></script>
     <script src="../js/app-nav.js?v=20261220-audit-page" defer></script>
@@ -74,6 +74,11 @@
                 </ul>
                 <p v-if="p.unassigned_plan_hours" class="progress-card__teacher mb-3">Часы без назначения в Excel: {{ p.unassigned_plan_hours }}.</p>
                 <div class="progress-card__footer">
+                    <div v-if="p.total_hours > 0" class="progress-card__bar progress-card__bar--allocation"
+                        role="progressbar" aria-label="Доля часов группы в расписании" aria-valuemin="0" aria-valuemax="100"
+                        :aria-valuenow="progressPercent(p.scheduled_hours, p.total_hours)">
+                        <div class="progress-card__fill--done" :style="{ width: progressPercent(p.scheduled_hours, p.total_hours) + '%' }"></div>
+                    </div>
                     <strong v-if="p.diff < 0">Часов группы осталось: {{ Math.abs(p.diff) }}</strong>
                     <strong v-else-if="p.diff > 0">Часы группы сверх плана: {{ p.diff }}</strong>
                     <strong v-else-if="p.teacher_workload_matches === false || p.unassigned_plan_hours">Часы группы распределены. Проверьте нагрузку преподавателей.</strong>

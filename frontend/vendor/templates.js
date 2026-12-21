@@ -3720,13 +3720,29 @@ return function render(_ctx, _cache) {
                 }, "Часы без назначения в Excel: " + _toDisplayString(p.unassigned_plan_hours) + ".", 1 /* TEXT */))
               : _createCommentVNode("v-if", true),
             _createElementVNode("div", { class: "progress-card__footer" }, [
+              (p.total_hours > 0)
+                ? (_openBlock(), _createElementBlock("div", {
+                    key: 0,
+                    class: "progress-card__bar progress-card__bar--allocation",
+                    role: "progressbar",
+                    "aria-label": "Доля часов группы в расписании",
+                    "aria-valuemin": "0",
+                    "aria-valuemax": "100",
+                    "aria-valuenow": progressPercent(p.scheduled_hours, p.total_hours)
+                  }, [
+                    _createElementVNode("div", {
+                      class: "progress-card__fill--done",
+                      style: _normalizeStyle({ width: progressPercent(p.scheduled_hours, p.total_hours) + '%' })
+                    }, null, 4 /* STYLE */)
+                  ], 8 /* PROPS */, ["aria-valuenow"]))
+                : _createCommentVNode("v-if", true),
               (p.diff < 0)
-                ? (_openBlock(), _createElementBlock("strong", { key: 0 }, "Часов группы осталось: " + _toDisplayString(Math.abs(p.diff)), 1 /* TEXT */))
+                ? (_openBlock(), _createElementBlock("strong", { key: 1 }, "Часов группы осталось: " + _toDisplayString(Math.abs(p.diff)), 1 /* TEXT */))
                 : (p.diff > 0)
-                  ? (_openBlock(), _createElementBlock("strong", { key: 1 }, "Часы группы сверх плана: " + _toDisplayString(p.diff), 1 /* TEXT */))
+                  ? (_openBlock(), _createElementBlock("strong", { key: 2 }, "Часы группы сверх плана: " + _toDisplayString(p.diff), 1 /* TEXT */))
                   : (p.teacher_workload_matches === false || p.unassigned_plan_hours)
-                    ? (_openBlock(), _createElementBlock("strong", { key: 2 }, "Часы группы распределены. Проверьте нагрузку преподавателей."))
-                    : (_openBlock(), _createElementBlock("strong", { key: 3 }, "План распределён"))
+                    ? (_openBlock(), _createElementBlock("strong", { key: 3 }, "Часы группы распределены. Проверьте нагрузку преподавателей."))
+                    : (_openBlock(), _createElementBlock("strong", { key: 4 }, "План распределён"))
             ]),
             (p.ambiguous_hours)
               ? (_openBlock(), _createElementBlock("p", {

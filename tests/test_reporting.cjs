@@ -283,6 +283,21 @@ test('hours analytics shows a failed fetch and clears the error after the next v
   assert.equal(document.querySelectorAll('.progress-card').length, 1);
 });
 
+test('hours analytics shows how much of a group plan is in the schedule beside the remaining hours', async t => {
+  const window = mount(t, 'progress', async url => {
+    const path = new URL(url, origin);
+    if (path.pathname !== '/plans-progress/') return reportData(path.pathname);
+    return reply([0, 36, 72].map((hours, index) => ({
+      plan_id: index + 1, total_hours: 72, scheduled_hours: hours, diff: hours - 72,
+    })));
+  });
+  await wait();
+  const bars = [...window.document.querySelectorAll('.progress-card__footer .progress-card__bar--allocation')];
+  assert.deepEqual(bars.map(bar => bar.firstElementChild.style.width), ['0%', '50%', '100%']);
+  assert.match(bars[0].nextElementSibling.textContent, /осталось: 72/);
+  assert.match(bars[2].nextElementSibling.textContent, /План распределён/);
+});
+
 test('hours analytics distinguishes group completion from teacher overload', async t => {
   const window = mount(t, 'progress', async url => {
     const path = new URL(url, origin);
