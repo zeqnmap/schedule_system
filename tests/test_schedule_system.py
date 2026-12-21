@@ -4221,9 +4221,13 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertTrue(pto["days"][0]["cells"][0]["practice"])
         pdf = self.client.post("/export/semester-schedule.pdf", json=settings)
         self.assertEqual(pdf.status_code, 200)
-        landscape, portrait, *_ = PdfReader(io.BytesIO(pdf.content)).pages
-        self.assertGreater(landscape.mediabox.width, landscape.mediabox.height)
-        self.assertLess(portrait.mediabox.width, portrait.mediabox.height)
+        pages = PdfReader(io.BytesIO(pdf.content)).pages
+        self.assertTrue(all(page.mediabox.height > page.mediabox.width for page in pages))
+        self.assertIn("7001 · ССО", pages[0].extract_text())
+        self.assertIn("7002 · ПТО", pages[0].extract_text())
+        self.assertIn("ПО", pages[0].extract_text())
+        self.assertIn("ОТЛИЧИЯ ПО ДАТАМ", pages[-1].extract_text())
+        self.assertIn("7002 · ПТО", pages[-1].extract_text())
         csv_export = self.client.post("/export/semester-schedule.csv", json=settings)
         self.assertEqual(csv_export.status_code, 200)
         self.assertIn("7002,2,Физика,Иванов П.,114", csv_export.content.decode("utf-8-sig"))
