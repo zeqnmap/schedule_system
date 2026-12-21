@@ -3,6 +3,7 @@ services:
     image: ${ELUNAVI_IMAGE:-${COMPOSE_PROJECT_NAME}-api}
     build:
       context: .
+      network: ${ELUNAVI_BUILD_NETWORK:-default}
     ports:
       - "${ELUNAVI_BIND_ADDRESS:-0.0.0.0}:${ELUNAVI_PORT:-80}:8000"
     volumes:

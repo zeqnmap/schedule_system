@@ -119,6 +119,19 @@ curl -fsS --resolve elunavi.college.example:80:10.0.0.10 http://elunavi.college.
 компьютера. Для генерации на свежем демо выберите понедельник и вторник
 следующей недели.
 
+### Сбой DNS внутри сборки на Ubuntu
+
+Если Ubuntu открывает `pypi.org`, а `pip install` внутри сборки сообщает
+`Temporary failure in name resolution`, соберите образ через сеть хоста:
+
+```bash
+ELUNAVI_BUILD_NETWORK=host docker compose build api
+```
+
+Для следующих сборок на этом сервере можно задать
+`ELUNAVI_BUILD_NETWORK=host` в его `.env`. Параметр действует на команды
+`RUN` при сборке Docker-образа. По умолчанию используется сеть сборщика.
+
 ### Готовый образ, если на Ubuntu не работает сборка
 
 На компьютере с доступом к Docker Hub и PyPI соберите образ из **того же SHA**,
