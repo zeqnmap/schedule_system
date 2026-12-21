@@ -986,6 +986,22 @@ return function render(_ctx, _cache) {
         "aria-labelledby": "settings-button-schedule"
       }, [
         _createElementVNode("a", {
+          href: "/html/semester_schedule.html",
+          class: "settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8"
+        }, [
+          _createElementVNode("div", null, [
+            _createElementVNode("h2", { class: "text-xl font-black" }, "Полугодовое расписание"),
+            _createElementVNode("p", { class: "mt-1 text-sm text-slate-500" }, "Сетка ССО и ПТО с экспортом в PDF за выбранные даты.")
+          ]),
+          _createElementVNode("span", {
+            class: "settings-page-link__action",
+            "aria-hidden": "true"
+          }, [
+            _createTextVNode("Открыть "),
+            _createElementVNode("span", null, "→")
+          ])
+        ]),
+        _createElementVNode("a", {
           href: "/html/index.html",
           class: "settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8"
         }, [
@@ -3765,6 +3781,428 @@ return function render(_ctx, _cache) {
               class: "text-center text-slate-400 py-20 font-bold text-lg"
             }, _toDisplayString(activeYear ? 'Учебные планы не найдены.' : 'Учебный год не активирован.'), 1 /* TEXT */))
           : _createCommentVNode("v-if", true)
+    ], 64 /* STABLE_FRAGMENT */))
+  }
+}
+})();
+window.elunaviRenders["semester_schedule.html"] = (() => {
+const _Vue = Vue
+
+return function render(_ctx, _cache) {
+  with (_ctx) {
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, createTextVNode: _createTextVNode, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect, withDirectives: _withDirectives, resolveComponent: _resolveComponent, createVNode: _createVNode, vModelCheckbox: _vModelCheckbox, vModelText: _vModelText, withModifiers: _withModifiers, normalizeClass: _normalizeClass } = _Vue
+
+    const _component_date_field = _resolveComponent("date-field")
+
+    return (_openBlock(), _createElementBlock(_Fragment, null, [
+      _createElementVNode("header", { class: "page-hero" }, [
+        _createElementVNode("a", {
+          href: "/html/algorithm_settings.html",
+          class: "mb-3 inline-block text-sm font-bold text-slate-600 hover:underline"
+        }, "← Прочее"),
+        _createElementVNode("h1", { class: "page-title" }, "Полугодовое расписание")
+      ]),
+      _createElementVNode("form", {
+        class: "bento-card space-y-5 p-6",
+        onSubmit: _withModifiers(preview, ["prevent"])
+      }, [
+        _createElementVNode("div", { class: "semester-source" }, [
+          _createElementVNode("div", null, [
+            _createElementVNode("h2", null, "Период расписания"),
+            imported
+              ? (_openBlock(), _createElementBlock("p", { key: 0 }, _toDisplayString(imported.name), 1 /* TEXT */))
+              : (_openBlock(), _createElementBlock("p", { key: 1 }, "Занятия из сетки ELUNAVI"))
+          ]),
+          _createElementVNode("details", { class: "semester-import" }, [
+            _createElementVNode("summary", null, "Загрузить своё расписание"),
+            _createElementVNode("p", null, "CSV подходит для расписания другого колледжа. Загруженный файл используется для выгрузки."),
+            _createElementVNode("div", { class: "semester-import-actions" }, [
+              _createElementVNode("label", { class: "semester-button" }, [
+                _createTextVNode("Выбрать CSV "),
+                _createElementVNode("input", {
+                  type: "file",
+                  accept: ".csv,text/csv",
+                  class: "sr-only",
+                  disabled: loading || Boolean(busy),
+                  onChange: importCsv
+                }, null, 40 /* PROPS, NEED_HYDRATION */, ["disabled", "onChange"])
+              ]),
+              _createElementVNode("a", {
+                class: "semester-button",
+                href: "/semester-template.csv",
+                download: ""
+              }, "Скачать шаблон"),
+              imported
+                ? (_openBlock(), _createElementBlock("button", {
+                    key: 0,
+                    type: "button",
+                    class: "semester-button",
+                    onClick: useDatabase
+                  }, "Вернуться к ELUNAVI", 8 /* PROPS */, ["onClick"]))
+                : _createCommentVNode("v-if", true)
+            ])
+          ])
+        ]),
+        _createElementVNode("div", { class: "semester-period-fields" }, [
+          (!imported)
+            ? (_openBlock(), _createElementBlock("label", {
+                key: 0,
+                class: "field-label"
+              }, [
+                _createTextVNode("Учебный год "),
+                _withDirectives(_createElementVNode("select", {
+                  "onUpdate:modelValue": $event => ((yearId) = $event),
+                  class: "input-modern mt-1 w-full px-3 py-2",
+                  onChange: $event => (loadOptions(true))
+                }, [
+                  (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(years, (year) => {
+                    return (_openBlock(), _createElementBlock("option", {
+                      key: year.id,
+                      value: year.id
+                    }, _toDisplayString(year.name), 9 /* TEXT, PROPS */, ["value"]))
+                  }), 128 /* KEYED_FRAGMENT */))
+                ], 40 /* PROPS, NEED_HYDRATION */, ["onUpdate:modelValue", "onChange"]), [
+                  [
+                    _vModelSelect,
+                    yearId,
+                    void 0,
+                    { number: true }
+                  ]
+                ])
+              ]))
+            : _createCommentVNode("v-if", true),
+          (Object.keys(periods).length)
+            ? (_openBlock(), _createElementBlock("label", {
+                key: 1,
+                class: "field-label"
+              }, [
+                _createTextVNode("Заполнить даты по полугодию "),
+                _withDirectives(_createElementVNode("select", {
+                  "onUpdate:modelValue": $event => ((selectedPeriod) = $event),
+                  class: "input-modern mt-1 w-full px-3 py-2"
+                }, [
+                  _createElementVNode("option", {
+                    value: "",
+                    disabled: ""
+                  }, "Произвольные даты"),
+                  (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(periods, (period, number) => {
+                    return (_openBlock(), _createElementBlock("option", {
+                      key: number,
+                      value: number
+                    }, _toDisplayString(number) + "-е полугодие ", 9 /* TEXT, PROPS */, ["value"]))
+                  }), 128 /* KEYED_FRAGMENT */))
+                ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                  [_vModelSelect, selectedPeriod]
+                ])
+              ]))
+            : _createCommentVNode("v-if", true),
+          _createElementVNode("div", null, [
+            _createElementVNode("label", {
+              class: "field-label",
+              for: "semester-start"
+            }, "С"),
+            _createVNode(_component_date_field, {
+              id: "semester-start",
+              modelValue: start,
+              "onUpdate:modelValue": $event => ((start) = $event),
+              min: calendar?.start_date,
+              max: end || calendar?.end_date,
+              class: "input-modern mt-1 w-full px-3 py-2"
+            }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "min", "max"])
+          ]),
+          _createElementVNode("div", null, [
+            _createElementVNode("label", {
+              class: "field-label",
+              for: "semester-end"
+            }, "По включительно"),
+            _createVNode(_component_date_field, {
+              id: "semester-end",
+              modelValue: end,
+              "onUpdate:modelValue": $event => ((end) = $event),
+              min: start || calendar?.start_date,
+              max: calendar?.end_date,
+              class: "input-modern mt-1 w-full px-3 py-2"
+            }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "min", "max"])
+          ])
+        ]),
+        selectedPeriod
+          ? (_openBlock(), _createElementBlock("p", {
+              key: 0,
+              class: "semester-period-note"
+            }, _toDisplayString(selectedPeriod) + "-е полугодие по календарю групп: " + _toDisplayString(formatDate(periods[selectedPeriod].start)) + " — " + _toDisplayString(formatDate(periods[selectedPeriod].end)) + ". Даты можно изменить вручную. ", 1 /* TEXT */))
+          : _createCommentVNode("v-if", true),
+        (groups.length)
+          ? (_openBlock(), _createElementBlock("details", {
+              key: 1,
+              class: "semester-panel"
+            }, [
+              _createElementVNode("summary", null, [
+                _createTextVNode("Группы и дни ПО "),
+                _createElementVNode("span", null, _toDisplayString(selected.length) + " из " + _toDisplayString(groups.length) + " в отчёте", 1 /* TEXT */)
+              ]),
+              _createElementVNode("div", { class: "semester-group-actions" }, [
+                _createElementVNode("p", null, "Все группы по умолчанию идут в ССО. Выберите ПТО у нужных групп и отметьте дни ПО."),
+                _createElementVNode("button", {
+                  type: "button",
+                  class: "semester-button",
+                  onClick: selectAll
+                }, "Включить все группы", 8 /* PROPS */, ["onClick"])
+              ]),
+              _createElementVNode("div", { class: "semester-scroll" }, [
+                _createElementVNode("table", { class: "semester-setup" }, [
+                  _createElementVNode("thead", null, [
+                    _createElementVNode("tr", null, [
+                      _createElementVNode("th", { scope: "col" }, "Группа"),
+                      _createElementVNode("th", { scope: "col" }, "Уровень"),
+                      (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(weekdays, (day) => {
+                        return (_openBlock(), _createElementBlock("th", {
+                          key: day,
+                          scope: "col"
+                        }, _toDisplayString(day), 1 /* TEXT */))
+                      }), 128 /* KEYED_FRAGMENT */)),
+                      _createElementVNode("th", { scope: "col" }, "ПО в неделю")
+                    ])
+                  ]),
+                  _createElementVNode("tbody", null, [
+                    (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(groups, (number) => {
+                      return (_openBlock(), _createElementBlock("tr", { key: number }, [
+                        _createElementVNode("th", { scope: "row" }, _toDisplayString(number), 1 /* TEXT */),
+                        _createElementVNode("td", null, [
+                          _withDirectives(_createElementVNode("select", {
+                            "onUpdate:modelValue": $event => ((settings[number].level) = $event),
+                            "aria-label": 'Уровень группы ' + number,
+                            class: "input-modern px-2 py-1",
+                            onChange: saveSettings
+                          }, [
+                            _createElementVNode("option", { value: "" }, "Не включать"),
+                            _createElementVNode("option", { value: "sso" }, "ССО"),
+                            _createElementVNode("option", { value: "pto" }, "ПТО")
+                          ], 40 /* PROPS, NEED_HYDRATION */, ["onUpdate:modelValue", "aria-label", "onChange"]), [
+                            [_vModelSelect, settings[number].level]
+                          ])
+                        ]),
+                        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(weekdays, (day, index) => {
+                          return (_openBlock(), _createElementBlock("td", { key: day }, [
+                            _withDirectives(_createElementVNode("input", {
+                              "onUpdate:modelValue": $event => ((settings[number].days) = $event),
+                              type: "checkbox",
+                              value: index,
+                              "aria-label": number + ' · ПО ' + day,
+                              onChange: saveSettings
+                            }, null, 40 /* PROPS, NEED_HYDRATION */, ["onUpdate:modelValue", "value", "aria-label", "onChange"]), [
+                              [_vModelCheckbox, settings[number].days]
+                            ])
+                          ]))
+                        }), 128 /* KEYED_FRAGMENT */)),
+                        _createElementVNode("td", null, _toDisplayString(settings[number].days.length), 1 /* TEXT */)
+                      ]))
+                    }), 128 /* KEYED_FRAGMENT */))
+                  ])
+                ])
+              ])
+            ]))
+          : _createCommentVNode("v-if", true),
+        _createElementVNode("details", { class: "semester-panel" }, [
+          _createElementVNode("summary", null, "Оформление PDF"),
+          _createElementVNode("div", { class: "mt-3 grid gap-4 sm:grid-cols-3" }, [
+            _createElementVNode("label", { class: "field-label" }, [
+              _createTextVNode("Бумага"),
+              _withDirectives(_createElementVNode("select", {
+                "onUpdate:modelValue": $event => ((paper) = $event),
+                class: "input-modern mt-1 w-full px-3 py-2"
+              }, [
+                _createElementVNode("option", { value: "auto" }, "По уровню"),
+                _createElementVNode("option", { value: "a3-portrait" }, "A3 книжная"),
+                _createElementVNode("option", { value: "a3-landscape" }, "A3 альбомная"),
+                _createElementVNode("option", { value: "a4-landscape" }, "A4 альбомная")
+              ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                [_vModelSelect, paper]
+              ])
+            ]),
+            _createElementVNode("label", { class: "field-label" }, [
+              _createTextVNode("Групп на листе, максимум "),
+              _withDirectives(_createElementVNode("select", {
+                "onUpdate:modelValue": $event => ((columns) = $event),
+                class: "input-modern mt-1 w-full px-3 py-2"
+              }, [
+                (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(6, (count) => {
+                  return (_openBlock(), _createElementBlock("option", {
+                    key: count,
+                    value: count
+                  }, _toDisplayString(count), 9 /* TEXT, PROPS */, ["value"]))
+                }), 128 /* KEYED_FRAGMENT */))
+              ], 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                [
+                  _vModelSelect,
+                  columns,
+                  void 0,
+                  { number: true }
+                ]
+              ])
+            ]),
+            _createElementVNode("label", { class: "field-label" }, [
+              _createTextVNode("Учебное заведение "),
+              _withDirectives(_createElementVNode("input", {
+                "onUpdate:modelValue": $event => ((organization) = $event),
+                maxlength: "120",
+                class: "input-modern mt-1 w-full px-3 py-2"
+              }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                [
+                  _vModelText,
+                  organization,
+                  void 0,
+                  { trim: true }
+                ]
+              ])
+            ])
+          ])
+        ]),
+        error
+          ? (_openBlock(), _createElementBlock("p", {
+              key: 2,
+              role: "alert",
+              class: "font-bold text-rose-700"
+            }, _toDisplayString(error), 1 /* TEXT */))
+          : (!loading && !groups.length)
+            ? (_openBlock(), _createElementBlock("p", {
+                key: 3,
+                role: "status"
+              }, "Для этого учебного года не заданы даты полугодий."))
+            : _createCommentVNode("v-if", true),
+        _createElementVNode("div", { class: "flex flex-wrap gap-3" }, [
+          _createElementVNode("button", {
+            type: "submit",
+            class: "semester-button",
+            disabled: !params || Boolean(busy)
+          }, _toDisplayString(busy === 'preview' ? 'Загрузка…' : 'Показать сетку'), 9 /* TEXT, PROPS */, ["disabled"]),
+          _createElementVNode("button", {
+            type: "button",
+            class: "btn-emerald semester-button semester-download disabled:opacity-50",
+            disabled: !params || Boolean(busy),
+            onClick: download
+          }, _toDisplayString(busy === 'pdf' ? 'Подготовка PDF…' : 'Скачать PDF'), 9 /* TEXT, PROPS */, ["disabled", "onClick"]),
+          _createElementVNode("button", {
+            type: "button",
+            class: "semester-button",
+            disabled: !params || Boolean(busy),
+            onClick: downloadCsv
+          }, _toDisplayString(busy === 'csv' ? 'Подготовка CSV…' : 'Скачать занятия CSV'), 9 /* TEXT, PROPS */, ["disabled", "onClick"])
+        ])
+      ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"]),
+      (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(reports, (report) => {
+        return (_openBlock(), _createElementBlock("div", {
+          key: report.level + report.term,
+          class: "bento-card semester-report mt-6 p-6"
+        }, [
+          _createElementVNode("h2", { class: "semester-report-title" }, [
+            _createTextVNode(_toDisplayString(report.level), 1 /* TEXT */),
+            (report.term)
+              ? (_openBlock(), _createElementBlock(_Fragment, { key: 0 }, [
+                  _createTextVNode(" · " + _toDisplayString(report.term) + "-е полугодие", 1 /* TEXT */)
+                ], 64 /* STABLE_FRAGMENT */))
+              : _createCommentVNode("v-if", true)
+          ]),
+          _createElementVNode("p", { class: "mt-1 text-sm" }, _toDisplayString(formatDate(report.start)) + " — " + _toDisplayString(formatDate(report.end)), 1 /* TEXT */),
+          _createElementVNode("div", {
+            class: "semester-scroll semester-grid-frame mt-4",
+            tabindex: "0",
+            role: "region",
+            "aria-label": "Основная сетка расписания"
+          }, [
+            _createElementVNode("table", { class: "semester-grid" }, [
+              _createElementVNode("thead", null, [
+                _createElementVNode("tr", null, [
+                  (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(report.groups, (group) => {
+                    return (_openBlock(), _createElementBlock("th", {
+                      key: group,
+                      scope: "col"
+                    }, [
+                      _createTextVNode(_toDisplayString(group) + " ", 1 /* TEXT */),
+                      _createElementVNode("small", null, _toDisplayString(formatDate(report.periods[group][0])) + " — " + _toDisplayString(formatDate(report.periods[group][1])), 1 /* TEXT */),
+                      (report.practice[group])
+                        ? (_openBlock(), _createElementBlock("small", { key: 0 }, "ПО · " + _toDisplayString(report.practice[group]) + " дн./нед.", 1 /* TEXT */))
+                        : _createCommentVNode("v-if", true)
+                    ]))
+                  }), 128 /* KEYED_FRAGMENT */))
+                ])
+              ]),
+              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(report.days, (day) => {
+                return (_openBlock(), _createElementBlock("tbody", { key: day.name }, [
+                  _createElementVNode("tr", null, [
+                    _createElementVNode("th", {
+                      colspan: report.groups.length,
+                      scope: "rowgroup"
+                    }, _toDisplayString(day.name), 9 /* TEXT, PROPS */, ["colspan"])
+                  ]),
+                  _createElementVNode("tr", null, [
+                    (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(day.cells, (cell, i) => {
+                      return (_openBlock(), _createElementBlock("td", {
+                        key: report.groups[i],
+                        class: _normalizeClass({ 'semester-practice': cell.practice })
+                      }, [
+                        (cell.practice)
+                          ? (_openBlock(), _createElementBlock("strong", { key: 0 }, "ПО"))
+                          : (_openBlock(true), _createElementBlock(_Fragment, { key: 1 }, _renderList(day.slots, (slot) => {
+                              return (_openBlock(), _createElementBlock("div", {
+                                key: slot,
+                                class: "semester-lesson"
+                              }, [
+                                _createElementVNode("span", null, _toDisplayString(slot), 1 /* TEXT */),
+                                _createElementVNode("div", null, [
+                                  (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(lessonsAt(cell, slot), (lesson, index) => {
+                                    return (_openBlock(), _createElementBlock("div", { key: index }, [
+                                      _createElementVNode("div", { class: "semester-subject" }, [
+                                        _createElementVNode("span", null, _toDisplayString(lesson.subject), 1 /* TEXT */),
+                                        (lesson.room && lesson.room.toLowerCase() !== 'без кабинета')
+                                          ? (_openBlock(), _createElementBlock("span", {
+                                              key: 0,
+                                              class: "semester-room"
+                                            }, _toDisplayString(lesson.room), 1 /* TEXT */))
+                                          : _createCommentVNode("v-if", true)
+                                      ]),
+                                      _createElementVNode("div", { class: "semester-teacher" }, _toDisplayString(lesson.teacher), 1 /* TEXT */)
+                                    ]))
+                                  }), 128 /* KEYED_FRAGMENT */))
+                                ])
+                              ]))
+                            }), 128 /* KEYED_FRAGMENT */))
+                      ], 2 /* CLASS */))
+                    }), 128 /* KEYED_FRAGMENT */))
+                  ])
+                ]))
+              }), 128 /* KEYED_FRAGMENT */))
+            ])
+          ]),
+          (report.changes.length)
+            ? (_openBlock(), _createElementBlock("details", {
+                key: 0,
+                class: "mt-5"
+              }, [
+                _createElementVNode("summary", { class: "cursor-pointer font-bold" }, "Отличия по датам (" + _toDisplayString(report.changes.length) + ")", 1 /* TEXT */),
+                _createElementVNode("ul", { class: "semester-changes" }, [
+                  (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(report.changes, (change) => {
+                    return (_openBlock(), _createElementBlock("li", { key: change.group + change.dates[0] }, [
+                      _createElementVNode("strong", null, _toDisplayString(change.group) + " · " + _toDisplayString(change.day), 1 /* TEXT */),
+                      _createElementVNode("div", null, _toDisplayString(change.dates.map(formatDate).join(', ')), 1 /* TEXT */),
+                      (change.status)
+                        ? (_openBlock(), _createElementBlock("div", { key: 0 }, _toDisplayString(change.status), 1 /* TEXT */))
+                        : _createCommentVNode("v-if", true),
+                      (change.cancelled.length)
+                        ? (_openBlock(), _createElementBlock("div", { key: 1 }, "Нет занятий № " + _toDisplayString(change.cancelled.join(', ')), 1 /* TEXT */))
+                        : _createCommentVNode("v-if", true),
+                      (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(change.lessons, (lesson, index) => {
+                        return (_openBlock(), _createElementBlock("div", { key: index }, _toDisplayString(lesson.slot) + ". " + _toDisplayString([lesson.subject, lesson.teacher, lesson.room].filter(Boolean).join(' · ')), 1 /* TEXT */))
+                      }), 128 /* KEYED_FRAGMENT */)),
+                      (!change.status && !change.lessons.length && !change.cancelled.length)
+                        ? (_openBlock(), _createElementBlock("div", { key: 2 }, "Занятий нет"))
+                        : _createCommentVNode("v-if", true)
+                    ]))
+                  }), 128 /* KEYED_FRAGMENT */))
+                ])
+              ]))
+            : _createCommentVNode("v-if", true)
+        ]))
+      }), 128 /* KEYED_FRAGMENT */))
     ], 64 /* STABLE_FRAGMENT */))
   }
 }

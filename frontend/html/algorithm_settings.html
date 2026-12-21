@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Прочее | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
     <link rel="stylesheet" href="/vendor/tailwind.css?v=20261221-clean-settings-panels">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261221-clean-settings-panels"></script>
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261221-semester-schedule"></script>
     <link rel="stylesheet" href="../css/app-shell.css?v=20261220-college-catalog">
     <link rel="stylesheet" href="../css/algorithm-settings.css?v=20261221-clean-settings-panels">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -83,6 +83,13 @@
             <section class="legacy-curator-settings rule-card mb-8 rounded-3xl bg-white p-6 md:p-8"><div class="mb-6"><h2 class="text-xl font-black">Кураторские часы для групп</h2></div></section>
         </section>
         <section class="settings-panel" id="settings-panel-schedule" v-show="activeSettingsSection === 'schedule'" aria-labelledby="settings-button-schedule">
+            <a href="/html/semester_schedule.html" class="settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8">
+                <div>
+                    <h2 class="text-xl font-black">Полугодовое расписание</h2>
+                    <p class="mt-1 text-sm text-slate-500">Сетка ССО и ПТО с экспортом в PDF за выбранные даты.</p>
+                </div>
+                <span class="settings-page-link__action" aria-hidden="true">Открыть <span>→</span></span>
+            </a>
             <a href="/html/index.html" class="settings-page-link rule-card mb-8 rounded-3xl bg-white p-6 md:p-8">
                 <h2 class="text-xl font-black">Открыть расписание</h2>
                 <span class="settings-page-link__action" aria-hidden="true">→</span>

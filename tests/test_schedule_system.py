@@ -4152,6 +4152,96 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(allowed.status_code, 200)
         self.assertEqual(allowed.headers["content-type"], "application/pdf")
 
+    def test_semester_export_keeps_practice_and_dated_variants_inside_the_selected_range(self):
+        item = self.fixture()
+        item.group.number = 777
+        item.term.term_number = 2
+        item.term.start_date = date(2027, 1, 11)
+        item.term.end_date = date(2027, 2, 1)
+        for day, slot, subject in (
+            (date(2027, 1, 11), 2, "Математика"),
+            (date(2027, 1, 18), 2, "Математика"),
+            (date(2027, 1, 25), 2, "Физика"),
+            (date(2027, 1, 13), 1, "История"),
+            (date(2027, 2, 1), 2, "За пределами выгрузки"),
+        ):
+            self.db.add(models.ScheduleEntry(
+                schedule_date=day, group_id=item.group.id, term_id=item.term.id,
+                teacher_id=item.teacher.id, room_name=item.room.name, time_slot=slot, subject_name=subject,
+            ))
+        self.db.commit()
+        query = {"academic_year_id": item.year.id, "level": "pto", "groups": [777], "practice": {777: [2, 3]},
+                 "start_date": "2027-01-11", "end_date": "2027-01-31"}
+        response = self.client.post("/export/semester-schedule", json=query)
+        self.assertEqual(response.status_code, 200, response.text)
+        report, = response.json()
+        self.assertEqual(report["periods"], {"777": ["2027-01-11", "2027-01-31"]})
+        self.assertEqual(report["practice"], {"777": 2})
+        self.assertEqual([day["name"] for day in report["days"] if day["cells"][0]["practice"]], ["Среда", "Четверг"])
+        self.assertEqual(report["days"][0]["cells"][0]["lessons"][0]["subject"], "Математика")
+        changes = {tuple(change["dates"]): change for change in report["changes"]}
+        self.assertEqual(changes[("2027-01-25",)]["lessons"][0]["subject"], "Физика")
+        self.assertEqual(changes[("2027-01-13",)]["status"], "ПО · уроки в базе")
+        pdf = self.client.post("/export/semester-schedule.pdf", json=query)
+        self.assertEqual(pdf.status_code, 200)
+        pages = PdfReader(io.BytesIO(pdf.content)).pages
+        self.assertIn("Математика", pages[0].extract_text())
+        self.assertIn("Физика", pages[-1].extract_text())
+        self.assertNotIn("За пределами выгрузки", "".join(page.extract_text() for page in pages))
+
+    def test_semester_csv_is_independent_of_the_college_database(self):
+        csv_text = (
+            "date,group,slot,subject,teacher,room\n"
+            "2031-02-03,4021,3,История,Новый преподаватель,Д-21\n"
+            "2031-02-04,4021,4,География,Новый преподаватель,Д-22\n"
+        )
+        source = self.client.post("/export/semester-source", json={"csv_text": csv_text})
+        self.assertEqual(source.status_code, 200, source.text)
+        self.assertEqual(source.json()["groups"], [4021])
+        settings = {"csv_text": csv_text, "level": "sso", "groups": [4021], "practice": {4021: [1]},
+                    "start_date": "2031-02-03", "end_date": "2031-02-04",
+                    "paper": "a4-landscape", "columns": 2, "organization": "Новый колледж"}
+        response = self.client.post("/export/semester-schedule", json=settings)
+        self.assertEqual(response.status_code, 200, response.text)
+        report, = response.json()
+        self.assertEqual(report["days"][0]["cells"][0]["lessons"][0]["room"], "Д-21")
+        self.assertTrue(report["days"][1]["cells"][0]["practice"])
+        pdf = self.client.post("/export/semester-schedule.pdf", json=settings)
+        self.assertEqual(pdf.status_code, 200, pdf.text[:150])
+        page = PdfReader(io.BytesIO(pdf.content)).pages[0]
+        self.assertAlmostEqual(float(page.mediabox.width), 841.89, places=1)
+        self.assertIn("Новый колледж", page.extract_text())
+        self.assertEqual(self.db.query(models.Group).count(), 0)
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
+
+    def test_semester_mixed_levels_and_csv_round_trip(self):
+        csv_text = (
+            "date;group;slot;subject;teacher;room\n"
+            "2031-02-03;7001;1;География;Орлова А.;303\n"
+            "2031-02-03;7002;2;Физика;Иванов П.;114\n"
+        )
+        settings = {"csv_text": csv_text, "groups": [7001, 7002], "levels": {7002: "pto"},
+                    "practice": {7002: [0]}, "start_date": "2031-02-03", "end_date": "2031-02-03"}
+        report = self.client.post("/export/semester-schedule", json=settings)
+        self.assertEqual(report.status_code, 200, report.text)
+        sso, pto = report.json()
+        self.assertEqual((sso["groups"], pto["groups"]), ([7001], [7002]))
+        self.assertTrue(pto["days"][0]["cells"][0]["practice"])
+        pdf = self.client.post("/export/semester-schedule.pdf", json=settings)
+        self.assertEqual(pdf.status_code, 200)
+        pages = PdfReader(io.BytesIO(pdf.content)).pages
+        self.assertTrue(all(page.mediabox.height > page.mediabox.width for page in pages))
+        self.assertIn("7001 · ССО", pages[0].extract_text())
+        self.assertIn("7002 · ПТО", pages[0].extract_text())
+        self.assertIn("ПО", pages[0].extract_text())
+        self.assertIn("ОТЛИЧИЯ ПО ДАТАМ", pages[-1].extract_text())
+        self.assertIn("7002 · ПТО", pages[-1].extract_text())
+        csv_export = self.client.post("/export/semester-schedule.csv", json=settings)
+        self.assertEqual(csv_export.status_code, 200)
+        self.assertIn("7002,2,Физика,Иванов П.,114", csv_export.content.decode("utf-8-sig"))
+        loaded = self.client.post("/export/semester-source", json={"csv_text": csv_export.text})
+        self.assertEqual(loaded.json()["groups"], [7001, 7002])
+
     def test_hours_statement_rejects_missing_resources_and_reversed_periods(self):
         item = self.fixture()
         period = {"start_date": "2026-09-01", "end_date": "2026-09-02", "academic_year_id": item.year.id}

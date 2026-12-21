@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Полугодовое расписание | elunavi</title>
+    <link rel="icon" href="/favicon.ico">
+    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261221-semester-all">
+    <link rel="stylesheet" href="/css/app-shell.css?v=20261220-college-catalog">
+    <link rel="stylesheet" href="/css/semester-schedule.css?v=5">
+    <script src="/vendor/vue.runtime.global.prod.js"></script>
+    <script src="/vendor/templates.js?v=20261221-semester-periods"></script>
+    <script src="/js/csrf.js?v=1" defer></script>
+    <script src="/js/auth.js" defer></script>
+    <script src="/js/app-nav.js?v=20261221-semester-all" defer></script>
+    <script src="/js/date-field.js?v=20261219-day-month-year" defer></script>
+    <script src="/js/semester-schedule.js?v=5" defer></script>
+</head>
+<body class="semester-page text-slate-800 antialiased min-h-screen">
+    <nav class="site-nav" aria-label="Основная навигация"></nav>
+    <main id="app" v-cloak class="page-shell max-w-[1800px] mx-auto px-6 lg:px-10 pt-32 pb-16">
+        <header class="page-hero">
+            <a href="/html/algorithm_settings.html" class="mb-3 inline-block text-sm font-bold text-slate-600 hover:underline">← Прочее</a>
+            <h1 class="page-title">Полугодовое расписание</h1>
+        </header>
+        <form class="bento-card space-y-5 p-6" @submit.prevent="preview">
+            <div class="semester-source">
+                <div>
+                    <h2>Период расписания</h2>
+                    <p v-if="imported">{{ imported.name }}</p>
+                    <p v-else>Занятия из сетки ELUNAVI</p>
+                </div>
+                <details class="semester-import">
+                    <summary>Загрузить своё расписание</summary>
+                    <p>CSV подходит для расписания другого колледжа. Загруженный файл используется для выгрузки.</p>
+                    <div class="semester-import-actions">
+                        <label class="semester-button">Выбрать CSV
+                            <input type="file" accept=".csv,text/csv" class="sr-only" :disabled="loading || Boolean(busy)" @change="importCsv">
+                        </label>
+                        <a class="semester-button" href="/semester-template.csv" download>Скачать шаблон</a>
+                        <button v-if="imported" type="button" class="semester-button" @click="useDatabase">Вернуться к ELUNAVI</button>
+                    </div>
+                </details>
+            </div>
+            <div class="semester-period-fields">
+                <label v-if="!imported" class="field-label">Учебный год
+                    <select v-model.number="yearId" class="input-modern mt-1 w-full px-3 py-2" @change="loadOptions(true)">
+                        <option v-for="year in years" :key="year.id" :value="year.id">{{ year.name }}</option>
+                    </select>
+                </label>
+                <label v-if="Object.keys(periods).length" class="field-label">Заполнить даты по полугодию
+                    <select v-model="selectedPeriod" class="input-modern mt-1 w-full px-3 py-2">
+                        <option value="" disabled>Произвольные даты</option>
+                        <option v-for="(period, number) in periods" :key="number" :value="number">
+                            {{ number }}-е полугодие
+                        </option>
+                    </select>
+                </label>
+                <div>
+                    <label class="field-label" for="semester-start">С</label>
+                    <date-field id="semester-start" v-model="start" :min="calendar?.start_date" :max="end || calendar?.end_date" class="input-modern mt-1 w-full px-3 py-2"></date-field>
+                </div>
+                <div>
+                    <label class="field-label" for="semester-end">По включительно</label>
+                    <date-field id="semester-end" v-model="end" :min="start || calendar?.start_date" :max="calendar?.end_date" class="input-modern mt-1 w-full px-3 py-2"></date-field>
+                </div>
+            </div>
+            <p v-if="selectedPeriod" class="semester-period-note">
+                {{ selectedPeriod }}-е полугодие по календарю групп: {{ formatDate(periods[selectedPeriod].start) }} — {{ formatDate(periods[selectedPeriod].end) }}. Даты можно изменить вручную.
+            </p>
+            <details v-if="groups.length" class="semester-panel">
+                <summary>Группы и дни ПО <span>{{ selected.length }} из {{ groups.length }} в отчёте</span></summary>
+                <div class="semester-group-actions">
+                    <p>Все группы по умолчанию идут в ССО. Выберите ПТО у нужных групп и отметьте дни ПО.</p>
+                    <button type="button" class="semester-button" @click="selectAll">Включить все группы</button>
+                </div>
+                <div class="semester-scroll">
+                    <table class="semester-setup">
+                        <thead><tr><th scope="col">Группа</th><th scope="col">Уровень</th><th v-for="day in weekdays" :key="day" scope="col">{{ day }}</th><th scope="col">ПО в неделю</th></tr></thead>
+                        <tbody><tr v-for="number in groups" :key="number">
+                            <th scope="row">{{ number }}</th>
+                            <td><select v-model="settings[number].level" :aria-label="'Уровень группы ' + number" class="input-modern px-2 py-1" @change="saveSettings">
+                                <option value="">Не включать</option><option value="sso">ССО</option><option value="pto">ПТО</option>
+                            </select></td>
+                            <td v-for="(day, index) in weekdays" :key="day">
+                                <input v-model="settings[number].days" type="checkbox" :value="index" :aria-label="number + ' · ПО ' + day" @change="saveSettings">
+                            </td>
+                            <td>{{ settings[number].days.length }}</td>
+                        </tr></tbody>
+                    </table>
+                </div>
+            </details>
+            <details class="semester-panel">
+                <summary>Оформление PDF</summary>
+                <div class="mt-3 grid gap-4 sm:grid-cols-3">
+                    <label class="field-label">Бумага<select v-model="paper" class="input-modern mt-1 w-full px-3 py-2">
+                        <option value="auto">По уровню</option><option value="a3-portrait">A3 книжная</option>
+                        <option value="a3-landscape">A3 альбомная</option><option value="a4-landscape">A4 альбомная</option>
+                    </select></label>
+                    <label class="field-label">Групп на листе, максимум
+                        <select v-model.number="columns" class="input-modern mt-1 w-full px-3 py-2">
+                            <option v-for="count in 6" :key="count" :value="count">{{ count }}</option>
+                        </select>
+                    </label>
+                    <label class="field-label">Учебное заведение
+                        <input v-model.trim="organization" maxlength="120" class="input-modern mt-1 w-full px-3 py-2">
+                    </label>
+                </div>
+            </details>
+
+            <p v-if="error" role="alert" class="font-bold text-rose-700">{{ error }}</p>
+            <p v-else-if="!loading && !groups.length" role="status">Для этого учебного года не заданы даты полугодий.</p>
+            <div class="flex flex-wrap gap-3">
+                <button type="submit" class="semester-button" :disabled="!params || Boolean(busy)">{{ busy === 'preview' ? 'Загрузка…' : 'Показать сетку' }}</button>
+                <button type="button" class="btn-emerald semester-button semester-download disabled:opacity-50" :disabled="!params || Boolean(busy)" @click="download">{{ busy === 'pdf' ? 'Подготовка PDF…' : 'Скачать PDF' }}</button>
+                <button type="button" class="semester-button" :disabled="!params || Boolean(busy)" @click="downloadCsv">{{ busy === 'csv' ? 'Подготовка CSV…' : 'Скачать занятия CSV' }}</button>
+            </div>
+        </form>
+        <div v-for="report in reports" :key="report.level + report.term" class="bento-card semester-report mt-6 p-6">
+            <h2 class="semester-report-title">{{ report.level }}<template v-if="report.term"> · {{ report.term }}-е полугодие</template></h2>
+            <p class="mt-1 text-sm">{{ formatDate(report.start) }} — {{ formatDate(report.end) }}</p>
+            <div class="semester-scroll semester-grid-frame mt-4" tabindex="0" role="region" aria-label="Основная сетка расписания">
+                <table class="semester-grid">
+                    <thead>
+                        <tr>
+                            <th v-for="group in report.groups" :key="group" scope="col">
+                                {{ group }}
+                                <small>{{ formatDate(report.periods[group][0]) }} — {{ formatDate(report.periods[group][1]) }}</small>
+                                <small v-if="report.practice[group]">ПО · {{ report.practice[group] }} дн./нед.</small>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody v-for="day in report.days" :key="day.name">
+                        <tr><th :colspan="report.groups.length" scope="rowgroup">{{ day.name }}</th></tr>
+                        <tr>
+                            <td v-for="(cell, i) in day.cells" :key="report.groups[i]" :class="{ 'semester-practice': cell.practice }">
+                                <strong v-if="cell.practice">ПО</strong>
+                                <div v-else v-for="slot in day.slots" :key="slot" class="semester-lesson">
+                                    <span>{{ slot }}</span>
+                                    <div>
+                                        <div v-for="(lesson, index) in lessonsAt(cell, slot)" :key="index">
+                                            <div class="semester-subject"><span>{{ lesson.subject }}</span><span v-if="lesson.room && lesson.room.toLowerCase() !== 'без кабинета'" class="semester-room">{{ lesson.room }}</span></div>
+                                            <div class="semester-teacher">{{ lesson.teacher }}</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <details v-if="report.changes.length" class="mt-5">
+                <summary class="cursor-pointer font-bold">Отличия по датам ({{ report.changes.length }})</summary>
+                <ul class="semester-changes">
+                    <li v-for="change in report.changes" :key="change.group + change.dates[0]">
+                        <strong>{{ change.group }} · {{ change.day }}</strong>
+                        <div>{{ change.dates.map(formatDate).join(', ') }}</div>
+                        <div v-if="change.status">{{ change.status }}</div>
+                        <div v-if="change.cancelled.length">Нет занятий № {{ change.cancelled.join(', ') }}</div>
+                        <div v-for="(lesson, index) in change.lessons" :key="index">
+                            {{ lesson.slot }}. {{ [lesson.subject, lesson.teacher, lesson.room].filter(Boolean).join(' · ') }}
+                        </div>
+                        <div v-if="!change.status && !change.lessons.length && !change.cancelled.length">Занятий нет</div>
+                    </li>
+                </ul>
+            </details>
+        </div>
+    </main>
+</body>
+</html>

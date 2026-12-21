@@ -49,6 +49,10 @@ async def log_server_error(request: Request, exc: Exception):
 async def protect_site(request: Request, call_next):
     public_paths = {"/login.html", "/html/login.html", "/auth/login", "/auth/csrf", "/health", "/docs", "/openapi.json", "/redoc", "/favicon.ico"}
     public_asset = request.url.path.endswith((".js", ".css"))
+    read_only_export = request.url.path in {
+        "/export/semester-source", "/export/semester-schedule", "/export/semester-schedule.pdf",
+        "/export/semester-schedule.csv",
+    }
     audit_user_id = None
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         source = request.headers.get("origin") or request.headers.get("referer")
@@ -90,7 +94,7 @@ async def protect_site(request: Request, call_next):
                 return Response(status_code=307, headers={"Location": "/"})
             if request.url.path in admin_pages and not can_manage_schedule(user):
                 return Response(status_code=307, headers={"Location": "/"})
-            admin_only = request.method not in {"GET", "HEAD", "OPTIONS"} and request.url.path not in {"/auth/login", "/auth/logout"}
+            admin_only = not read_only_export and request.method not in {"GET", "HEAD", "OPTIONS"} and request.url.path not in {"/auth/login", "/auth/logout"}
             owner_only = request.url.path.startswith("/users/")
             if owner_only and not is_owner(user):
                 return Response(content='{"detail":"Управление аккаунтами доступно только владельцу"}', status_code=403, media_type="application/json")
@@ -109,7 +113,7 @@ async def protect_site(request: Request, call_next):
     )
     # The generation thread records its progress itself. Request auditing must
     # not compete for SQLite's write lock before a stream or cancellation replies.
-    if audit_user_id and request.method not in {"GET", "HEAD", "OPTIONS"} and path != "/auth/logout" and not generation_request:
+    if audit_user_id and not read_only_export and request.method not in {"GET", "HEAD", "OPTIONS"} and path != "/auth/logout" and not generation_request:
         record_request_audit(audit_user_id, request.method, path, response.status_code)
     return response
 
