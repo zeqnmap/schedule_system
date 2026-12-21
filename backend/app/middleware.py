@@ -67,11 +67,11 @@ async def protect_site(request: Request, call_next):
         if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
             _warn_csrf("cross_site")
             return Response(content='{"detail":"Недопустимый источник запроса"}', status_code=403, media_type="application/json")
-        nonce = request.cookies.get("schedule_csrf", "")
+        nonce = request.cookies.get("elunavi_csrf", "")
         token = request.headers.get("x-csrf-token", "")
         if (len(nonce) != 64 or any(c not in "0123456789abcdef" for c in nonce)
                 or len(token) != 64 or any(c not in "0123456789abcdef" for c in token)
-                or not hmac.compare_digest(token, csrf_token(nonce, request.cookies.get("schedule_session", "")))):
+                or not hmac.compare_digest(token, csrf_token(nonce, request.cookies.get("elunavi_session", "")))):
             _warn_csrf("missing_or_invalid_token")
             return Response(content='{"detail":"Неверный или отсутствующий CSRF-токен"}', status_code=403, media_type="application/json")
     if request.url.path not in public_paths and not public_asset and not request.url.path.startswith(("/docs/", "/redoc/")):

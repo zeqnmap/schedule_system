@@ -26,7 +26,7 @@ class AuditUnlockRequest(BaseModel):
 
 
 def _audit_signature(request: Request, user_id: int, expires_at: int) -> str:
-    session = request.cookies.get("schedule_session", "")
+    session = request.cookies.get("elunavi_session", "")
     return security_fingerprint(f"audit-view\0{user_id}\0{session}\0{expires_at}")
 
 
@@ -46,13 +46,13 @@ def health(db: Session = Depends(database.get_db)):
 
 @router.get("/auth/csrf", include_in_schema=False)
 def csrf(request: Request, response: Response):
-    nonce = request.cookies.get("schedule_csrf", "")
+    nonce = request.cookies.get("elunavi_csrf", "")
     if len(nonce) != 64 or any(c not in "0123456789abcdef" for c in nonce):
         nonce = secrets.token_hex(32)
         secure = os.getenv("SESSION_COOKIE_SECURE", "0").lower() in {"1", "true", "yes"}
-        response.set_cookie("schedule_csrf", nonce, httponly=True, secure=secure, samesite="strict", max_age=SESSION_TTL)
+        response.set_cookie("elunavi_csrf", nonce, httponly=True, secure=secure, samesite="strict", max_age=SESSION_TTL)
     response.headers["Cache-Control"] = "no-store"
-    return {"token": csrf_token(nonce, request.cookies.get("schedule_session", ""))}
+    return {"token": csrf_token(nonce, request.cookies.get("elunavi_session", ""))}
 
 
 @router.get("/", include_in_schema=False)

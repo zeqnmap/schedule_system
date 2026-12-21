@@ -120,10 +120,10 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(self.client.get("/audit-logs", headers={"X-Audit-Access": headers["X-Audit-Access"] + "0"}).status_code, 401)
 
         with CsrfTestClient(main.app) as other_session:
-            other_session.cookies.set("schedule_session", self.session_token(admin.id))
+            other_session.cookies.set("elunavi_session", self.session_token(admin.id))
             self.assertEqual(other_session.get("/audit-logs", headers=headers).status_code, 401)
         with CsrfTestClient(main.app) as reader_client:
-            reader_client.cookies.set("schedule_session", self.session_token(reader.id))
+            reader_client.cookies.set("elunavi_session", self.session_token(reader.id))
             self.assertEqual(reader_client.post("/audit-logs/unlock", json={"password": "audit-test-password"}).status_code, 403)
             self.assertEqual(reader_client.get("/audit-logs", headers=headers).status_code, 403)
         expires_at = int(headers["X-Audit-Access"].split(".", 1)[0])
@@ -199,7 +199,7 @@ class ScheduleSystemTests(unittest.TestCase):
             challenge = self.client.post("/auth/login", json=login)
         self.assertEqual(challenge.status_code, 401)
         self.assertEqual(challenge.headers["X-Login-Step"], "verification")
-        self.assertNotIn("schedule_session", challenge.cookies)
+        self.assertNotIn("elunavi_session", challenge.cookies)
         login["code"] = pyotp.TOTP(secret).at(now + 30)
         with patch("backend.app.security.time.time", return_value=now + 30):
             self.assertEqual(self.client.post("/auth/login", json=login).status_code, 200)
@@ -442,7 +442,7 @@ class ScheduleSystemTests(unittest.TestCase):
         other = models.User(login="another-session", password_hash="unused", role="user", is_active=True)
         self.db.add(other)
         self.db.commit()
-        self.client.cookies.set("schedule_session", self.session_token(other.id))
+        self.client.cookies.set("elunavi_session", self.session_token(other.id))
         response = TestClient.request(self.client, "POST", "/auth/logout", headers={"X-CSRF-Token": token})
         self.assertEqual(response.status_code, 403)
         fresh = TestClient.request(self.client, "GET", "/auth/csrf").json()["token"]
@@ -903,7 +903,7 @@ class ScheduleSystemTests(unittest.TestCase):
         self.db.commit()
         with TestClient(main.app) as client:
             self.assertEqual(client.get("/generation-jobs/17").status_code, 401)
-            client.cookies.set("schedule_session", self.session_token(reader.id))
+            client.cookies.set("elunavi_session", self.session_token(reader.id))
             self.assertEqual(client.get("/generation-jobs/17").status_code, 403)
         self.assertEqual(self.client.get("/generation-jobs/18").status_code, 404)
         self.assertEqual(self.client.get("/generation-jobs/17").json()["status"], "interrupted")
@@ -1140,7 +1140,7 @@ class ScheduleSystemTests(unittest.TestCase):
         )
         self.db.add(admin)
         self.db.commit()
-        self.client.cookies.set("schedule_session", self.session_token(admin.id))
+        self.client.cookies.set("elunavi_session", self.session_token(admin.id))
 
     def tearDown(self):
         self.client.close()
@@ -1194,7 +1194,7 @@ class ScheduleSystemTests(unittest.TestCase):
         self.db.add(reader)
         self.db.commit()
         with CsrfTestClient(main.app) as client:
-            client.cookies.set("schedule_session", self.session_token(reader.id))
+            client.cookies.set("elunavi_session", self.session_token(reader.id))
             self.assertEqual(client.get(path).json(), {"default_slots": 30})
             self.assertEqual(client.put(path, json={"default_slots": 15}).status_code, 403)
         self.assertEqual(self.db.query(models.ScheduleGridSettings).one().default_slots, 30)
@@ -1336,9 +1336,9 @@ class ScheduleSystemTests(unittest.TestCase):
         self.db.add(user)
         self.db.commit()
         token = self.session_token(41)
-        request = SimpleNamespace(cookies={"schedule_session": token})
+        request = SimpleNamespace(cookies={"elunavi_session": token})
         self.assertEqual(security.current_user(request, self.db).id, 41)
-        request.cookies["schedule_session"] = token[:-1] + ("0" if token[-1] != "0" else "1")
+        request.cookies["elunavi_session"] = token[:-1] + ("0" if token[-1] != "0" else "1")
         with self.assertRaises(HTTPException) as raised:
             security.current_user(request, self.db)
         self.assertEqual(raised.exception.status_code, 401)
@@ -1352,18 +1352,21 @@ class ScheduleSystemTests(unittest.TestCase):
         response = self.client.post("/auth/login", json={"login": "dispatch", "password": "secure-pass"})
         self.assertEqual(response.status_code, 200)
         self.assertIn("HttpOnly", response.headers["set-cookie"])
+        self.assertIn("Max-Age=86400", response.headers["set-cookie"])
         self.assertEqual(response.json()["role"], "admin")
+        self.client.cookies.set("schedule_session", "edusync-session")
+        self.assertEqual(self.client.get("/auth/me").json()["login"], "dispatch")
         wrong = self.client.post("/auth/login", json={"login": "dispatch", "password": "wrong-pass"})
         self.assertEqual(wrong.status_code, 401)
 
     def test_logout_revokes_copied_cookie_but_not_other_sessions(self):
-        token = self.client.cookies.get("schedule_session")
+        token = self.client.cookies.get("elunavi_session")
         second = self.session_token(1)
         self.assertNotEqual(token, second)
         self.assertEqual(self.client.post("/auth/logout").status_code, 200)
-        self.client.cookies.set("schedule_session", token)
+        self.client.cookies.set("elunavi_session", token)
         self.assertEqual(self.client.get("/auth/me").status_code, 401)
-        self.client.cookies.set("schedule_session", second)
+        self.client.cookies.set("elunavi_session", second)
         self.assertEqual(self.client.get("/auth/me").status_code, 200)
 
     def test_real_logins_create_independent_sessions(self):
@@ -1372,14 +1375,14 @@ class ScheduleSystemTests(unittest.TestCase):
         self.client.cookies.clear()
         data = {"login": "multi-login", "password": "long-password"}
         self.assertEqual(self.client.post("/auth/login", json=data).status_code, 200)
-        first = self.client.cookies.get("schedule_session")
+        first = self.client.cookies.get("elunavi_session")
         self.assertEqual(self.client.post("/auth/login", json=data).status_code, 200)
-        second = self.client.cookies.get("schedule_session")
+        second = self.client.cookies.get("elunavi_session")
         self.assertNotEqual(first, second)
         self.assertEqual(self.client.post("/auth/logout").status_code, 200)
-        self.client.cookies.set("schedule_session", second, domain="testserver.local")
+        self.client.cookies.set("elunavi_session", second, domain="testserver.local")
         self.assertEqual(self.client.get("/auth/me").status_code, 401)
-        self.client.cookies.set("schedule_session", first, domain="testserver.local")
+        self.client.cookies.set("elunavi_session", first, domain="testserver.local")
         self.assertEqual(self.client.get("/auth/me").status_code, 200)
 
     def test_password_change_and_block_revoke_all_sessions(self):
@@ -1388,31 +1391,31 @@ class ScheduleSystemTests(unittest.TestCase):
         self.db.add_all([owner, target])
         self.db.commit()
         tokens = [self.session_token(target.id), self.session_token(target.id)]
-        self.client.cookies.set("schedule_session", self.session_token(owner.id))
+        self.client.cookies.set("elunavi_session", self.session_token(owner.id))
         response = self.client.put(f"/users/{target.id}", json={"password": "new-password"})
         self.assertEqual(response.status_code, 200, response.text)
-        owner_token = self.client.cookies.get("schedule_session")
+        owner_token = self.client.cookies.get("elunavi_session")
         for token in tokens:
-            self.client.cookies.set("schedule_session", token)
+            self.client.cookies.set("elunavi_session", token)
             self.assertEqual(self.client.get("/auth/me").status_code, 401)
-        self.client.cookies.set("schedule_session", owner_token)
+        self.client.cookies.set("elunavi_session", owner_token)
         fresh = self.session_token(target.id)
         self.assertEqual(self.client.put(f"/users/{target.id}", json={"is_active": False}).status_code, 200)
         self.assertEqual(self.client.put(f"/users/{target.id}", json={"is_active": True}).status_code, 200)
-        self.client.cookies.set("schedule_session", fresh)
+        self.client.cookies.set("elunavi_session", fresh)
         self.assertEqual(self.client.get("/auth/me").status_code, 401)
 
     def test_expired_and_legacy_sessions_are_rejected_and_tokens_are_hashed(self):
         import hashlib
         import time
-        token = self.client.cookies.get("schedule_session")
+        token = self.client.cookies.get("elunavi_session")
         stored = self.db.get(models.UserSession, hashlib.sha256(token.encode()).hexdigest())
         self.assertIsNotNone(stored)
         self.assertNotEqual(stored.token_hash, token)
         stored.expires_at = int(time.time()) - 1
         self.db.commit()
         self.assertEqual(self.client.get("/auth/me").status_code, 401)
-        self.client.cookies.set("schedule_session", "1:123456:" + "a" * 64)
+        self.client.cookies.set("elunavi_session", "1:123456:" + "a" * 64)
         self.assertEqual(self.client.get("/auth/me").status_code, 401)
 
     def test_same_origin_schedule_write_reaches_validation_instead_of_middleware(self):
@@ -1427,7 +1430,7 @@ class ScheduleSystemTests(unittest.TestCase):
         editor = models.User(login="read-only", password_hash="unused", role="user", is_active=True)
         self.db.add(editor)
         self.db.commit()
-        self.client.cookies.set("schedule_session", self.session_token(editor.id))
+        self.client.cookies.set("elunavi_session", self.session_token(editor.id))
         denied = self.client.post("/rooms/", json={"name": "101"})
         self.assertEqual(denied.status_code, 403)
         denied = self.client.post("/subjects/", json={"name": "Математика"})
@@ -1446,7 +1449,7 @@ class ScheduleSystemTests(unittest.TestCase):
         )
         with TestClient(main.app, follow_redirects=False) as client:
             for role, account in accounts.items():
-                client.cookies.set("schedule_session", self.session_token(account.id))
+                client.cookies.set("elunavi_session", self.session_token(account.id))
                 with self.subTest(role=role):
                     self.assertEqual(client.get("/html/index.html").status_code, 200)
                     self.assertEqual(client.get("/academic-years/").status_code, 200)
@@ -1611,7 +1614,7 @@ class ScheduleSystemTests(unittest.TestCase):
         self.db.add(reader)
         self.db.commit()
         with CsrfTestClient(main.app, follow_redirects=False) as viewer:
-            viewer.cookies.set("schedule_session", self.session_token(reader.id))
+            viewer.cookies.set("elunavi_session", self.session_token(reader.id))
             self.assertEqual(viewer.get("/html/college_catalog.html").status_code, 307)
             self.assertEqual(viewer.post(f"{prefix}/groups", json={"ids": [old.group.id]}).status_code, 403)
 
@@ -1681,7 +1684,7 @@ class ScheduleSystemTests(unittest.TestCase):
         reader = models.User(login="schedule-reader", password_hash="unused", role="user", is_active=True)
         self.db.add(reader)
         self.db.commit()
-        self.client.cookies.set("schedule_session", self.session_token(reader.id))
+        self.client.cookies.set("elunavi_session", self.session_token(reader.id))
 
         for endpoint in ("/group-terms/", "/schedule/"):
             response = self.client.get(endpoint, params={"academic_year_id": other.id})
@@ -1705,7 +1708,7 @@ class ScheduleSystemTests(unittest.TestCase):
         self.db.add(reader)
         self.db.commit()
         with CsrfTestClient(main.app) as viewer:
-            viewer.cookies.set("schedule_session", self.session_token(reader.id))
+            viewer.cookies.set("elunavi_session", self.session_token(reader.id))
             self.assertTrue(all(not row["can_delete"] for row in viewer.get("/academic-years/").json()))
             self.assertEqual(viewer.delete(empty_path).status_code, 403)
 
@@ -1871,7 +1874,7 @@ class ScheduleSystemTests(unittest.TestCase):
         owner = models.User(login="owner", password_hash="unused", role="owner", is_active=True)
         self.db.add(owner)
         self.db.commit()
-        self.client.cookies.set("schedule_session", self.session_token(owner.id))
+        self.client.cookies.set("elunavi_session", self.session_token(owner.id))
         created = self.client.post("/users/", json={"login": "operator", "password": "operator-pass", "role": "user"})
         self.assertEqual(created.status_code, 200, created.text)
         changed = self.client.put(f"/users/{created.json()['id']}", json={"role": "admin", "is_active": True})
@@ -4144,7 +4147,7 @@ class ScheduleSystemTests(unittest.TestCase):
         self.client.cookies.clear()
         denied = self.client.get("/export/schedule.pdf", params={"week_number": 1, "academic_year_id": item.year.id})
         self.assertEqual(denied.status_code, 401)
-        self.client.cookies.set("schedule_session", self.session_token(1))
+        self.client.cookies.set("elunavi_session", self.session_token(1))
         allowed = self.client.get("/export/schedule.pdf", params={"week_number": 1, "academic_year_id": item.year.id})
         self.assertEqual(allowed.status_code, 200)
         self.assertEqual(allowed.headers["content-type"], "application/pdf")

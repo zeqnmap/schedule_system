@@ -115,15 +115,15 @@ def login(data: schemas.LoginRequest, request: Request, response: Response, db: 
                            created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
     db.commit()
     secure = __import__("os").getenv("SESSION_COOKIE_SECURE", "0").lower() in {"1", "true", "yes"}
-    response.set_cookie("schedule_session", token, httponly=True, secure=secure, samesite="lax", max_age=SESSION_TTL)
+    response.set_cookie("elunavi_session", token, httponly=True, secure=secure, samesite="lax", max_age=SESSION_TTL)
     return {"login": user.login, "role": user_role(user), "is_admin": is_owner(user)}
 
 
 @router.post("/auth/logout")
 def logout(request: Request, response: Response, db: Session = Depends(database.get_db)):
-    revoke_session(request.cookies.get("schedule_session", ""), db)
+    revoke_session(request.cookies.get("elunavi_session", ""), db)
     db.commit()
-    response.delete_cookie("schedule_session")
+    response.delete_cookie("elunavi_session")
     return {"ok": True}
 
 

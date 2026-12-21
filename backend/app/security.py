@@ -15,7 +15,7 @@ import pyotp
 
 from . import database, models
 
-SESSION_TTL = 60 * 60 * 12
+SESSION_TTL = 60 * 60 * 24
 SESSION_SECRET = "change-this-session-secret"
 OWNER_ROLE = "owner"
 ADMIN_ROLE = "admin"
@@ -114,7 +114,7 @@ def revoke_user_sessions(user_id: int, db: Session) -> None:
 
 
 def current_user(request: Request, db: Session) -> models.User:
-    token = request.cookies.get("schedule_session", "")
+    token = request.cookies.get("elunavi_session", "")
     if len(token) != 64 or any(c not in "0123456789abcdef" for c in token):
         raise HTTPException(status_code=401, detail="Требуется авторизация")
     digest = hashlib.sha256(token.encode("ascii")).hexdigest()
