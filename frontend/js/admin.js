@@ -51,13 +51,52 @@ createApp({ render: window.elunaviRenders["admin.html"], setup() {
     ));
     watch(selectedGroupId, () => { selectedTermId.value = null; });
     const getTermName = id => terms.value.find(term => Number(term.id) === Number(id))?.name || 'Семестр не выбран';
-    const savePlan = async () => { if (!activeYear.value || !termsForForm.value.some(term => term.id === form.value.term_id)) return;
-        errorMessage.value = ''; try {
-        const url = editingPlanId.value ? `/course_plans/${editingPlanId.value}` : '/course_plans/';
-        const res = await fetch(url, { method: editingPlanId.value ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form.value) });
-        if (res.ok) { resetForm(); await fetchData(); } else errorMessage.value = (await res.json()).detail || 'Ошибка сохранения плана';
-    } catch (e) { errorMessage.value = 'Ошибка связи с сервером'; } };
-    const editPlan = p => { editingPlanId.value = p.id; form.value = { ...p, auto_schedule: p.auto_schedule !== false, requires_room: p.requires_room !== false }; };
+    const hasImportedVacancy = computed(() => !form.value.teacher2_id && Number(form.value.teacher2_hours) > 0);
+    const allocation = value => value === '' ? null : value;
+    const manualHoursRequired = computed(() => {
+        if (hasImportedVacancy.value) return true;
+        const { teacher2_id, total_hours, teacher_hours, teacher2_hours } = form.value;
+        return Boolean(teacher2_id) && [teacher_hours, teacher2_hours].some(
+            value => (allocation(value) ?? total_hours) !== total_hours
+        );
+    });
+    const onTeacherChange = () => { form.value.teacher_hours = null; };
+    const onSecondTeacherChange = () => { form.value.teacher2_hours = null; };
+    const savePlan = async () => {
+        if (!activeYear.value || !termsForForm.value.some(term => term.id === form.value.term_id)) return;
+        errorMessage.value = '';
+        const payload = {
+            ...form.value,
+            teacher_hours: allocation(form.value.teacher_hours),
+            teacher2_hours: allocation(form.value.teacher2_hours),
+        };
+        try {
+            const url = editingPlanId.value ? `/course_plans/${editingPlanId.value}` : '/course_plans/';
+            const res = await fetch(url, {
+                method: editingPlanId.value ? 'PUT' : 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            if (res.ok) {
+                resetForm();
+                await fetchData();
+            } else {
+                const { detail } = await res.json();
+                errorMessage.value = typeof detail === 'string' ? detail : 'Проверьте значения полей плана';
+            }
+        } catch {
+            errorMessage.value = 'Ошибка связи с сервером';
+        }
+    };
+    const editPlan = p => {
+        editingPlanId.value = p.id;
+        form.value = {
+            ...p,
+            teacher_hours: p.teacher2_id || p.teacher2_hours > 0 ? p.teacher_hours : null,
+            auto_schedule: p.auto_schedule !== false,
+            requires_room: p.requires_room !== false,
+        };
+    };
     const resetForm = () => { editingPlanId.value = null; form.value = emptyForm(); };
     const deletePlan = async id => {
         if (!confirm('Точно удалить этот план?')) return;
@@ -70,5 +109,5 @@ createApp({ render: window.elunaviRenders["admin.html"], setup() {
             errorMessage.value = 'Ошибка связи с сервером';
         }
     };
-    return { activeYear, loading, groups, subjects, teachers, rooms, availableSecondRooms, plans, terms, form, editingPlanId, errorMessage, selectedGroupId, selectedTermId, filterGroupSearch, filteredGroups, availableFilterTerms, filteredPlans, termsForForm, getTermName, formatDate, savePlan, editPlan, resetForm, deletePlan, getGroupNumber, getTeacherName };
+    return { activeYear, loading, groups, subjects, teachers, rooms, availableSecondRooms, plans, terms, form, editingPlanId, errorMessage, selectedGroupId, selectedTermId, filterGroupSearch, filteredGroups, availableFilterTerms, filteredPlans, termsForForm, getTermName, formatDate, savePlan, editPlan, resetForm, deletePlan, hasImportedVacancy, manualHoursRequired, onTeacherChange, onSecondTeacherChange, getGroupNumber, getTeacherName };
 } }).component('searchable-select', SearchableSelect).mount('#app');

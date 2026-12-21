@@ -1,7 +1,8 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing import List, Literal, Optional
 from datetime import date
 
+from .course_hours import teacher_plan_allocations, unassigned_plan_hours
 from .schedule_slots import MAX_GRID_SLOTS
 
 
@@ -96,6 +97,21 @@ class CoursePlanCreate(CoursePlanBase): pass
 class CoursePlanOut(CoursePlanBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("total_hours", mode="before")
+    @classmethod
+    def default_legacy_total(cls, hours):
+        return 0 if hours is None else hours
+
+    @model_validator(mode="after")
+    def normalize_legacy_allocation(self):
+        if self.teacher2_id is not None and self.teacher_id == self.teacher2_id:
+            self.teacher2_id = None
+            self.teacher2_hours = None
+        if self.teacher2_id is None and not unassigned_plan_hours(self):
+            self.teacher_hours = teacher_plan_allocations(self).get(self.teacher_id)
+            self.teacher2_hours = None
+        return self
 
 
 class ScheduleEntryBase(BaseModel):

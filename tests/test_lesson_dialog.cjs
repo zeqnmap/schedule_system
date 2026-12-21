@@ -97,3 +97,50 @@ test('the lesson dialog offers an overlapping subject by search and saves it as 
   await wait();
   assert.equal(document.querySelector('#lesson-plan').value, '3');
 });
+
+test('selecting a split workload does not prefill a second teacher', async t => {
+  const dom = new JSDOM(fs.readFileSync('frontend/html/index.html', 'utf8'), {
+    url: 'http://localhost/html/index.html', runScripts: 'outside-only', pretendToBeVisual: true
+  });
+  t.after(() => dom.window.close());
+  const { window } = dom;
+  const { document } = window;
+  const plan = {
+    id: 1, group_id: 2, term_id: 6, subject_name: 'География', requires_room: false,
+    teacher_id: 5, teacher2_id: 8, total_hours: 8, teacher_hours: 8, teacher2_hours: 4,
+  };
+  const fixtures = {
+    '/academic-years/': [{ id: 4, start_date: '2026-09-07', end_date: '2027-07-01', is_active: true }],
+    '/groups/?academic_year_id=4': [{ id: 2, number: 652 }],
+    '/teachers/?academic_year_id=4': [{ id: 5, name: 'Иванов' }, { id: 8, name: 'Петрова' }],
+    '/rooms/?academic_year_id=4': [],
+    '/course_plans/?academic_year_id=4': [plan],
+    '/group-terms/?academic_year_id=4': [{ id: 6, group_id: 2, term_number: 1, start_week: 1, weeks: 4, start_date: '2026-09-07', end_date: '2026-10-04' }]
+  };
+  let saved;
+  window.fetch = async (url, options) => {
+    if (url === '/schedule/' && options?.method === 'POST') saved = JSON.parse(options.body);
+    const data = url.startsWith('/schedule/available-options?')
+      ? { plans: [1], teachers: [5, 8], rooms: ['Без кабинета'] }
+      : fixtures[url] || [];
+    return { ok: true, json: async () => data };
+  };
+  loadSchedulePage(window);
+  const wait = () => new Promise(resolve => setImmediate(resolve));
+  await wait();
+  document.querySelector('.schedule-grid').firstElementChild.children[1].firstElementChild.click();
+  await wait();
+  const dialog = document.querySelector('[aria-labelledby="lesson-dialog-title"]');
+  const subject = dialog.querySelector('#lesson-plan');
+  subject.value = '1';
+  subject.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await wait();
+  assert.match(dialog.textContent, /Нагрузка по плану 8 \/\s*4 ч/);
+  const save = [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Сохранить');
+  assert.equal(save.disabled, false);
+  save.click();
+  await wait();
+  assert.equal(saved.teacher_id, 5);
+  assert.equal(saved.teacher2_id, null);
+  assert.equal(saved.plan_id, 1);
+});

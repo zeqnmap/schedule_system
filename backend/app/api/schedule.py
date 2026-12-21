@@ -12,6 +12,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from .. import database, models, schemas, solver
+from ..course_hours import lesson_teacher_ids, supports_automatic_hours, teacher_plan_allocations
 from ..data_access import group_has_classes_on_date, in_academic_year, plan_scope, PlanAssignments
 from ..schedule_slots import MAX_GRID_SLOTS
 from ..security import require_admin, require_user, verify_password
@@ -263,25 +264,34 @@ def get_schedule_available_options(group_id: int, term_id: int, week_number: int
         for room in db.query(models.Room).all()
     }
     plans = db.query(models.CoursePlan).filter_by(group_id=group_id, term_id=term_id).all()
-    available_plans = [
-        plan.id for plan in plans
-        if all(teacher_id in teacher_ids for teacher_id in (plan.teacher_id, plan.teacher2_id) if teacher_id)
-        and (
-            not plan.requires_room
-            or all(
+    available_plans = []
+    overlap_plans = {}
+    for plan in plans:
+        if supports_automatic_hours(plan):
+            assigned_teachers = lesson_teacher_ids(plan)
+            has_free_teacher = assigned_teachers <= teacher_ids
+            rooms_available = not plan.requires_room or all(
                 room_occupancy.get(room, 0) < room_capacities.get(room, 1)
                 for room in entry_room_names(plan) if room != "Без кабинета"
             )
-        )
-    ]
-    overlap_plans = {}
-    for plan in plans:
-        assigned_teachers = {teacher_id for teacher_id in (plan.teacher_id, plan.teacher2_id) if teacher_id}
-        if not assigned_teachers <= working_teacher_ids:
-            continue
-        busy_teachers = assigned_teachers & teacher_subjects.keys()
+            working_assigned = assigned_teachers if assigned_teachers <= working_teacher_ids else set()
+        else:
+            # For a split workload a slot only needs the teacher chosen for that hour.
+            assigned_teachers = {teacher_id for teacher_id, hours in teacher_plan_allocations(plan).items() if hours > 0}
+            has_free_teacher = bool(teacher_ids)
+            rooms_available = True
+            working_assigned = assigned_teachers & working_teacher_ids
+        if has_free_teacher and rooms_available:
+            available_plans.append(plan.id)
+        busy_teachers = working_assigned & teacher_subjects.keys()
         if busy_teachers and all(teacher_subjects[teacher_id] == {plan.subject_name} for teacher_id in busy_teachers):
             overlap_plans[plan.id] = sorted(busy_teachers)
+    if exclude_entry_id is not None:
+        existing = db.get(models.ScheduleEntry, exclude_entry_id)
+        if existing and existing.group_id == group_id and existing.term_id == term_id:
+            current_plan = PlanAssignments(plans).for_entry(existing)
+            if current_plan and current_plan.id not in available_plans and lesson_teacher_ids(existing) <= teacher_ids:
+                available_plans.append(current_plan.id)
     available_rooms = [
         room.name for room in db.query(models.Room).all()
         if room_occupancy.get(room.name.strip(), 0) < max(1, int(room.max_simultaneous_groups or 1))

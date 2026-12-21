@@ -282,3 +282,80 @@ test('hours analytics shows a failed fetch and clears the error after the next v
   assert.doesNotMatch(document.querySelector('#app').textContent, /Не удалось загрузить часы/);
   assert.equal(document.querySelectorAll('.progress-card').length, 1);
 });
+
+test('hours analytics distinguishes group completion from teacher overload', async t => {
+  const window = mount(t, 'progress', async url => {
+    const path = new URL(url, origin);
+    if (path.pathname !== '/plans-progress/') return reportData(path.pathname);
+    return reply([{
+      plan_id: 1, total_hours: 8, scheduled_hours: 8, diff: 0, teacher_workload_matches: false,
+      teacher_workload: [
+        { teacher_id: 31, teacher_name: 'Первый', planned_hours: 8, scheduled_hours: 8 },
+        { teacher_id: 32, teacher_name: 'Второй', planned_hours: 4, scheduled_hours: 5 },
+      ],
+    }]);
+  });
+  await wait();
+  const card = window.document.querySelector('.progress-card');
+  assert.equal(card.classList.contains('progress-card--complete'), false);
+  assert.match(card.textContent, /Первый · 8 \/ 8 ч/);
+  assert.match(card.textContent, /Второй · 5 \/ 4 ч\s*· Сверх плана/);
+  assert.match(card.textContent, /Часы группы распределены. Проверьте нагрузку преподавателей/);
+});
+
+test('plan form edits imported solo hours and lets a replacement allocation default or be zero', async t => {
+  const initial = {
+    id: 1, group_id: 11, term_id: 21, total_hours: 8, subject_name: 'Физика',
+    max_weekly_hours: 4, teacher_id: teacher.id, teacher_hours: 8, teacher2_id: null, teacher2_hours: null,
+  };
+  const writes = [];
+  let plan = initial;
+  const window = mount(t, 'admin', async (url, options) => {
+    const path = new URL(url, origin);
+    if (path.pathname === '/course_plans/1') {
+      const payload = JSON.parse(options.body);
+      writes.push(payload);
+      plan = { ...payload, id: 1, teacher_hours: payload.teacher2_id ? payload.teacher_hours : payload.total_hours };
+      return reply(plan);
+    }
+    const data = {
+      '/academic-years/': [year], '/groups/': groups, '/group-terms/': terms,
+      '/teachers/': [teacher, { id: 32, name: 'Второй' }, { id: 33, name: 'Замена' }],
+      '/subjects/': [{ id: 1, name: 'Физика' }], '/rooms/': [], '/course_plans/': [plan],
+    }[path.pathname];
+    assert.ok(data, path.pathname);
+    return reply(data);
+  });
+  await wait();
+  const { document } = window;
+  const edit = () => button(document, "Изменить").click();
+  edit();
+  await wait();
+  change(window, document.querySelector('input[type="number"]'), 12, 'input');
+  document.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  await wait();
+  assert.equal(writes[0].total_hours, 12);
+  assert.equal(writes[0].teacher_hours, null);
+
+  edit();
+  await wait();
+  const second = [...document.querySelectorAll('select')].find(select =>
+    select.querySelector('option[value="32"]') && select.options[0]?.textContent.trim() === 'Нет'
+  );
+  assert.ok(second);
+  change(window, second, 32);
+  await wait();
+  const hours2 = () => [...document.querySelectorAll('input[type="number"]')].at(-1);
+  change(window, hours2(), 4, 'input');
+  await wait();
+  change(window, second, 33);
+  await wait();
+  assert.equal(hours2().value, '');
+  change(window, hours2(), 0, 'input');
+  await wait();
+  assert.match(document.querySelector('form [role="status"]').textContent, /отключите автогенерацию/);
+  document.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  await wait();
+  assert.equal(writes[1].teacher2_id, 33);
+  assert.equal(writes[1].teacher2_hours, 0);
+});

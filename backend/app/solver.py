@@ -18,6 +18,7 @@ from sqlalchemy import and_, func, or_, text
 from sqlalchemy.orm import Session
 
 from . import models, schemas
+from .course_hours import group_plan_hours, supports_automatic_hours, teacher_plan_allocations, unassigned_plan_hours
 from .data_access import PlanAssignments, in_academic_year, in_academic_years, plan_scope, schedule_entries_for_plans
 
 
@@ -138,12 +139,7 @@ class SubjectDemand:
 
     @property
     def scheduled_total(self) -> int:
-        """Lessons the group attends, not the sum of parallel subgroup workload."""
-        allocations = [
-            int(value) for value in (self.plan.teacher_hours, self.plan.teacher2_hours)
-            if value is not None and int(value) > 0
-        ]
-        return max(allocations) if allocations else int(self.plan.total_hours or 0)
+        return group_plan_hours(self.plan)
 
     @property
     def teacher_ids(self) -> List[int]:
@@ -160,14 +156,6 @@ def find_rule_for_plan(plan, group, rules, term_number=None):
              or (rule.group_id is None and rule.course == group.course))
     ]
     return max(matches, key=lambda rule: (rule.group_id is not None, rule.term_number is not None), default=None)
-
-
-def planned_lessons(plan) -> int:
-    allocations = [
-        int(value) for value in (getattr(plan, "teacher_hours", None), getattr(plan, "teacher2_hours", None))
-        if value is not None and int(value) > 0
-    ]
-    return max(allocations) if allocations else int(plan.total_hours or 0)
 
 
 def plan_weekly_limit(plan) -> int | None:
@@ -201,7 +189,7 @@ def build_subject_demands(db, groups, course_plans, rules, week, terms_by_group,
     groups_by_id = {group.id: group for group in groups if group.id not in archived}
     demands = []
     for plan in course_plans:
-        if not bool(getattr(plan, "auto_schedule", True)):
+        if not plan.auto_schedule or not supports_automatic_hours(plan):
             continue
         group = groups_by_id.get(plan.group_id)
         term = terms_by_group.get(plan.group_id)
@@ -212,7 +200,7 @@ def build_subject_demands(db, groups, course_plans, rules, week, terms_by_group,
         if rule:
             limit = min(limit, rule.weekly_hours) if limit is not None else rule.weekly_hours
         used = consumed[plan.id]
-        remaining = max(0, planned_lessons(plan) - used)
+        remaining = max(0, group_plan_hours(plan) - used)
         if remaining:
             demands.append(SubjectDemand(
                 plan, limit, rule.lesson_mode if rule else DEFAULT_LESSON_MODE, remaining, required=rule is not None,
@@ -408,7 +396,7 @@ def make_model(db, week, groups, teachers, rooms, demands, course_plans, strict_
 
     plan_caps = {}
     for plan in course_plans:
-        if plan.auto_schedule and planned_lessons(plan) > 0:
+        if plan.auto_schedule and group_plan_hours(plan) > 0:
             key = (plan.group_id, plan.term_id, plan.subject_name)
             cap = plan_weekly_limit(plan)
             if cap is not None:
@@ -858,6 +846,9 @@ def solve_global_week(db: Session, week: int, groups, teachers, rooms, course_pl
             for slot in range(SLOTS_PER_DAY):
                 for demand in group_demands[group.id]:
                     if cp_solver.Value(lesson[group.id, day, slot, demand.id]):
+                        second_teacher = demand.plan.teacher2_id
+                        if second_teacher == demand.plan.teacher_id:
+                            second_teacher = None
                         db.add(models.ScheduleEntry(
                             week_number=week,
                             day_of_week=day + 1,
@@ -867,11 +858,11 @@ def solve_global_week(db: Session, week: int, groups, teachers, rooms, course_pl
                                 if bool(getattr(demand.plan, "requires_room", True)) else "Без кабинета"
                             ),
                             room2_name=(
-                                demand.plan.room2_name or room_by_teacher.get(demand.plan.teacher2_id)
+                                demand.plan.room2_name or room_by_teacher.get(second_teacher)
                                 if bool(getattr(demand.plan, "requires_room", True)) else None
                             ),
                             teacher_id=demand.plan.teacher_id,
-                            teacher2_id=demand.plan.teacher2_id,
+                            teacher2_id=second_teacher,
                             group_id=group.id,
                             subject_name=demand.plan.subject_name,
                             plan_id=demand.plan.id,
@@ -926,16 +917,16 @@ def archived_generation_weeks(db, year):
 
 
 def terms_with_auto_plans(terms, plans):
-    planned_ids = {plan.term_id for plan in plans if plan.auto_schedule and planned_lessons(plan) > 0}
+    planned_ids = {plan.term_id for plan in plans if plan.auto_schedule and group_plan_hours(plan) > 0}
     return [term for term in terms if term.id in planned_ids]
 
 
 def plan_has_teachers(plan, active_teacher_ids) -> bool:
     if plan.teacher_id not in active_teacher_ids:
         return False
-    if plan.teacher2_id is not None or (plan.teacher2_hours or 0) > 0:
+    if plan.teacher2_id is not None:
         return plan.teacher2_id in active_teacher_ids
-    return True
+    return not unassigned_plan_hours(plan)
 
 
 def range_has_open_days(db, year, terms, groups, date_range, archived):
@@ -1010,6 +1001,7 @@ class GenerationPreparation:
     rules: list[models.AlgorithmRule]
     archived: set[tuple[int, int]]
     skipped_subjects: set[tuple[int, str]]
+    assignments: PlanAssignments
     checks: list[dict]
 
     @property
@@ -1025,8 +1017,9 @@ class GenerationPreparation:
                          if not check["ok"] and (not force or not check["skippable"]))
 
     def skips_entry(self, entry, day=None) -> bool:
-        if not self.skipped_subjects:
-            return False
+        plan = self.assignments.for_entry(entry)
+        if plan is not None and (not plan.auto_schedule or group_plan_hours(plan) == 0):
+            return True
         if entry.term_id is not None:
             return (entry.term_id, entry.subject_name) in self.skipped_subjects
         return day is not None and any(
@@ -1047,7 +1040,7 @@ def prepare_generation(db, term_number, academic_year_id, start_date, end_date, 
     all_plans = db.query(models.CoursePlan).filter(
         models.CoursePlan.term_id.in_(terms_by_id),
     ).order_by(models.CoursePlan.id).all() if terms else []
-    plans = [plan for plan in all_plans if plan.auto_schedule and planned_lessons(plan) > 0]
+    plans = [plan for plan in all_plans if plan.auto_schedule and group_plan_hours(plan) > 0]
     terms_with_plans = {plan.term_id for plan in plans}
     checks = []
 
@@ -1095,6 +1088,18 @@ def prepare_generation(db, term_number, academic_year_id, start_date, end_date, 
     check("teachers", "Преподаватели", not teacher_errors,
           "\n".join(teacher_errors) or "В планах назначены действующие преподаватели.", skippable=True)
 
+    unsupported_hours = [plan for plan in plans if plan not in vacancies and not supports_automatic_hours(plan)]
+    skipped_subjects.update((plan.term_id, plan.subject_name) for plan in unsupported_hours)
+    if unsupported_hours:
+        details = [
+            f"{label(terms_by_id[plan.term_id])}, {plan.subject_name}: нагрузка преподавателей "
+            f"{' / '.join(str(hours) for hours in teacher_plan_allocations(plan).values())} ч. при {group_plan_hours(plan)} ч. группы. "
+            "Автогенерация возможна, только если каждый назначенный преподаватель ведёт все часы группы. "
+            "Отключите автогенерацию для этого плана и расставьте занятия вручную."
+            for plan in unsupported_hours
+        ]
+        check("teacher_hours", "Распределение часов", False, "\n".join(details), skippable=True)
+
     assignments = PlanAssignments(all_plans)
     competing_plans = [plan for plan in plans if len(assignments.by_scope[plan_scope(plan)]) > 1]
     competing_scopes = {plan_scope(plan) for plan in competing_plans}
@@ -1130,7 +1135,7 @@ def prepare_generation(db, term_number, academic_year_id, start_date, end_date, 
         check("manual_entries", "Ручные занятия", conflict is None, conflict or "Выбранные открытые даты свободны от ручных занятий.")
 
     return GenerationPreparation(year, date_range, groups, teachers, eligible_terms, eligible_plans,
-                                 rules, archived, skipped_subjects, checks)
+                                 rules, archived, skipped_subjects, assignments, checks)
 
 
 @dataclass
@@ -1268,7 +1273,7 @@ def trigger_global_generation(
     for plan in course_plans:
         if not bool(getattr(plan, "auto_schedule", True)):
             continue
-        missing = max(0, planned_lessons(plan) - consumed[plan.id])
+        missing = max(0, group_plan_hours(plan) - consumed[plan.id])
         if missing:
             diagnostics.unplaced_hours += missing
             group = next((item for item in groups if item.id == plan.group_id), None)

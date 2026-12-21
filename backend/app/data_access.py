@@ -9,6 +9,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from . import models
+from .course_hours import lesson_teacher_ids
 
 
 def plan_scope(row):
@@ -53,14 +54,6 @@ def schedule_entry_date(entry: models.ScheduleEntry, year: models.AcademicYear |
     return monday + timedelta(weeks=entry.week_number - 1, days=entry.day_of_week - 1)
 
 
-def teacher_plan_allocations(plan: models.CoursePlan) -> dict[int, int | None]:
-    assigned = {plan.teacher2_id: plan.teacher2_hours, plan.teacher_id: plan.teacher_hours}
-    if plan.teacher_id == plan.teacher2_id and plan.teacher_hours is None:
-        assigned[plan.teacher_id] = plan.teacher2_hours
-    return {teacher: plan.total_hours if hours is None else hours for teacher, hours in assigned.items()
-            if teacher is not None}
-
-
 class PlanAssignments:
     def __init__(self, plans):
         self.by_scope = defaultdict(list)
@@ -73,9 +66,9 @@ class PlanAssignments:
             return next((plan for plan in candidates if plan.id == entry.plan_id), None)
         if len(candidates) == 1:
             return candidates[0]
-        teachers = {entry.teacher_id, entry.teacher2_id} - {None}
+        teachers = lesson_teacher_ids(entry)
         matches = [plan for plan in candidates
-                   if teachers and teachers == {plan.teacher_id, plan.teacher2_id} - {None}]
+                   if teachers and teachers == lesson_teacher_ids(plan)]
         return matches[0] if len(matches) == 1 else None
 
 

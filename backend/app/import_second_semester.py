@@ -20,6 +20,7 @@ from zipfile import BadZipFile, ZipFile
 
 from sqlalchemy.engine import make_url
 
+from .course_hours import equal_group_and_teacher_hours
 from .database import SQLALCHEMY_DATABASE_URL
 from .solver import GENERATED_SLOTS_PER_DAY
 
@@ -243,8 +244,8 @@ def build_plans(loads, subjects, teachers, issues):
                 named[teacher] += row.hours
         if unassigned:
             reasons.append(f"часы без однозначного назначения: {unassigned}")
-        if len(named) == 2 and len(set(named.values())) > 1:
-            reasons.append("разная нагрузка двух преподавателей, в том числе возможное отдельное ЛПЗ")
+        if not unassigned and not equal_group_and_teacher_hours(total, named.values()):
+            reasons.append("нагрузка преподавателей отличается от часов группы, в том числе возможное отдельное ЛПЗ")
         if len(named) > 2:
             issues.append({"subject": subject, "rows": [r.row for r in rows],
                            "reason": "в базе есть место только для двух преподавателей", "blocking": True})

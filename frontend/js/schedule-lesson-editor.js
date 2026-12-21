@@ -11,13 +11,19 @@ function useScheduleLessonEditor({
     const lessonError = ref('');
     let slotOptionsRequestId = 0;
 
-    const isOverlapPlan = plan => Boolean(slotOptions.value.overlap_plans?.[plan.id]?.length);
+    const isOverlapPlan = plan => !slotOptions.value.plans.includes(plan.id)
+        && Boolean(slotOptions.value.overlap_plans?.[plan.id]?.length);
     const groupPlans = computed(() => plans.value.filter(plan =>
         Number(plan.group_id) === Number(form.value.group_id) && Number(plan.term_id) === Number(form.value.term_id)
         && (slotOptions.value.plans.includes(plan.id) || isOverlapPlan(plan))
     ));
     const selectedPlan = computed(() => groupPlans.value.find(plan => plan.id === selectedPlanId.value) || null);
     const overlapTeacherIds = computed(() => slotOptions.value.overlap_plans?.[selectedPlanId.value] || []);
+    const splitWorkload = computed(() => {
+        const plan = selectedPlan.value;
+        return Boolean(plan?.teacher2_id && plan.teacher_id && plan.teacher_id !== plan.teacher2_id
+            && [plan.teacher_hours, plan.teacher2_hours].some(hours => (hours ?? plan.total_hours) !== plan.total_hours));
+    });
 
     const updateRoomFromTeacher = () => { const teacher = teachers.value.find(t => Number(t.id) === Number(form.value.teacher_id)); if (teacher && availableRooms.value.some(room => room.name === teacher.room_name)) form.value.room_name = teacher.room_name; else if (!availableRooms.value.some(room => room.name === form.value.room_name)) form.value.room_name = availableRooms.value[0]?.name || ''; if (form.value.room2_name === form.value.room_name) form.value.room2_name = null; };
     const sameSlotEntries = computed(() => allSchedule.value.filter(entry => entry.day_of_week === Number(form.value.day_of_week) && entry.time_slot === Number(form.value.time_slot) && entry.id !== form.value.id));
@@ -80,15 +86,21 @@ function useScheduleLessonEditor({
         const plan = selectedPlan.value;
         if (!plan) return;
         form.value.subject_name = plan.subject_name;
-        form.value.teacher_id = availableTeachers.value.some(teacher => teacher.id === plan.teacher_id) ? plan.teacher_id : null;
-        form.value.teacher2_id = availableTeachers2.value.some(teacher => teacher.id === plan.teacher2_id) ? plan.teacher2_id : null;
+        const primaryChoices = splitWorkload.value
+            ? [plan.teacher_hours !== 0 ? plan.teacher_id : null, plan.teacher2_hours !== 0 ? plan.teacher2_id : null]
+            : [plan.teacher_id ?? plan.teacher2_id];
+        form.value.teacher_id = primaryChoices.find(id => slotOptions.value.teachers.includes(id))
+            ?? primaryChoices.find(id => availableTeachers.value.some(teacher => teacher.id === id))
+            ?? null;
+        form.value.teacher2_id = !splitWorkload.value && availableTeachers2.value.some(teacher => teacher.id === plan.teacher2_id)
+            ? plan.teacher2_id : null;
         if (plan.requires_room === false) {
             form.value.room_name = 'Без кабинета';
             form.value.room2_name = null;
             return;
         }
         form.value.room_name = availableRooms.value.some(room => room.name === plan.room_name) ? plan.room_name : '';
-        form.value.room2_name = availableRooms2.value.some(room => room.name === plan.room2_name) ? plan.room2_name : null;
+        form.value.room2_name = !splitWorkload.value && availableRooms2.value.some(room => room.name === plan.room2_name) ? plan.room2_name : null;
         if (!form.value.room_name && !isOverlapPlan(plan)) updateRoomFromTeacher();
     };
     const openEditModal = entry => {
@@ -127,7 +139,7 @@ function useScheduleLessonEditor({
     const deleteCardEntry = async entry => { if (!confirm('Удалить занятие без возможности восстановления?')) return; const response = await fetch(`/schedule/${entry.id}`, { method: 'DELETE' }); if (response.ok) { activeCardId.value = null; await fetchSchedule(); } };
 
     return {
-        modalMode, form, selectedPlanId, selectedPlan, isOverlapPlan, overlapTeacherIds,
+        modalMode, form, selectedPlanId, selectedPlan, isOverlapPlan, overlapTeacherIds, splitWorkload,
         lessonError, slotOptionsLoading, groupPlans, availableTimeSlots, availableTeachers,
         availableTeachers2, availableRooms, availableRooms2, openCreateModal, openEditModal,
         toggleCardActions, deleteCardEntry, saveEntry, deleteEntry, onPlanChange,

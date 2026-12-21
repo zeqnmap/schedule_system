@@ -237,7 +237,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, vModelText: _vModelText, withDirectives: _withDirectives, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect, resolveComponent: _resolveComponent, createVNode: _createVNode, vModelCheckbox: _vModelCheckbox, withModifiers: _withModifiers, createTextVNode: _createTextVNode, Transition: _Transition, withCtx: _withCtx } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, vModelText: _vModelText, withDirectives: _withDirectives, renderList: _renderList, Fragment: _Fragment, vModelSelect: _vModelSelect, resolveComponent: _resolveComponent, createVNode: _createVNode, createTextVNode: _createTextVNode, vModelCheckbox: _vModelCheckbox, withModifiers: _withModifiers, Transition: _Transition, withCtx: _withCtx } = _Vue
 
     const _component_searchable_select = _resolveComponent("searchable-select")
 
@@ -366,10 +366,11 @@ return function render(_ctx, _cache) {
               }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "options"])
             ]),
             _createElementVNode("div", null, [
-              _createElementVNode("label", { class: "block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "Часов на полугодие"),
+              _createElementVNode("label", { class: "block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "Часов группы на полугодие"),
               _withDirectives(_createElementVNode("input", {
                 "onUpdate:modelValue": $event => ((form.total_hours) = $event),
                 type: "number",
+                min: "0",
                 required: "",
                 placeholder: "Напр. 70",
                 class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-base"
@@ -407,30 +408,98 @@ return function render(_ctx, _cache) {
                 "onUpdate:modelValue": $event => ((form.teacher_id) = $event),
                 options: teachers,
                 "option-label": "name",
+                onChange: onTeacherChange,
                 placeholder: "Выберите преподавателя...",
                 "search-placeholder": "Найти преподавателя...",
                 "format-option": t => `${t.name} (Каб. ${t.default_room ?? '—'})`,
                 required: "",
                 class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"
-              }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "options", "format-option"])
+              }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "options", "onChange", "format-option"])
             ]),
             _createElementVNode("div", null, [
               _createElementVNode("label", { class: "block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2" }, "Второй преподаватель"),
               _createVNode(_component_searchable_select, {
                 modelValue: form.teacher2_id,
                 "onUpdate:modelValue": $event => ((form.teacher2_id) = $event),
-                options: teachers,
+                options: teachers.filter(teacher => teacher.id !== form.teacher_id),
                 "option-label": "name",
+                onChange: onSecondTeacherChange,
                 placeholder: "Нет",
                 "search-placeholder": "Найти преподавателя...",
                 class: "input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"
-              }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "options"])
+              }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "options", "onChange"])
             ]),
+            (form.teacher2_id || hasImportedVacancy)
+              ? (_openBlock(), _createElementBlock("div", {
+                  key: 0,
+                  class: "space-y-2"
+                }, [
+                  _createElementVNode("div", { class: "grid grid-cols-1 sm:grid-cols-2 gap-4" }, [
+                    _createElementVNode("label", { class: "block text-xs font-bold" }, [
+                      _createTextVNode(" Часы основного преподавателя "),
+                      _withDirectives(_createElementVNode("input", {
+                        "onUpdate:modelValue": $event => ((form.teacher_hours) = $event),
+                        type: "number",
+                        min: "0",
+                        max: form.total_hours,
+                        placeholder: String(form.total_hours ?? ''),
+                        class: "input-modern mt-1 w-full px-3 py-2"
+                      }, null, 8 /* PROPS */, ["onUpdate:modelValue", "max", "placeholder"]), [
+                        [
+                          _vModelText,
+                          form.teacher_hours,
+                          void 0,
+                          { number: true }
+                        ]
+                      ])
+                    ]),
+                    (form.teacher2_id)
+                      ? (_openBlock(), _createElementBlock("label", {
+                          key: 0,
+                          class: "block text-xs font-bold"
+                        }, [
+                          _createTextVNode(" Часы второго преподавателя "),
+                          _withDirectives(_createElementVNode("input", {
+                            "onUpdate:modelValue": $event => ((form.teacher2_hours) = $event),
+                            type: "number",
+                            min: "0",
+                            max: form.total_hours,
+                            placeholder: String(form.total_hours ?? ''),
+                            class: "input-modern mt-1 w-full px-3 py-2"
+                          }, null, 8 /* PROPS */, ["onUpdate:modelValue", "max", "placeholder"]), [
+                            [
+                              _vModelText,
+                              form.teacher2_hours,
+                              void 0,
+                              { number: true }
+                            ]
+                          ])
+                        ]))
+                      : _createCommentVNode("v-if", true)
+                  ]),
+                  hasImportedVacancy
+                    ? (_openBlock(), _createElementBlock("p", {
+                        key: 0,
+                        class: "text-sm"
+                      }, "Часы без назначения в Excel: " + _toDisplayString(form.teacher2_hours) + ".", 1 /* TEXT */))
+                    : (_openBlock(), _createElementBlock("p", {
+                        key: 1,
+                        class: "text-sm"
+                      }, "Если поле пустое, преподавателю назначаются все часы группы.")),
+                  (manualHoursRequired && form.auto_schedule)
+                    ? (_openBlock(), _createElementBlock("p", {
+                        key: 2,
+                        role: "status",
+                        class: "text-sm font-bold"
+                      }, " Для такой нагрузки отключите автогенерацию и назначьте преподавателей вручную. "))
+                    : _createCommentVNode("v-if", true)
+                ]))
+              : _createCommentVNode("v-if", true),
             _createElementVNode("div", { class: "bg-slate-50 p-5 rounded-2xl border border-slate-100 space-y-3" }, [
               _createElementVNode("label", { class: "flex items-center justify-between gap-4 cursor-pointer" }, [
                 _createElementVNode("span", null, [
                   _createElementVNode("strong", { class: "block text-sm text-slate-800" }, "Учитывать в автогенерации"),
-                  _createElementVNode("span", { class: "block text-xs font-semibold text-slate-400 mt-1" }, "Отключите для плана, который ведётся вне сетки расписания.")
+                  _createElementVNode("span", { class: "block text-xs font-semibold text-slate-400 mt-1" }, "Отключите, если занятия по плану расставляются вручную.")
                 ]),
                 _withDirectives(_createElementVNode("input", {
                   "onUpdate:modelValue": $event => ((form.auto_schedule) = $event),
@@ -456,7 +525,7 @@ return function render(_ctx, _cache) {
             ]),
             (form.requires_room)
               ? (_openBlock(), _createElementBlock("div", {
-                  key: 0,
+                  key: 1,
                   class: "grid grid-cols-1 sm:grid-cols-2 gap-4"
                 }, [
                   _createElementVNode("div", null, [
@@ -3187,9 +3256,15 @@ return function render(_ctx, _cache) {
                           }, null, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "options"])
                         ])
                       ]),
+                      splitWorkload
+                        ? (_openBlock(), _createElementBlock("p", {
+                            key: 0,
+                            class: "text-sm"
+                          }, " Нагрузка по плану " + _toDisplayString(selectedPlan.teacher_hours ?? selectedPlan.total_hours) + " / " + _toDisplayString(selectedPlan.teacher2_hours ?? selectedPlan.total_hours) + " ч. Выберите преподавателей, которые ведут это занятие. ", 1 /* TEXT */))
+                        : _createCommentVNode("v-if", true),
                       (selectedPlan?.requires_room !== false)
                         ? (_openBlock(), _createElementBlock("div", {
-                            key: 0,
+                            key: 1,
                             class: "lesson-dialog__fields grid grid-cols-2 gap-4"
                           }, [
                             _createElementVNode("div", null, [
@@ -3229,7 +3304,7 @@ return function render(_ctx, _cache) {
                             ])
                           ]))
                         : (_openBlock(), _createElementBlock("div", {
-                            key: 1,
+                            key: 2,
                             class: "rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm font-bold text-slate-500"
                           }, "Для этого плана кабинет не учитывается."))
                     ]),
@@ -3451,7 +3526,7 @@ return function render(_ctx, _cache) {
         (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(progressList, (p) => {
           return (_openBlock(), _createElementBlock("article", {
             key: p.plan_id,
-            class: _normalizeClass(["progress-card", p.diff === 0 ? 'progress-card--complete' : (p.diff < 0 ? 'progress-card--pending' : 'progress-card--over')])
+            class: _normalizeClass(["progress-card", p.diff === 0 && p.teacher_workload_matches !== false && !p.unassigned_plan_hours ? 'progress-card--complete' : (p.diff <= 0 ? 'progress-card--pending' : 'progress-card--over')])
           }, [
             _createElementVNode("div", { class: "progress-card__heading" }, [
               _createElementVNode("div", { class: "progress-card__main" }, [
@@ -3460,14 +3535,19 @@ return function render(_ctx, _cache) {
                   _createElementVNode("span", null, _toDisplayString(p.term_name), 1 /* TEXT */)
                 ]),
                 _createElementVNode("h3", { class: "progress-card__subject" }, _toDisplayString(p.subject_name), 1 /* TEXT */),
-                _createElementVNode("p", { class: "progress-card__teacher" }, [
-                  _createTextVNode(_toDisplayString(p.teacher_name), 1 /* TEXT */),
-                  (p.teacher2_name)
-                    ? (_openBlock(), _createElementBlock(_Fragment, { key: 0 }, [
-                        _createTextVNode(" + " + _toDisplayString(p.teacher2_name), 1 /* TEXT */)
-                      ], 64 /* STABLE_FRAGMENT */))
-                    : _createCommentVNode("v-if", true)
-                ])
+                (!p.teacher_workload?.length)
+                  ? (_openBlock(), _createElementBlock("p", {
+                      key: 0,
+                      class: "progress-card__teacher"
+                    }, [
+                      _createTextVNode(_toDisplayString(p.teacher_name), 1 /* TEXT */),
+                      (p.teacher2_name)
+                        ? (_openBlock(), _createElementBlock(_Fragment, { key: 0 }, [
+                            _createTextVNode(" + " + _toDisplayString(p.teacher2_name), 1 /* TEXT */)
+                          ], 64 /* STABLE_FRAGMENT */))
+                        : _createCommentVNode("v-if", true)
+                    ]))
+                  : _createCommentVNode("v-if", true)
               ]),
               _createElementVNode("div", { class: "progress-card__total" }, [
                 _createElementVNode("span", null, "В расписании / план"),
@@ -3550,16 +3630,40 @@ return function render(_ctx, _cache) {
                   ]))
                 : _createCommentVNode("v-if", true)
             ]),
+            (p.teacher_workload?.length)
+              ? (_openBlock(), _createElementBlock("ul", {
+                  key: 0,
+                  class: "progress-card__teacher mb-3",
+                  "aria-label": "Часы преподавателей в расписании и по плану"
+                }, [
+                  (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(p.teacher_workload, (teacher) => {
+                    return (_openBlock(), _createElementBlock("li", { key: teacher.teacher_id }, [
+                      _createTextVNode(_toDisplayString(teacher.teacher_name) + " · " + _toDisplayString(teacher.scheduled_hours) + " / " + _toDisplayString(teacher.planned_hours) + " ч ", 1 /* TEXT */),
+                      (teacher.scheduled_hours > teacher.planned_hours)
+                        ? (_openBlock(), _createElementBlock("strong", { key: 0 }, " · Сверх плана"))
+                        : _createCommentVNode("v-if", true)
+                    ]))
+                  }), 128 /* KEYED_FRAGMENT */))
+                ]))
+              : _createCommentVNode("v-if", true),
+            (p.unassigned_plan_hours)
+              ? (_openBlock(), _createElementBlock("p", {
+                  key: 1,
+                  class: "progress-card__teacher mb-3"
+                }, "Часы без назначения в Excel: " + _toDisplayString(p.unassigned_plan_hours) + ".", 1 /* TEXT */))
+              : _createCommentVNode("v-if", true),
             _createElementVNode("div", { class: "progress-card__footer" }, [
-              (p.diff === 0)
-                ? (_openBlock(), _createElementBlock("strong", { key: 0 }, "План распределён"))
-                : (p.diff < 0)
-                  ? (_openBlock(), _createElementBlock("strong", { key: 1 }, "Не распределено: " + _toDisplayString(Math.abs(p.diff)) + " ч", 1 /* TEXT */))
-                  : (_openBlock(), _createElementBlock("strong", { key: 2 }, "Сверх плана: " + _toDisplayString(p.diff) + " ч", 1 /* TEXT */))
+              (p.diff < 0)
+                ? (_openBlock(), _createElementBlock("strong", { key: 0 }, "Часов группы осталось: " + _toDisplayString(Math.abs(p.diff)), 1 /* TEXT */))
+                : (p.diff > 0)
+                  ? (_openBlock(), _createElementBlock("strong", { key: 1 }, "Часы группы сверх плана: " + _toDisplayString(p.diff), 1 /* TEXT */))
+                  : (p.teacher_workload_matches === false || p.unassigned_plan_hours)
+                    ? (_openBlock(), _createElementBlock("strong", { key: 2 }, "Часы группы распределены. Проверьте нагрузку преподавателей."))
+                    : (_openBlock(), _createElementBlock("strong", { key: 3 }, "План распределён"))
             ]),
             (p.ambiguous_hours)
               ? (_openBlock(), _createElementBlock("p", {
-                  key: 0,
+                  key: 2,
                   class: "mt-2 text-sm text-amber-800"
                 }, "Часы предмета без однозначной привязки: " + _toDisplayString(p.ambiguous_hours) + ". Укажите учебный план в занятии.", 1 /* TEXT */))
               : _createCommentVNode("v-if", true)

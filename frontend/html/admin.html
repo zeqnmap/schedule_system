@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Учебные планы | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
-    <link rel="stylesheet" href="/vendor/tailwind.css">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261220-audit-page"></script>
+    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261221-course-hours">
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261221-course-hours"></script>
     <link rel="stylesheet" href="../css/app-shell.css?v=20261220-college-catalog">
     <link rel="stylesheet" href="../css/admin.css?v=20261001-plan-filters">
     <script src="../js/csrf.js?v=1" defer></script>
@@ -14,7 +14,7 @@
     <script src="../js/searchable-select.js"></script>
     <script src="../js/date-field.js?v=20261219-day-month-year" defer></script>
     <script src="../js/academic-year.js?v=20261219-year-catalog" defer></script>
-    <script src="../js/admin.js?v=20261220-audit-page" defer></script>
+    <script src="../js/admin.js?v=20261221-course-hours" defer></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 </head>
 <body class="page-plans text-slate-800 antialiased min-h-screen">
@@ -72,8 +72,8 @@
                     </div>
 
                     <div>
-                        <label class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">Часов на полугодие</label>
-                        <input v-model.number="form.total_hours" type="number" required placeholder="Напр. 70" class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-base">
+                        <label class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">Часов группы на полугодие</label>
+                        <input v-model.number="form.total_hours" type="number" min="0" required placeholder="Напр. 70" class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-base">
                     </div>
 
                     <div class="bg-slate-50 p-5 rounded-2xl border border-slate-100">
@@ -84,20 +84,40 @@
 
                     <div>
                         <label class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">Основной преподаватель</label>
-                        <searchable-select v-model="form.teacher_id" :options="teachers" option-label="name"
+                        <searchable-select v-model="form.teacher_id" :options="teachers" option-label="name" @change="onTeacherChange"
                             placeholder="Выберите преподавателя..." search-placeholder="Найти преподавателя..."
                             :format-option="t => `${t.name} (Каб. ${t.default_room ?? '—'})`" required class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"></searchable-select>
                     </div>
 
                     <div>
                         <label class="block text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">Второй преподаватель</label>
-                        <searchable-select v-model="form.teacher2_id" :options="teachers" option-label="name"
+                        <searchable-select v-model="form.teacher2_id" :options="teachers.filter(teacher => teacher.id !== form.teacher_id)" option-label="name" @change="onSecondTeacherChange"
                             placeholder="Нет" search-placeholder="Найти преподавателя..." class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"></searchable-select>
+                    </div>
+
+                    <div v-if="form.teacher2_id || hasImportedVacancy" class="space-y-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <label class="block text-xs font-bold">
+                                Часы основного преподавателя
+                                <input v-model.number="form.teacher_hours" type="number" min="0" :max="form.total_hours"
+                                    :placeholder="String(form.total_hours ?? '')" class="input-modern mt-1 w-full px-3 py-2">
+                            </label>
+                            <label v-if="form.teacher2_id" class="block text-xs font-bold">
+                                Часы второго преподавателя
+                                <input v-model.number="form.teacher2_hours" type="number" min="0" :max="form.total_hours"
+                                    :placeholder="String(form.total_hours ?? '')" class="input-modern mt-1 w-full px-3 py-2">
+                            </label>
+                        </div>
+                        <p v-if="hasImportedVacancy" class="text-sm">Часы без назначения в Excel: {{ form.teacher2_hours }}.</p>
+                        <p v-else class="text-sm">Если поле пустое, преподавателю назначаются все часы группы.</p>
+                        <p v-if="manualHoursRequired && form.auto_schedule" role="status" class="text-sm font-bold">
+                            Для такой нагрузки отключите автогенерацию и назначьте преподавателей вручную.
+                        </p>
                     </div>
 
                     <div class="bg-slate-50 p-5 rounded-2xl border border-slate-100 space-y-3">
                         <label class="flex items-center justify-between gap-4 cursor-pointer">
-                            <span><strong class="block text-sm text-slate-800">Учитывать в автогенерации</strong><span class="block text-xs font-semibold text-slate-400 mt-1">Отключите для плана, который ведётся вне сетки расписания.</span></span>
+                            <span><strong class="block text-sm text-slate-800">Учитывать в автогенерации</strong><span class="block text-xs font-semibold text-slate-400 mt-1">Отключите, если занятия по плану расставляются вручную.</span></span>
                             <input v-model="form.auto_schedule" type="checkbox" class="h-5 w-5 accent-emerald-600">
                         </label>
                         <label class="flex items-center justify-between gap-4 cursor-pointer border-t border-slate-200 pt-3">

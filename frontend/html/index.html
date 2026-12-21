@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Сетка расписания | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
     <link rel="stylesheet" href="/vendor/tailwind.css?v=20261218-grid-slots">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261219-active-year-scope"></script>
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261221-course-hours"></script>
     <link rel="stylesheet" href="../css/app-shell.css?v=20261220-college-catalog">
     <link rel="stylesheet" href="../css/index.css?v=20261219-generation-location">
     <script src="../js/searchable-select.js?v=20261215-lesson-dialog"></script>
@@ -15,7 +15,7 @@
     <script src="../js/schedule-calendar.js?v=20261219-year-catalog" defer></script>
     <script src="../js/schedule-curator-hours.js?v=20261220-settings-year" defer></script>
     <script src="../js/schedule-grid.js?v=20261218-grid-controls" defer></script>
-    <script src="../js/schedule-lesson-editor.js?v=20261218-grid-slots" defer></script>
+    <script src="../js/schedule-lesson-editor.js?v=20261221-course-hours" defer></script>
     <script src="../js/schedule-exports.js?v=20261219-day-month-year" defer></script>
     <script src="../js/date-field.js?v=20261219-day-month-year" defer></script>
     <script src="../js/academic-year.js?v=20261219-year-catalog" defer></script>
@@ -258,6 +258,11 @@
                                     placeholder="--- Нет ---" search-placeholder="Найти преподавателя..." class="input-modern w-full px-5 py-4 text-slate-900 font-bold text-sm cursor-pointer"></searchable-select>
                             </div>
                         </div>
+                        <p v-if="splitWorkload" class="text-sm">
+                            Нагрузка по плану {{ selectedPlan.teacher_hours ?? selectedPlan.total_hours }} /
+                            {{ selectedPlan.teacher2_hours ?? selectedPlan.total_hours }} ч.
+                            Выберите преподавателей, которые ведут это занятие.
+                        </p>
                         <div v-if="selectedPlan?.requires_room !== false" class="lesson-dialog__fields grid grid-cols-2 gap-4">
                             <div>
                                 <label class="block text-[11px] font-extrabold text-slate-400 uppercase tracking-widest mb-2">Кабинет 1</label>

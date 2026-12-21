@@ -17,9 +17,8 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from .. import models
-from ..data_access import (
-    PlanAssignments, entries_in_date_range, in_academic_year, plan_scope, schedule_entry_date, teacher_plan_allocations,
-)
+from ..course_hours import group_plan_hours, teacher_plan_allocations
+from ..data_access import PlanAssignments, entries_in_date_range, in_academic_year, plan_scope, schedule_entry_date
 
 
 def statement_plans(db, academic_year_id, start_date, end_date, selection):
@@ -27,10 +26,11 @@ def statement_plans(db, academic_year_id, start_date, end_date, selection):
     query = db.query(plan).options(joinedload(plan.term)).filter(selection)
     if academic_year_id is not None:
         query = query.filter(in_academic_year(plan, academic_year_id))
+    years = {year.id: year for year in db.query(models.AcademicYear)}
     for item in query:
-        term = item.term
-        if term and ((term.end_date and term.end_date < start_date) or
-                     (term.start_date and term.start_date > end_date)):
+        period = item.term or years.get(item.academic_year_id)
+        if period and ((period.end_date and period.end_date < start_date) or
+                       (period.start_date and period.start_date > end_date)):
             continue
         yield item
 
@@ -81,7 +81,7 @@ def build_hours_statement_pdf(db: Session, group_id: int, start_date: date, end_
         rows_by_key[key] = {
             "subject": plan.subject_name or "Без названия",
             "teacher": " / ".join(filter(None, [teachers.get(plan.teacher_id), teachers.get(plan.teacher2_id)])) or "Не назначен",
-            "plan": int(plan.total_hours or 0),
+            "plan": group_plan_hours(plan),
             "hours": {},
         }
     for entry, day in entries:
@@ -176,7 +176,7 @@ def build_teacher_hours_statement_pdf(db: Session, teacher_id: int, start_date: 
     )
     plan_by_group = {}
     for item in plans:
-        allocation = teacher_plan_allocations(item).get(teacher_id) or 0
+        allocation = teacher_plan_allocations(item).get(teacher_id, 0)
         plan_by_group[item.group_id] = plan_by_group.get(item.group_id, 0) + int(allocation)
     entry = models.ScheduleEntry
     entries = statement_entries(

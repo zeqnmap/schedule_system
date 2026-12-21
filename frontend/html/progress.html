@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Аналитика | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
-    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261220-progress-filters">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261220-progress-filters"></script>
+    <link rel="stylesheet" href="/vendor/tailwind.css?v=20261221-course-hours">
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261221-course-hours"></script>
     <link rel="stylesheet" href="../css/app-shell.css?v=20261220-college-catalog">
     <link rel="stylesheet" href="../css/progress.css?v=20261220-progress-filters-dark">
     <script src="../js/csrf.js?v=1" defer></script>
@@ -40,7 +40,7 @@
         </div>
 
         <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            <article v-for="p in progressList" :key="p.plan_id" class="progress-card" :class="p.diff === 0 ? 'progress-card--complete' : (p.diff < 0 ? 'progress-card--pending' : 'progress-card--over')">
+            <article v-for="p in progressList" :key="p.plan_id" class="progress-card" :class="p.diff === 0 && p.teacher_workload_matches !== false && !p.unassigned_plan_hours ? 'progress-card--complete' : (p.diff <= 0 ? 'progress-card--pending' : 'progress-card--over')">
                 <div class="progress-card__heading">
                     <div class="progress-card__main">
                         <div class="progress-card__meta">
@@ -48,7 +48,7 @@
                             <span>{{ p.term_name }}</span>
                         </div>
                         <h3 class="progress-card__subject">{{ p.subject_name }}</h3>
-                        <p class="progress-card__teacher">{{ p.teacher_name }}<template v-if="p.teacher2_name"> + {{ p.teacher2_name }}</template></p>
+                        <p v-if="!p.teacher_workload?.length" class="progress-card__teacher">{{ p.teacher_name }}<template v-if="p.teacher2_name"> + {{ p.teacher2_name }}</template></p>
                     </div>
                     <div class="progress-card__total"><span>В расписании / план</span><strong>{{ p.scheduled_hours }} <small>/ {{ p.total_hours }} ч</small></strong></div>
                 </div>
@@ -66,7 +66,19 @@
                         <div class="progress-card__bar" role="progressbar" aria-label="Часы без даты от учебного плана" :aria-valuenow="progressPercent(p.undated_hours, p.total_hours)" aria-valuemin="0" aria-valuemax="100"><div class="progress-card__fill--undated" :style="{ width: progressPercent(p.undated_hours, p.total_hours) + '%' }"></div></div>
                     </div>
                 </div>
-                <div class="progress-card__footer"><strong v-if="p.diff === 0">План распределён</strong><strong v-else-if="p.diff < 0">Не распределено: {{ Math.abs(p.diff) }} ч</strong><strong v-else>Сверх плана: {{ p.diff }} ч</strong></div>
+                <ul v-if="p.teacher_workload?.length" class="progress-card__teacher mb-3" aria-label="Часы преподавателей в расписании и по плану">
+                    <li v-for="teacher in p.teacher_workload" :key="teacher.teacher_id">
+                        {{ teacher.teacher_name }} · {{ teacher.scheduled_hours }} / {{ teacher.planned_hours }} ч
+                        <strong v-if="teacher.scheduled_hours > teacher.planned_hours"> · Сверх плана</strong>
+                    </li>
+                </ul>
+                <p v-if="p.unassigned_plan_hours" class="progress-card__teacher mb-3">Часы без назначения в Excel: {{ p.unassigned_plan_hours }}.</p>
+                <div class="progress-card__footer">
+                    <strong v-if="p.diff < 0">Часов группы осталось: {{ Math.abs(p.diff) }}</strong>
+                    <strong v-else-if="p.diff > 0">Часы группы сверх плана: {{ p.diff }}</strong>
+                    <strong v-else-if="p.teacher_workload_matches === false || p.unassigned_plan_hours">Часы группы распределены. Проверьте нагрузку преподавателей.</strong>
+                    <strong v-else>План распределён</strong>
+                </div>
                 <p v-if="p.ambiguous_hours" class="mt-2 text-sm text-amber-800">Часы предмета без однозначной привязки: {{ p.ambiguous_hours }}. Укажите учебный план в занятии.</p>
             </article>
         </div>

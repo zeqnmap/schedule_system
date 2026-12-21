@@ -4,7 +4,8 @@ from datetime import timedelta
 from sqlalchemy import or_
 
 from .. import models
-from ..data_access import group_has_classes_on_date, in_academic_year, schedule_entry_date, teacher_plan_allocations
+from ..course_hours import lesson_teacher_ids, teacher_plan_allocations
+from ..data_access import group_has_classes_on_date, in_academic_year, schedule_entry_date
 
 
 WEEK = timedelta(weeks=1)
@@ -25,12 +26,13 @@ def scheduled_week_workload(db, week_start, academic_year_id=None):
         year_query = year_query.filter_by(id=academic_year_id)
         entries = entries.filter(in_academic_year(models.ScheduleEntry, academic_year_id))
     years = {year.id: year for year in year_query}
+    term_years = dict(db.query(models.GroupTerm.id, models.GroupTerm.academic_year_id).all())
     for entry in entries:
-        year = years.get(entry.academic_year_id or academic_year_id)
+        year = years.get(entry.academic_year_id or term_years.get(entry.term_id))
         lesson_date = schedule_entry_date(entry, year)
         if lesson_date is None or not week_start <= lesson_date <= week_end:
             continue
-        for teacher_id in {entry.teacher_id, entry.teacher2_id} - {None}:
+        for teacher_id in lesson_teacher_ids(entry):
             if teacher_id in totals:
                 totals[teacher_id]['lessons'] += 1
                 subjects[teacher_id][entry.subject_name or 'Без названия'] += 1

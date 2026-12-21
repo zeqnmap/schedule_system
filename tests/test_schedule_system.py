@@ -2306,10 +2306,9 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(solver.get_teacher_vacation_weeks(teacher), {2})
         self.assertEqual(solver.get_teacher_working_days(SimpleNamespace(working_days="")), {1, 2, 3, 4, 5})
 
-    def test_parallel_teacher_hours_count_as_maximum_not_sum(self):
-        plan = SimpleNamespace(teacher_hours=10, teacher2_hours=8, total_hours=18)
-        self.assertEqual(solver.planned_lessons(plan), 10)
-        self.assertEqual(solver.SubjectDemand(SimpleNamespace(id=1, group_id=1, teacher_hours=10, teacher2_hours=8, total_hours=18), 3, "auto", 10).scheduled_total, 10)
+    def test_group_hours_are_independent_of_parallel_teacher_allocations(self):
+        plan = SimpleNamespace(id=1, group_id=1, teacher_hours=10, teacher2_hours=8, total_hours=12)
+        self.assertEqual(solver.SubjectDemand(plan, 3, "auto", 12).scheduled_total, 12)
 
     def test_course_rule_prefers_group_override_and_term_match(self):
         group = SimpleNamespace(id=3, course=1)
@@ -2888,6 +2887,314 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(solver.build_subject_demands(self.db, [item.group], [item.plan], [], 1, {item.group.id: item.term}, archived={item.group.id}), [])
         other_term = SimpleNamespace(id=item.term.id + 1, term_number=2)
         self.assertEqual(solver.build_subject_demands(self.db, [item.group], [item.plan], [], 1, {item.group.id: other_term}), [])
+
+    def test_imported_single_teacher_hours_follow_plan_edit_through_generation(self):
+        import sqlite3
+        from xml.etree import ElementTree as ET
+        from zipfile import ZipFile
+
+        from backend.app import import_second_semester as importer
+
+        item = self.fixture(with_plan=False)
+        item.group.weekly_hours = 12
+        self.db.add(models.Subject(name="Математика"))
+        self.db.commit()
+        ns = importer.NS
+        workbook = ET.Element(ns + "workbook")
+        ET.SubElement(workbook, ns + "sheet", {"name": importer.SHEET, importer.REL_ID: "rId1"})
+        relations = ET.Element("Relationships")
+        ET.SubElement(relations, "Relationship", Id="rId1", Target="worksheets/sheet1.xml")
+        worksheet = ET.Element(ns + "worksheet")
+        sheet_data = ET.SubElement(worksheet, ns + "sheetData")
+        for index, values in enumerate((importer.HEADINGS, {
+            "B": str(item.group.number), "D": "профессиональный", "F": "Математика",
+            "M": "8", "X": item.teacher.name,
+        }), 1):
+            row = ET.SubElement(sheet_data, ns + "row", r=str(index))
+            for col, value in values.items():
+                cell = ET.SubElement(row, ns + "c", r=f"{col}{index}", t="inlineStr")
+                ET.SubElement(ET.SubElement(cell, ns + "is"), ns + "t").text = value
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "load.xlsx"
+            with ZipFile(path, "w") as book:
+                for name, node in (
+                    ("xl/workbook.xml", workbook), ("xl/_rels/workbook.xml.rels", relations),
+                    ("xl/worksheets/sheet1.xml", worksheet),
+                ):
+                    book.writestr(name, ET.tostring(node))
+            loads, exclusions = importer.read_load(path)
+        with sqlite3.connect(self.db.get_bind().url.database) as connection:
+            connection.row_factory = sqlite3.Row
+            report = importer.semester_import(connection, loads, exclusions)
+            self.assertEqual(report["blocking"], [])
+        plan = self.client.get("/course_plans/").json()[0]
+        self.assertEqual((plan["total_hours"], plan["teacher_hours"]), (8, 8))
+        saved = self.client.put(f"/course_plans/{plan['id']}", json={
+            **plan, "total_hours": 12, "max_weekly_hours": 12,
+        })
+        self.assertEqual(saved.status_code, 200, saved.text)
+        response = self.client.post("/generate_schedule/?term_number=2")
+        self.assertEqual(response.status_code, 200, response.text)
+        progress = self.client.get("/plans-progress/").json()[0]
+        self.assertEqual(
+            (saved.json()["teacher_hours"], progress["total_hours"], progress["scheduled_hours"]),
+            (12, 12, 12),
+        )
+        self.assert_hours_statement(item, 12, 12, teacher_id=item.teacher.id)
+
+    def test_unequal_teacher_hours_require_manual_scheduling_and_match_statements(self):
+        item = self.fixture(with_plan=False)
+        item.group.weekly_hours = 12
+        second = models.Teacher(name="Второй преподаватель")
+        self.db.add(second)
+        self.db.commit()
+        payload = {
+            "group_id": item.group.id, "term_id": item.term.id, "subject_name": "Математика",
+            "teacher_id": item.teacher.id, "teacher2_id": second.id, "total_hours": 8,
+            "teacher_hours": 8, "teacher2_hours": 4, "requires_room": False, "max_weekly_hours": 8,
+        }
+        created = self.client.post("/course_plans/", json=payload)
+        self.assertEqual(created.status_code, 200, created.text)
+        plan_id = created.json()["id"]
+        generated = self.client.post("/generate_schedule/?term_number=1")
+        self.assertEqual(generated.status_code, 400, generated.text)
+        self.assertIn("нагрузк", generated.json()["detail"])
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 0)
+        for slot in range(1, 9):
+            lesson_payload = {
+                "group_id": item.group.id, "term_id": item.term.id, "plan_id": plan_id,
+                "week_number": 1, "day_of_week": 2, "time_slot": slot, "subject_name": "Математика",
+                "teacher_id": item.teacher.id, "teacher2_id": second.id if slot <= 4 else None,
+                "room_name": "Без кабинета",
+            }
+            lesson = self.client.post("/schedule/", json=lesson_payload)
+            self.assertEqual(lesson.status_code, 200, lesson.text)
+        lesson_url = f"/schedule/{lesson.json()['id']}"
+        changed = self.client.put(lesson_url, json={**lesson_payload, "teacher2_id": second.id})
+        self.assertEqual(changed.status_code, 200, changed.text)
+        over = self.client.get("/plans-progress/").json()[0]
+        self.assertEqual(over["scheduled_hours"], 8)
+        self.assertFalse(over["teacher_workload_matches"])
+        self.assert_hours_statement(item, 4, 5, teacher_id=second.id)
+        restored = self.client.put(lesson_url, json=lesson_payload)
+        self.assertEqual(restored.status_code, 200, restored.text)
+        progress = self.client.get("/plans-progress/").json()[0]
+        self.assertTrue(progress["teacher_workload_matches"])
+        self.assertEqual((progress["scheduled_hours"], progress["percentage"]), (8, 100))
+        self.assertEqual(
+            {row["teacher_id"]: (row["planned_hours"], row["scheduled_hours"])
+             for row in progress["teacher_workload"]},
+            {item.teacher.id: (8, 8), second.id: (4, 4)},
+        )
+        self.assert_hours_statement(item, 8, 8)
+        self.assert_hours_statement(item, 8, 8, teacher_id=item.teacher.id)
+        self.assert_hours_statement(item, 4, 4, teacher_id=second.id)
+
+    def test_course_plan_allocations_follow_teacher_changes_and_zero_is_explicit(self):
+        item = self.fixture(with_plan=False)
+        item.group.weekly_hours = 12
+        second = models.Teacher(name="Второй преподаватель")
+        replacement = models.Teacher(name="Новый преподаватель", working_days="3,4,5")
+        self.db.add_all([second, replacement])
+        self.db.commit()
+        payload = {
+            "group_id": item.group.id, "term_id": item.term.id, "subject_name": "Физика",
+            "teacher_id": item.teacher.id, "teacher2_id": second.id, "total_hours": 8,
+            "teacher_hours": 8, "teacher2_hours": 4, "requires_room": False, "max_weekly_hours": 8,
+        }
+        created = self.client.post("/course_plans/", json=payload)
+        self.assertEqual(created.status_code, 200, created.text)
+        plan_id = created.json()["id"]
+        url = f"/course_plans/{plan_id}"
+        default_second = {key: value for key, value in payload.items() if key != "teacher2_hours"}
+        unchanged = self.client.put(url, json=default_second).json()
+        self.assertEqual(unchanged["teacher2_hours"], 4)
+        replaced = self.client.put(url, json={**default_second, "teacher2_id": replacement.id})
+        self.assertEqual(replaced.status_code, 200, replaced.text)
+        self.assertIsNone(replaced.json()["teacher2_hours"])
+        progress = self.client.get("/plans-progress/").json()[0]
+        self.assertEqual({row["teacher_id"]: row["planned_hours"] for row in progress["teacher_workload"]},
+                         {item.teacher.id: 8, replacement.id: 8})
+
+        zero = self.client.put(url, json={**default_second, "teacher2_id": replacement.id, "teacher2_hours": 0})
+        self.assertEqual(zero.status_code, 200, zero.text)
+        self.assertEqual(zero.json()["teacher2_hours"], 0)
+        options = self.client.get("/schedule/available-options", params={
+            "group_id": item.group.id, "term_id": item.term.id, "week_number": 1,
+            "day_of_week": 2, "time_slot": 1,
+        }).json()
+        self.assertIn(plan_id, options["plans"])
+        self.assertNotIn(replacement.id, options["teachers"])
+        gen = "/generate_schedule/?term_number=1"
+        self.assertEqual(self.client.post(gen).status_code, 400)
+        partial = self.client.put(url, json={**payload, "teacher_hours": 4, "teacher2_hours": 4})
+        self.assertEqual(partial.status_code, 200, partial.text)
+        self.assertEqual(self.client.post(gen).status_code, 400)
+
+        for changes in ({"teacher2_hours": 9}, {"teacher2_hours": -1},
+                        {"teacher2_id": item.teacher.id}, {"total_hours": -1}):
+            with self.subTest(changes=changes):
+                self.assertEqual(self.client.put(url, json={**payload, **changes}).status_code, 400)
+        for hours in (None, 8):
+            with self.subTest(second_allocation=hours):
+                self.assertEqual(self.client.put(url, json={**payload, "teacher2_hours": hours}).status_code, 200)
+                generated = self.client.post(gen)
+                self.assertEqual(generated.status_code, 200, generated.text)
+                entries = self.db.query(models.ScheduleEntry).filter_by(plan_id=plan_id).all()
+                self.assertEqual(len(entries), 8)
+                self.assertEqual({(row.teacher_id, row.teacher2_id) for row in entries},
+                                 {(item.teacher.id, second.id)})
+        self.assert_hours_statement(item, 8, 8, teacher_id=second.id)
+
+        zero_group = self.client.put(url, json={**payload, "total_hours": 0, "teacher2_id": None})
+        self.assertEqual(zero_group.status_code, 200, zero_group.text)
+        self.assertEqual(zero_group.json()["teacher_hours"], 0)
+        self.assertIsNone(zero_group.json()["teacher2_hours"])
+        self.assertEqual(self.client.post(gen).status_code, 400)
+        self.assertEqual(self.db.query(models.ScheduleEntry).filter_by(plan_id=plan_id).count(), 8)
+        solo = self.client.put(url, json={**payload, "total_hours": 12, "max_weekly_hours": 12, "teacher2_id": None})
+        self.assertEqual(solo.status_code, 200, solo.text)
+        self.assertEqual((solo.json()["teacher_hours"], solo.json()["teacher2_hours"]), (12, None))
+        self.assertEqual(self.db.query(models.ScheduleEntry).filter_by(plan_id=plan_id, teacher2_id=second.id).count(), 8)
+
+    def test_generation_preserves_manual_only_zero_load_archived_and_other_year_lessons(self):
+        item = self.fixture()
+        item.group.weekly_hours = 12
+        item.term.weeks = 2
+        item.term.end_date = date(2026, 9, 11)
+        item.plan.requires_room = False
+        item.plan.total_hours = 3
+        second = models.Teacher(name="Второй преподаватель")
+        next_year = models.AcademicYear(name="2027-2028", start_date=date(2027, 9, 1), end_date=date(2028, 8, 31))
+        self.db.add_all([second, next_year])
+        self.db.flush()
+        next_term = models.GroupTerm(group_id=item.group.id, academic_year_id=next_year.id,
+                                    name="Первый", term_number=1, start_week=1, weeks=1,
+                                    start_date=date(2027, 9, 1), end_date=date(2027, 9, 3))
+        self.db.add(next_term)
+        self.db.flush()
+        split, manual, zero, other_year = [
+            models.CoursePlan(group_id=item.group.id, term_id=term.id, subject_name=subject,
+                              teacher_id=item.teacher.id, total_hours=hours, requires_room=False,
+                              auto_schedule=automatic)
+            for term, subject, hours, automatic in (
+                (item.term, "Физика", 8, True), (item.term, "Химия", 4, False),
+                (item.term, "География", 0, True), (next_term, "Физика", 6, True),
+            )
+        ]
+        split.teacher2_id, split.teacher_hours, split.teacher2_hours = second.id, 8, 4
+        self.db.add_all([split, manual, zero, other_year, models.ArchivedWeek(
+            group_id=item.group.id, academic_year_id=item.year.id, week_number=2, is_archived=True,
+        )])
+        self.db.flush()
+        for plan, week, day, slot, teacher2 in (
+            (split, 1, 2, 1, second.id), (manual, 1, 2, 2, None),
+            (zero, 1, 2, 3, None), (item.plan, 2, 2, 4, None),
+            (other_year, 1, 3, 1, None),
+        ):
+            self.db.add(models.ScheduleEntry(
+                group_id=item.group.id, term_id=plan.term_id, plan_id=plan.id,
+                subject_name=plan.subject_name, teacher_id=item.teacher.id, teacher2_id=teacher2,
+                week_number=week, day_of_week=day, time_slot=slot, is_generated=True,
+            ))
+        self.db.commit()
+
+        def lesson_snapshot():
+            return {row.id: (row.term_id, row.plan_id, row.week_number, row.day_of_week,
+                             row.time_slot, row.teacher_id, row.teacher2_id, row.schedule_date)
+                    for row in self.db.query(models.ScheduleEntry)}
+
+        prior = lesson_snapshot()
+        gen = f"/generate_schedule/?term_number=1&academic_year_id={item.year.id}"
+        self.assertEqual(self.client.post(gen).status_code, 400)
+        self.assertEqual(lesson_snapshot(), prior)
+        forced = self.client.post(gen + "&force=true")
+        self.assertEqual(forced.status_code, 200, forced.text)
+        after = lesson_snapshot()
+        self.assertEqual({key: after[key] for key in prior}, prior)
+        self.assertEqual(len(after), len(prior) + 2)
+        self.assertTrue(self.db.query(models.ArchivedWeek).one().is_archived)
+        for year_id, term_id, plan_id, hours in (
+            (item.year.id, item.term.id, split.id, 8), (next_year.id, next_term.id, other_year.id, 6),
+        ):
+            rows = self.client.get("/plans-progress/", params={"academic_year_id": year_id, "as_of": "2028-01-01"}).json()
+            self.assertTrue(all(row["term_id"] == term_id for row in rows))
+            plan = next(row for row in rows if row["plan_id"] == plan_id)
+            self.assertEqual((plan["total_hours"], plan["completed_hours"], plan["undated_hours"]), (hours, 1, 0))
+
+    def test_old_solo_hours_and_imported_vacancy_have_distinct_meanings(self):
+        item = self.fixture()
+        item.group.weekly_hours = 12
+        item.plan.total_hours = 8
+        item.plan.teacher_hours = 4
+        item.plan.max_weekly_hours = 8
+        self.db.commit()
+        legacy = self.client.get("/course_plans/").json()[0]
+        self.assertEqual((legacy["teacher_hours"], legacy["teacher2_hours"]), (8, None))
+        self.db.refresh(item.plan)
+        self.assertEqual((item.plan.teacher_hours, item.plan.teacher2_hours), (4, None))
+        gen = "/generate_schedule/?term_number=1"
+        generated = self.client.post(gen)
+        self.assertEqual(generated.status_code, 200, generated.text)
+        self.assert_hours_statement(item, 8, 8, teacher_id=item.teacher.id)
+
+        item.plan.auto_schedule = False
+        item.plan.teacher2_hours = 4
+        self.db.commit()
+        imported = self.client.get("/course_plans/").json()[0]
+        self.assertEqual((imported["teacher_hours"], imported["teacher2_hours"]), (4, 4))
+        self.assertEqual(self.client.get("/plans-progress/").json()[0]["unassigned_plan_hours"], 4)
+        self.assert_hours_statement(item, 4, 8, teacher_id=item.teacher.id)
+        plan_url = f"/course_plans/{item.plan.id}"
+        edit = self.client.put(plan_url, json={**imported, "total_hours": 10})
+        self.assertEqual(edit.status_code, 200, edit.text)
+        self.assertEqual((edit.json()["teacher_hours"], edit.json()["teacher2_hours"]), (4, 4))
+        self.assertEqual(self.client.put(plan_url, json={**edit.json(), "auto_schedule": True}).status_code, 400)
+        item.plan.total_hours = None
+        self.db.commit()
+        self.assertEqual(self.client.get("/course_plans/").json()[0]["total_hours"], 0)
+
+    def test_editing_plan_cannot_orphan_a_legacy_lesson(self):
+        item = self.fixture()
+        other = models.Teacher(name="Замена")
+        self.db.add(other)
+        self.db.flush()
+        self.db.add(models.CoursePlan(
+            group_id=item.group.id, term_id=item.term.id, subject_name=item.plan.subject_name,
+            teacher_id=other.id, total_hours=4,
+        ))
+        lesson = models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, subject_name=item.plan.subject_name,
+            teacher_id=item.teacher.id, week_number=1, day_of_week=2, time_slot=1,
+        )
+        self.db.add(lesson)
+        self.db.commit()
+        url = f"/course_plans/{item.plan.id}"
+        edit = {"group_id": item.group.id, "term_id": item.term.id,
+                "subject_name": item.plan.subject_name, "total_hours": 2, "teacher_id": other.id}
+        self.assertEqual(self.client.put(url, json=edit).status_code, 409)
+        self.assertEqual(self.client.delete(url).status_code, 409)
+        self.db.refresh(lesson)
+        self.assertIsNone(lesson.plan_id)
+        self.assertEqual(lesson.teacher_id, item.teacher.id)
+        self.assertEqual(self.client.get("/plans-progress/").json()[0]["scheduled_hours"], 1)
+
+    def assert_hours_statement(self, item, planned, scheduled, *, teacher_id=None):
+        params = {
+            "academic_year_id": item.year.id, "start_date": "2026-09-01", "end_date": "2026-09-30",
+            **({"teacher_id": teacher_id} if teacher_id else {"group_id": item.group.id}),
+        }
+        with patch.object(hours_pdf, "Table", wraps=hours_pdf.Table) as table:
+            response = self.client.get("/export/teacher-hours-statement.pdf" if teacher_id else "/export/hours-statement.pdf", params=params)
+        self.assertEqual(response.status_code, 200, response.text if not response.is_success else "")
+        self.assertGreater(len(PdfReader(io.BytesIO(response.content)).pages), 0)
+        rows = table.call_args.args[0]
+        if teacher_id:
+            totals = {row[0]: row[-1] for row in rows}
+            self.assertEqual(totals["По плану"], planned)
+            self.assertEqual(totals["Всего"], scheduled)
+        else:
+            self.assertEqual([row[-2:] for row in rows[1:]], [[str(scheduled), str(planned)]])
 
     def test_generate_endpoint_rejects_invalid_term_and_generates_schedule(self):
         item = self.fixture()
