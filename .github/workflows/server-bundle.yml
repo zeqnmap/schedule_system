@@ -1,0 +1,25 @@
+name: ELUNAVI server bundle
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build and verify the offline bundle
+        run: bash scripts/build-server-bundle.sh "$RUNNER_TEMP/elunavi"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          path: ${{ runner.temp }}/elunavi/elunavi-offline-*.tar
+          archive: false
+          if-no-files-found: error

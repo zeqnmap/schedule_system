@@ -5,45 +5,21 @@
 
 ## Новое демо рядом с EDUSYNC
 
-На Ubuntu проверьте наличие Docker Compose и свободный порт 18080. Используйте
-новый каталог и отдельное имя проекта Compose. Здесь `deploy` — ветка с
-изменениями для развёртывания. Для испытания выпущенной версии укажите `main`.
+Для Ubuntu x86-64 используйте готовый комплект. После пуша в `main`
+[GitHub Actions](https://github.com/zeqnmap/schedule_system/actions/workflows/server-bundle.yml)
+собирает образ из этого коммита, проверяет запуск и вход и публикует
+архив `elunavi-offline-<SHA>.tar` в результатах успешного запуска.
+На машине с Docker, Python 3 и доступом к PyPI и Docker Hub тот же комплект
+можно собрать вручную из проверенного коммита:
 
 ```bash
-sudo docker compose version
-sudo ss -ltn 'sport = :18080'
-sudo install -d -m 750 -o "$(id -un)" /opt/elunavi-deploy-demo
-git clone --branch deploy --single-branch https://github.com/zeqnmap/schedule_system.git /opt/elunavi-deploy-demo
-cd /opt/elunavi-deploy-demo
-git rev-parse HEAD
+bash scripts/build-server-bundle.sh /путь/для/комплекта
 ```
 
-Запишите SHA установки. В новом checkout создайте `.env` из шаблона.
-В `ADMIN_PASSWORD` задайте отдельный пароль для демо в одинарных кавычках.
-При занятом 18080 поменяйте порт в `.env`, проверках ниже и шаблоне Nginx.
-
-```bash
-install -m 600 .env.example .env
-nano .env
-```
-
-При `ELUNAVI_DEMO=true` первый запуск сам создаёт SQLite для вымышленных групп
-901 и 902. Демоданные лежат в `data/demo`. Для следующих запусков сохраните
-тот же путь. Начните со сборки и проверки на самой Ubuntu:
-
-```bash
-dc() { sudo docker compose --env-file .env -p elunavi-deploy-demo "$@"; }
-dc config --quiet
-dc build api
-dc up -d --no-build --pull never --wait --wait-timeout 120
-curl -fsS http://127.0.0.1:18080/health
-```
-
-Если сборка остановилась на разрешении имени или скачивании зависимостей,
-используйте готовый образ по инструкции ниже. Если сборка прошла, но приложение
-не стало готовым, выполните `dc ps -a` и `dc logs --tail=80 api`. Проверьте
-именно `/health`. Ответ `{"status":"ok"}` подтверждает работу приложения
-и доступ к базе на Ubuntu.
+Выполните [инструкцию из комплекта](offline-server.md). Запуск рядом с
+EduSync использует отдельный проект Compose и порт 18081 на loopback.
+Для первого теста с компьютера колледжа можно открыть сайт через SSH.
+Затем решите, нужен ли отдельный DNS-адрес за Nginx.
 
 ### Файловые журналы приложения
 
@@ -70,7 +46,7 @@ Docker Compose пишет в `logs/` внутри `ELUNAVI_DATA_DIR`, напри
 После проверки на localhost используйте [шаблон `location /`](nginx/elunavi-lan.location.conf)
 в существующем блоке Nginx, который отвечает на `10.0.0.10:80`. Замените
 его текущий `location /`, не добавляя второй блок для того же адреса.
-Оставьте `ELUNAVI_BIND_ADDRESS=127.0.0.1` и `ELUNAVI_PORT=18080`.
+Оставьте `ELUNAVI_BIND_ADDRESS=127.0.0.1` и `ELUNAVI_PORT=18081`.
 Сохраните передачу `Host`: без неё страница может открыться, а вход вернуть 403.
 
 ```bash
@@ -81,7 +57,7 @@ sudo nginx -t && sudo systemctl reload nginx
 `http://10.0.0.10/` и войдите в демо. Для рабочих учётных записей нужен HTTPS.
 Если на этом URL уже работает EDUSYNC, переключение заменит его на ELUNAVI.
 Если EDUSYNC должен остаться там, не меняйте Nginx: для локального демо
-можно использовать свободный `10.0.0.10:18080`, задав
+можно использовать свободный `10.0.0.10:18081`, задав
 `ELUNAVI_BIND_ADDRESS=10.0.0.10`.
 
 ### Nginx и DNS колледжа (если EDUSYNC должен остаться на адресе без порта)
@@ -89,16 +65,16 @@ sudo nginx -t && sudo systemctl reload nginx
 После успешной проверки на localhost подключите ELUNAVI к существующему Nginx
 на порту 80. Для обоих сайтов на одном IP нужно отдельное имя ELUNAVI в DNS
 колледжа, указывающее на IP Ubuntu. В примерах IP сервера — `10.0.0.10`.
-Порт 18080 используется только между Nginx и контейнером.
+Порт 18081 используется только между Nginx и контейнером.
 
 Проверьте действующие блоки через `sudo nginx -T`. Если запросы по IP сейчас
 принимает EDUSYNC и его блок выбран неявно, закрепите этот блок как
 `listen 80 default_server;` на той же привязке без второго `default_server`.
 Перед копированием проверьте, есть ли действующий блок ELUNAVI. Если он есть,
-обновите его по шаблону и пропустите создание ссылки.
+обновите его по шаблону из комплекта. Следующие команды предназначены для новой конфигурации.
 
 ```bash
-sudo install -m 644 docs/elunavi.nginx.conf.example /etc/nginx/sites-available/elunavi
+sudo install -m 644 elunavi.nginx.conf.example /etc/nginx/sites-available/elunavi
 sudo nano /etc/nginx/sites-available/elunavi
 sudo ln -s /etc/nginx/sites-available/elunavi /etc/nginx/sites-enabled/elunavi
 sudo nginx -t && sudo systemctl reload nginx
@@ -132,57 +108,36 @@ ELUNAVI_BUILD_NETWORK=host docker compose build api
 `ELUNAVI_BUILD_NETWORK=host` в его `.env`. Параметр действует на команды
 `RUN` при сборке Docker-образа. По умолчанию используется сеть сборщика.
 
-### Готовый образ, если на Ubuntu не работает сборка
-
-На компьютере с доступом к Docker Hub и PyPI соберите образ из **того же SHA**,
-что и checkout на Ubuntu. Команды для Ubuntu x86-64 (`uname -m` выдаёт
-`x86_64`). Выполните в каталоге проекта:
-
-```bash
-tag="elunavi:$(git rev-parse --short=12 HEAD)"
-docker buildx build --platform linux/amd64 --load -t "$tag" .
-docker image save "$tag" | gzip > "elunavi-${tag#*:}.tar.gz"
-```
-
-Передайте архив на Ubuntu в домашний каталог через SCP (путь назначения
-`sysadmin@10.0.0.10:~/`) или другим доступным способом. Загрузите образ
-через `sudo docker image load -i ~/elunavi-<SHA>.tar.gz` (подставьте имя
-архива). В `.env` укажите `ELUNAVI_IMAGE=elunavi:<SHA>` с тем же тегом.
-Вместо шага сборки повторите `dc up -d --no-build --pull never --wait --wait-timeout 120`
-и проверьте `/health`. Так для запуска не требуется скачивать базовый образ
-или Python-пакеты на Ubuntu.
-
 ## Запуск с существующей базой
 
-1. Поместите **проверенную и подготовленную** базу в `data/schedule.db` в папке
-   проекта. Существующую рабочую базу не перезаписывайте. `data` хранится вне
-   контейнера и исключена из Git и образа.
-2. Выполните в папке проекта:
+Возьмите готовый комплект и распакуйте в отдельный каталог для рабочей
+установки. Подготовьте независимый SQLite-снимок базы ELUNAVI и поместите его
+в `data/schedule.db` внутри этого каталога. База старого EduSync ревизии
+`0004_resource_configuration` для этой установки не подходит. Для переноса
+расписания из EduSync нужна отдельная проверка преобразования данных.
 
-   ```bash
-   docker compose up -d --build --wait
-   ```
+Загрузите образ и создайте `.env` по [инструкции из комплекта](offline-server.md).
+Укажите `ELUNAVI_DEMO=false`, `ELUNAVI_DATA_DIR=./data` и отдельный свободный
+порт на `127.0.0.1`. При использовании другого порта укажите его и в
+`proxy_pass`. Если работает демо, выберите отличный от демо порт, например
+18082 после проверки через `ss`. Для базы с подключённой 2FA сохраните
+существующий секрет сессии.
 
-   Compose отслеживает готовность приложения и доступность базы. В другом
-   терминале `docker compose ps` показывает состояние `healthy` или
-   `unhealthy`. Если запуск не удался, `docker compose logs --tail=100 api`
-   покажет причину; перед передачей логов удалите из них секретные данные.
-
-3. Откройте `http://АДРЕС_СЕРВЕРА`. По умолчанию сайт слушает порт 80 на всех
-   сетевых интерфейсах. Убедитесь, что это соответствует настройкам сети и порт
-   свободен. Если порт 80 уже занимает старый сайт или прокси, новая установка
-   не сможет занять его одновременно. Не останавливайте старый сайт до проверки.
-
-Для проверки рядом с работающим сайтом можно использовать отдельную копию базы,
-другую папку проекта и временный порт:
+Проверьте схему базы до запуска. Пример для локального порта 18082:
 
 ```bash
-ELUNAVI_BIND_ADDRESS=127.0.0.1 ELUNAVI_PORT=8080 docker compose -p elunavi-test up -d --build
+dc() { sudo docker compose --env-file .env -p elunavi-college "$@"; }
+dc config --quiet
+dc run --rm --no-deps --pull never --entrypoint python api -m backend.app.migrate --check &&
+  dc up -d --no-build --pull never --wait --wait-timeout 120 &&
+  curl -fsS http://127.0.0.1:18082/health
 ```
 
-Переключение прежнего адреса зависит от фактического устройства сервера и может
-потребовать изменения прокси или остановки старого контейнера. Сначала определите,
-какой процесс занимает порт, сохраните старую установку и резервную копию базы.
+Если проверка сообщает о несовместимой схеме, посмотрите указанную в выводе
+ревизию. Для базы ELUNAVI 0010 проверьте процедуру ниже. Если контейнер
+запустился, но не стал готов, выполните `dc ps -a` и `dc logs --tail=80 api`.
+Подключайте отдельное имя в Nginx и проверяйте его с компьютера колледжа
+после успешного ответа `/health`.
 
 ### Обновление базы с 0010 до 0011
 

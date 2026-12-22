@@ -4,7 +4,8 @@ WORKDIR /app
 COPY fonts/DejaVuSans.ttf /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
 COPY fonts/DejaVuSans-Bold.ttf /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN python -m pip install --no-cache-dir -r requirements.txt \
+    && python -m pip check
 # Копируем backend и frontend в единый контейнер приложения
 COPY ./backend /app/backend
 COPY ./frontend /app/frontend
