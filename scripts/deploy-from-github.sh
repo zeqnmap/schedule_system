@@ -31,9 +31,12 @@ tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 if [[ "$("${docker_command[@]}" image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image" 2>/dev/null || true)" != "$revision" ]]; then
+  # A release that was not ready during an earlier deployment can leave a cached 404.
+  download_url="https://github.com/$repository/releases/download/elunavi-server-$revision/$bundle.tar"
   if ! curl --fail --silent --show-error --location --retry 2 \
     --output "$tmp_dir/$bundle.tar" \
-    "https://github.com/$repository/releases/download/elunavi-server-$revision/$bundle.tar"; then
+    "$download_url?download=1&requested=$(date +%s)" ||
+    [[ ! -s "$tmp_dir/$bundle.tar" ]]; then
     fail "Cannot download the verified image for $short_revision. Check the GitHub Actions run and the connection to GitHub Releases."
   fi
   tar -xOf "$tmp_dir/$bundle.tar" "$bundle/elunavi-image.tar.gz" > "$tmp_dir/elunavi-image.tar.gz"
