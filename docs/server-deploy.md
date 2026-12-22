@@ -3,12 +3,50 @@
 На Mac и Ubuntu используется один Docker Compose. Файл `compose.server.yml` —
 ссылка на ту же конфигурацию для совместимости со старой инструкцией.
 
+## Установка и обновление из GitHub
+
+На Ubuntu x86-64 нужны Git, curl, Docker с Compose и исходящий HTTPS к GitHub
+и хранилищу файлов GitHub Releases. Создайте отдельный checkout ELUNAVI:
+
+```bash
+sudo install -d -m 750 -o "$(id -un)" /opt/elunaiv
+git clone --branch main --single-branch https://github.com/zeqnmap/schedule_system.git /opt/elunaiv
+cd /opt/elunaiv
+install -m 600 .env.example .env
+nano .env
+sudo ss -ltn 'sport = :18081'
+```
+
+Для первого входа на демонстрационном расписании оставьте `ELUNAVI_DEMO=true`
+и задайте собственный демопароль. Для рабочей установки подготовьте
+[копию базы ELUNAVI](#запуск-с-существующей-базой) и укажите `ELUNAVI_DEMO=false`
+и `ELUNAVI_DATA_DIR=./data`. В обоих случаях оставьте
+`ELUNAVI_BIND_ADDRESS=127.0.0.1` и выберите свободный порт.
+
+Первая установка и последующие обновления выполняются одной командой:
+
+```bash
+cd /opt/elunaiv && bash scripts/deploy-from-github.sh
+```
+
+Команда загружает `main`, берёт готовый образ того же коммита из GitHub
+Releases, проверяет базу и ждёт состояния `healthy`. При неудачном старте
+она пытается запустить прежний контейнерный образ, если раньше сайт работал.
+Автоматического изменения схемы базы при этом нет. Если свежий коммит ещё
+собирается в [GitHub Actions](https://github.com/zeqnmap/schedule_system/actions/workflows/server-bundle.yml),
+повторите команду после успешного выпуска. При недоступности GitHub на Ubuntu
+перенесите [готовый архив](offline-server.md) из доступной сети.
+
+Проверьте `curl -fsS http://127.0.0.1:18081/health` (подставьте свой порт).
+Для браузера используйте [SSH-туннель](offline-server.md#проверка-с-компьютера-колледжа)
+или настройте [отдельное имя за Nginx](#nginx-и-dns-колледжа-если-edusync-должен-остаться-на-адресе-без-порта).
+
 ## Новое демо рядом с EDUSYNC
 
 Для Ubuntu x86-64 используйте готовый комплект. После пуша в `main`
 [GitHub Actions](https://github.com/zeqnmap/schedule_system/actions/workflows/server-bundle.yml)
 собирает образ из этого коммита, проверяет запуск и вход и публикует
-архив `elunavi-offline-<SHA>.tar` в результатах успешного запуска.
+архив `elunavi-offline-<SHA>.tar` в GitHub Releases и в результатах успешного запуска.
 На машине с Docker, Python 3 и доступом к PyPI и Docker Hub тот же комплект
 можно собрать вручную из проверенного коммита:
 
@@ -71,10 +109,10 @@ sudo nginx -t && sudo systemctl reload nginx
 принимает EDUSYNC и его блок выбран неявно, закрепите этот блок как
 `listen 80 default_server;` на той же привязке без второго `default_server`.
 Перед копированием проверьте, есть ли действующий блок ELUNAVI. Если он есть,
-обновите его по шаблону из комплекта. Следующие команды предназначены для новой конфигурации.
+обновите его по шаблону из комплекта. Следующие команды выполняются из checkout Git для новой конфигурации. В готовом комплекте шаблон лежит рядом с README.
 
 ```bash
-sudo install -m 644 elunavi.nginx.conf.example /etc/nginx/sites-available/elunavi
+sudo install -m 644 docs/elunavi.nginx.conf.example /etc/nginx/sites-available/elunavi
 sudo nano /etc/nginx/sites-available/elunavi
 sudo ln -s /etc/nginx/sites-available/elunavi /etc/nginx/sites-enabled/elunavi
 sudo nginx -t && sudo systemctl reload nginx
