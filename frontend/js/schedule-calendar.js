@@ -25,6 +25,8 @@ function useScheduleCalendar({
     const isArchivedAll = ref(false);
     let scheduleRequestId = 0;
     let archiveRequestId = 0;
+    let curatorRequestId = 0;
+    let calendarBlocksRequestId = 0;
 
     const currentGroup = computed(() => groups.value.find(gr => Number(gr.id) === Number(selectedGroupId.value)));
     const currentGroupNumber = computed(() => currentGroup.value?.number || '');
@@ -79,9 +81,18 @@ function useScheduleCalendar({
     const currentGroupHasSaturday = computed(() => Boolean(currentGroup.value?.has_saturday));
     const showSaturday = computed(() => currentGroupHasSaturday.value || schedule.value.some(e => e.day_of_week === 6));
 
-    const loadCuratorOverrides = async () => { if (!selectedGroupId.value) { curatorOverrides.value = []; return; } const response = await fetch(`/group-curator-hour-overrides/?group_id=${selectedGroupId.value}`); curatorOverrides.value = response.ok ? await response.json() : []; };
+    const loadCuratorOverrides = async () => {
+        const groupId = selectedGroupId.value;
+        const requestId = ++curatorRequestId;
+        if (!groupId) { curatorOverrides.value = []; return; }
+        const response = await fetch(`/group-curator-hour-overrides/?group_id=${groupId}`);
+        const overrides = response.ok ? await response.json() : [];
+        if (requestId !== curatorRequestId || groupId !== selectedGroupId.value) return;
+        curatorOverrides.value = overrides;
+    };
     const loadCalendarBlocks = async () => {
         const yearId = selectedAcademicYearId.value, groupId = selectedGroupId.value;
+        const requestId = ++calendarBlocksRequestId;
         if (!yearId || !groupId) { daysOff.value = []; groupBreakDays.value = []; return; }
         const [daysResponse, breaksResponse] = await Promise.all([
             fetch(`/academic-days-off/?academic_year_id=${yearId}`),
@@ -90,7 +101,7 @@ function useScheduleCalendar({
         const [yearDaysOff, groupDaysOff] = await Promise.all([
             daysResponse.ok ? daysResponse.json() : [], breaksResponse.ok ? breaksResponse.json() : [],
         ]);
-        if (yearId !== selectedAcademicYearId.value || groupId !== selectedGroupId.value) return;
+        if (requestId !== calendarBlocksRequestId || yearId !== selectedAcademicYearId.value || groupId !== selectedGroupId.value) return;
         daysOff.value = yearDaysOff;
         groupBreakDays.value = groupDaysOff;
     };
@@ -108,7 +119,7 @@ function useScheduleCalendar({
         const yearId = selectedAcademicYearId.value;
         const [yearGroups, yearTeachers, yearRooms, cRes, [yearPlans, yearTerms]] = await Promise.all([
             fetchYearResource('groups', yearId), fetchYearResource('teachers', yearId),
-            fetchYearResource('rooms', yearId), fetch('/curator-hours/'), fetchYearData(yearId),
+            fetchYearResource('rooms', yearId), fetch('/curator-hours/?include_group_hours=true'), fetchYearData(yearId),
         ]);
         groups.value = yearGroups;
         teachers.value = yearTeachers;
@@ -179,6 +190,8 @@ function useScheduleCalendar({
         errorMessage.value = '';
     };
     watch(selectedGroupId, async () => {
+        curatorOverrides.value = [];
+        groupBreakDays.value = [];
         const termForSelectedDate = currentGroupTerms.value.find(term => selectedDate.value && selectedDate.value >= term.start_date && selectedDate.value <= term.end_date);
         selectedTermId.value = termForSelectedDate?.id ?? activeSemester.value?.id ?? currentGroupTerms.value[0]?.id ?? null;
         await Promise.all([loadCuratorOverrides(), loadCalendarBlocks()]);

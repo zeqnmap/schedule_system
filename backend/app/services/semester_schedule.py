@@ -10,6 +10,7 @@ from sqlalchemy.orm import joinedload
 
 from .. import models
 from ..data_access import entries_in_date_range, schedule_entry_date
+from .curator_schedule import CuratorSchedule
 from .schedule_validation import entry_room_names
 
 Level = Literal["sso", "pto"]
@@ -44,35 +45,13 @@ def term_groups(db, year_id):
 
 
 def curator_lessons(db, teachers, group_ids, start, end):
-    hour = models.CuratorHour
-    hours = db.query(hour).filter(
-        hour.is_active.is_(True),
-        or_(hour.group_id.in_(group_ids), hour.group_id.is_(None), hour.group_id == 0),
-    ).order_by(hour.id).all()
-    common, specific = defaultdict(list), defaultdict(list)
-    for item in hours:
-        if item.group_id:
-            specific[item.group_id, item.day_of_week - 1].append(item)
-        else:
-            common[item.day_of_week - 1].append(item)
-    override = models.GroupCuratorHourOverride
-    overrides = {
-        (item.group_id, item.curator_hour_id, item.schedule_date): item
-        for item in db.query(override).filter(override.group_id.in_(group_ids), override.schedule_date.between(start, end))
-    }
+    schedule = CuratorSchedule(db, group_ids, start, end)
 
     def for_date(group, day):
-        custom = specific[group.id, day.weekday()]
-        custom_slots = {item.time_slot for item in custom}
-        for item in custom + [item for item in common[day.weekday()] if item.time_slot not in custom_slots]:
-            change = overrides.get((group.id, item.id, day))
-            if change and change.is_hidden:
-                continue
-            teacher = change.teacher_id if change and change.teacher_id is not None else item.teacher_id or group.curator_teacher_id
-            room = change.room_name if change and change.room_name is not None else item.room_name or group.curator_room_name
-            subject = "Информационный час" if item.hour_type == "information" else "Кураторский час"
-            for slot in range(item.time_slot, item.time_slot + item.duration):
-                yield Lesson(slot, subject, room or "", teachers.get(teacher, ""), None, (teacher,))
+        for occurrence in schedule.for_group(group, day.isoweekday(), day):
+            for slot in occurrence.slots:
+                yield Lesson(slot, occurrence.subject, occurrence.room or "", teachers.get(occurrence.teacher_id, ""),
+                             None, (occurrence.teacher_id,))
 
     return for_date
 

@@ -4,18 +4,16 @@ from datetime import date, timedelta
 from typing import Optional
 
 from fastapi import HTTPException
-from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..data_access import (
-    common_curator_hour_filter,
-    group_has_classes_on_date,
     in_academic_year,
     plan_scope,
     PlanAssignments,
 )
 from .academic_calendar import ensure_week_editable
+from .curator_schedule import slot_curator_occurrences
 from .schedule_validation import entry_room_names
 
 def schedule_slot_entries(db: Session, academic_year_id: int, week_number: int,
@@ -127,50 +125,19 @@ def validate_schedule_entry(data: schemas.ScheduleEntryCreate, db: Session, excl
             raise HTTPException(status_code=409, detail=f"Преподаватель {teacher.name} находится в отпуске на этой неделе")
         if is_teacher_on_date_vacation(teacher.id, data.academic_year_id, target_date, db):
             raise HTTPException(status_code=409, detail=f"Преподаватель {teacher.name} находится в отпуске в эту дату")
-    blocked_hours = db.query(models.CuratorHour).filter(
-        or_(common_curator_hour_filter(), models.CuratorHour.group_id == data.group_id),
-        models.CuratorHour.day_of_week == data.day_of_week,
-        models.CuratorHour.is_active.is_(True),
-        models.CuratorHour.time_slot <= data.time_slot,
-        models.CuratorHour.time_slot + models.CuratorHour.duration > data.time_slot,
-    ).all()
-    hidden_hour_ids = {
-        item.curator_hour_id for item in db.query(models.GroupCuratorHourOverride).filter_by(
-            group_id=data.group_id, schedule_date=target_date, is_hidden=True
-        ).all()
-    }
-    blocked = next((item for item in blocked_hours if item.id not in hidden_hour_ids), None)
-    if blocked:
-        raise HTTPException(status_code=409, detail="Этот слот заблокирован кураторским часом")
     group = db.query(models.Group).filter_by(id=data.group_id).first()
     if group and data.day_of_week == 6 and not group.has_saturday:
         raise HTTPException(status_code=409, detail="Для этой группы суббота не включена")
-    same_time_curators = db.query(models.CuratorHour).filter(
-        models.CuratorHour.is_active.is_(True),
-        models.CuratorHour.day_of_week == data.day_of_week,
-        models.CuratorHour.time_slot <= data.time_slot,
-        models.CuratorHour.time_slot + models.CuratorHour.duration > data.time_slot,
-    ).all()
-    curator_overrides = {
-        (item.group_id, item.curator_hour_id): item
-        for item in db.query(models.GroupCuratorHourOverride).filter_by(schedule_date=target_date).all()
-    }
     curator_room_occupancy = {}
-    for hour in same_time_curators:
-        target_groups = db.query(models.Group).all() if not hour.group_id else db.query(models.Group).filter_by(id=hour.group_id).all()
-        for curator_group in target_groups:
-            if not group_has_classes_on_date(db, curator_group.id, data.academic_year_id, target_date):
-                continue
-            override = curator_overrides.get((curator_group.id, hour.id))
-            if override and override.is_hidden:
-                continue
-            curator_teacher = override.teacher_id if override and override.teacher_id is not None else (hour.teacher_id or curator_group.curator_teacher_id)
-            curator_room = override.room_name if override and override.room_name is not None else (hour.room_name or curator_group.curator_room_name)
-            if curator_teacher in teacher_ids:
-                raise HTTPException(status_code=409, detail="Преподаватель занят кураторским часом")
-            if curator_room and curator_room.strip() != "Без кабинета":
-                room_name = curator_room.strip()
-                curator_room_occupancy[room_name] = curator_room_occupancy.get(room_name, 0) + 1
+    for curator_group_id, hour in slot_curator_occurrences(
+            db, data.academic_year_id, target_date, data.day_of_week, data.time_slot):
+        if curator_group_id == data.group_id:
+            raise HTTPException(status_code=409, detail="Этот слот заблокирован кураторским часом")
+        if hour.teacher_id in teacher_ids:
+            raise HTTPException(status_code=409, detail="Преподаватель занят кураторским часом")
+        if hour.room and hour.room.strip() != "Без кабинета":
+            room_name = hour.room.strip()
+            curator_room_occupancy[room_name] = curator_room_occupancy.get(room_name, 0) + 1
     entries = schedule_slot_entries(
         db, data.academic_year_id, data.week_number, data.day_of_week, data.time_slot, exclude_entry_id,
     )

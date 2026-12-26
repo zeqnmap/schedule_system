@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from . import models, schemas
 from .course_hours import group_plan_hours, supports_automatic_hours, teacher_plan_allocations, unassigned_plan_hours
 from .data_access import PlanAssignments, in_academic_year, in_academic_years, plan_scope, schedule_entries_for_plans
+from .services.curator_schedule import CuratorSchedule
 
 
 CANCELLED_GENERATION = "Генерация отменена. Расписание и настройки групп не изменены."
@@ -262,7 +263,6 @@ def make_model(db, week, groups, teachers, rooms, demands, course_plans, strict_
         year.id: year for year in db.query(models.AcademicYear).filter(models.AcademicYear.id.in_(year_ids))
     }
     year_by_group = {group.id: years[terms_by_group[group.id].academic_year_id] for group in groups}
-    curator_hours = db.query(models.CuratorHour).filter_by(is_active=True).all()
     # Reserve recurring hours even for groups excluded from this solve because
     # their week is archived or there are no remaining hours in their plans.
     curator_terms = (
@@ -271,16 +271,13 @@ def make_model(db, week, groups, teachers, rooms, demands, course_plans, strict_
         .filter(
             models.GroupTerm.academic_year_id.in_(year_ids),
             models.GroupTerm.is_active.is_(True),
-
         ).all()
-        if curator_hours else []
     )
-    overrides = {
-        (item.group_id, item.curator_hour_id, item.schedule_date): item
-        for item in db.query(models.GroupCuratorHourOverride).filter(
-            models.GroupCuratorHourOverride.group_id.in_({group.id for group, _ in curator_terms})
-        ).all()
-    }
+    week_starts = [calendar_date_for_slot(year, week, 0) for year in years.values()]
+    curator_schedule = CuratorSchedule(
+        db, {group.id for group, _ in curator_terms},
+        min(week_starts, default=None), max((start + timedelta(days=6) for start in week_starts), default=None),
+    )
     days_off = {(item.academic_year_id, item.day_date) for item in db.query(models.AcademicDayOff).all()}
     group_breaks = {(item.group_id, item.academic_year_id, item.day_date) for item in db.query(models.GroupBreakDay).all()}
     blocked, curator_teacher_slots = set(), set()
@@ -289,11 +286,11 @@ def make_model(db, week, groups, teachers, rooms, demands, course_plans, strict_
     # group's card and the resources reserved by that particular card.
     for group, term in curator_terms:
         year = years[term.academic_year_id]
-        for item in curator_hours:
-            occurrence_date = calendar_date_for_slot(year, week, item.day_of_week - 1)
+        for weekday in curator_schedule.weekdays:
+            day = weekday - 1
+            occurrence_date = calendar_date_for_slot(year, week, day)
             if (
-                (item.group_id and item.group_id != group.id)
-                or (item.day_of_week == 6 and not group.has_saturday)
+                (weekday == 6 and not group.has_saturday)
                 or not term.start_date
                 or not term.end_date
                 or occurrence_date < term.start_date
@@ -302,19 +299,15 @@ def make_model(db, week, groups, teachers, rooms, demands, course_plans, strict_
                 or (group.id, year.id, occurrence_date) in group_breaks
             ):
                 continue
-            override = overrides.get((group.id, item.id, occurrence_date))
-            if override and override.is_hidden:
-                continue
-            teacher_id = override.teacher_id if override and override.teacher_id is not None else (item.teacher_id or getattr(group, "curator_teacher_id", None))
-            room_name = override.room_name if override and override.room_name is not None else (item.room_name or getattr(group, "curator_room_name", None))
-            for offset in range(item.duration):
-                slot = item.time_slot - 1 + offset
-                blocked.add((group.id, item.day_of_week - 1, slot))
-                if teacher_id:
-                    curator_teacher_slots.add((teacher_id, item.day_of_week - 1, slot))
-                if room_name and room_name.strip() != "Без кабинета":
-                    resource_slot = (room_name.strip(), item.day_of_week - 1, slot)
-                    curator_room_slot_counts[resource_slot] = curator_room_slot_counts.get(resource_slot, 0) + 1
+            for occurrence in curator_schedule.for_group(group, weekday, occurrence_date):
+                for slot in occurrence.slots:
+                    slot_index = slot - 1
+                    blocked.add((group.id, day, slot_index))
+                    if occurrence.teacher_id:
+                        curator_teacher_slots.add((occurrence.teacher_id, day, slot_index))
+                    if occurrence.room and occurrence.room.strip() != "Без кабинета":
+                        resource_slot = (occurrence.room.strip(), day, slot_index)
+                        curator_room_slot_counts[resource_slot] = curator_room_slot_counts.get(resource_slot, 0) + 1
 
     model = cp_model.CpModel()
     lesson, pair, single, pair_starts = {}, {}, {}, {}

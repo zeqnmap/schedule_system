@@ -3355,10 +3355,13 @@ return function render(_ctx, _cache) {
                               onClick: $event => (removeCuratorHourFromGroup(curatorHourAt(day, slot))),
                               class: "lesson-action-button lesson-action-button--delete"
                             }, "Удалить", 8 /* PROPS */, ["onClick"]),
-                            _createElementVNode("button", {
-                              onClick: $event => (removeCuratorHourForAllGroups(curatorHourAt(day, slot))),
-                              class: "lesson-action-button lesson-action-button--delete"
-                            }, "Удалить у всех", 8 /* PROPS */, ["onClick"]),
+                            (!curatorHourAt(day, slot).group_id)
+                              ? (_openBlock(), _createElementBlock("button", {
+                                  key: 0,
+                                  onClick: $event => (removeCuratorHourForAllGroups(curatorHourAt(day, slot))),
+                                  class: "lesson-action-button lesson-action-button--delete"
+                                }, "Удалить у всех", 8 /* PROPS */, ["onClick"]))
+                              : _createCommentVNode("v-if", true),
                             _createElementVNode("button", {
                               onClick: $event => (openCuratorEdit(curatorHourAt(day, slot))),
                               class: "lesson-action-button"

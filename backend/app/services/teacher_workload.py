@@ -6,6 +6,7 @@ from sqlalchemy import or_
 from .. import models
 from ..course_hours import lesson_teacher_ids, teacher_plan_allocations
 from ..data_access import group_has_classes_on_date, in_academic_year, schedule_entry_date
+from .curator_schedule import CuratorSchedule
 
 
 WEEK = timedelta(weeks=1)
@@ -38,25 +39,20 @@ def scheduled_week_workload(db, week_start, academic_year_id=None):
                 subjects[teacher_id][entry.subject_name or 'Без названия'] += 1
 
     groups = db.query(models.Group).all()
-    hours = db.query(models.CuratorHour).filter_by(is_active=True).all()
-    overrides = {(item.group_id, item.curator_hour_id, item.schedule_date): item
-                 for item in db.query(models.GroupCuratorHourOverride).filter(
-                     models.GroupCuratorHourOverride.schedule_date.between(week_start, week_end)).all()}
-    for hour in hours:
-        if not 1 <= hour.day_of_week <= 6:
-            continue
-        day = week_start + timedelta(days=hour.day_of_week - 1)
+    schedule = CuratorSchedule(db, {group.id for group in groups}, week_start, week_end)
+    for weekday in schedule.weekdays:
+        day = week_start + timedelta(days=weekday - 1)
         for group in groups:
-            if hour.group_id not in (None, 0, group.id) or (day.weekday() == 5 and not group.has_saturday):
+            if day.weekday() == 5 and not group.has_saturday:
+                continue
+            occurrences = tuple(schedule.for_group(group, weekday, day))
+            if not occurrences:
                 continue
             if not any(group_has_classes_on_date(db, group.id, year.id, day) for year in years.values()):
                 continue
-            override = overrides.get((group.id, hour.id, day))
-            if override and override.is_hidden:
-                continue
-            teacher_id = override.teacher_id if override and override.teacher_id is not None else (hour.teacher_id or group.curator_teacher_id)
-            if teacher_id in totals:
-                totals[teacher_id]['curator'] += hour.duration
+            for occurrence in occurrences:
+                if occurrence.teacher_id in totals:
+                    totals[occurrence.teacher_id]['curator'] += len(occurrence.slots)
     return [{
         'id': teacher.id,
         'lesson_hours': totals[teacher.id]['lessons'],
