@@ -1,7 +1,7 @@
 function useScheduleLessonEditor({
     modalMode, activeCardId, plans, teachers, rooms, allSchedule,
     selectedGroupId, selectedTermId, selectedWeek, isArchived, curatorHourAt, hasActiveEntry, visibleSlotCount,
-    fetchSchedule,
+    fetchSchedule, errorMessage,
 }) {
     const { ref, computed, watch } = Vue;
 
@@ -135,8 +135,25 @@ function useScheduleLessonEditor({
         await fetchSchedule();
         modalMode.value = null;
     };
-    const deleteEntry = async () => { if (!confirm('ВНИМАНИЕ! Это полностью сотрет урок из базы. Продолжить?')) return; await fetch(`/schedule/${form.value.id}`, { method: 'DELETE' }); await fetchSchedule(); modalMode.value = null; };
-    const deleteCardEntry = async entry => { if (!confirm('Удалить занятие без возможности восстановления?')) return; const response = await fetch(`/schedule/${entry.id}`, { method: 'DELETE' }); if (response.ok) { activeCardId.value = null; await fetchSchedule(); } };
+    const removeLesson = async (id, feedback) => {
+        feedback.value = '';
+        const response = await fetch(`/schedule/${id}`, { method: 'DELETE' });
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            feedback.value = data.detail || 'Не удалось удалить занятие';
+            return false;
+        }
+        await fetchSchedule();
+        return true;
+    };
+    const deleteEntry = async () => {
+        if (confirm('ВНИМАНИЕ! Это полностью сотрет урок из базы. Продолжить?')
+            && await removeLesson(form.value.id, lessonError)) modalMode.value = null;
+    };
+    const deleteCardEntry = async entry => {
+        if (confirm('Удалить занятие без возможности восстановления?')
+            && await removeLesson(entry.id, errorMessage)) activeCardId.value = null;
+    };
 
     return {
         modalMode, form, selectedPlanId, selectedPlan, isOverlapPlan, overlapTeacherIds, splitWorkload,

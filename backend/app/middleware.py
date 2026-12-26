@@ -13,12 +13,14 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse, PlainTextResponse
 
 from . import database
+from .licensing import LicenseStorageError
 from .security import can_manage_schedule, csrf_token, current_user, is_owner
 from .services.audit import record_request_audit
 
 logger = logging.getLogger(__name__)
 _csrf_warning_lock = Lock()
 _last_csrf_warning: dict[str, float] = {}
+_SELF_SERVICE_POST_PATHS = {"/auth/mfa/setup", "/auth/mfa/confirm", "/auth/mfa/disable"}
 
 
 def _warn_csrf(reason: str) -> None:
@@ -54,6 +56,7 @@ async def protect_site(request: Request, call_next):
         "/export/semester-source", "/export/semester-schedule", "/export/semester-schedule.pdf",
         "/export/semester-schedule.csv",
     }
+    account_self_service = request.url.path in _SELF_SERVICE_POST_PATHS
     audit_user_id = None
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         source = request.headers.get("origin") or request.headers.get("referer")
@@ -95,7 +98,9 @@ async def protect_site(request: Request, call_next):
                 return Response(status_code=307, headers={"Location": "/"})
             if request.url.path in admin_pages and not can_manage_schedule(user):
                 return Response(status_code=307, headers={"Location": "/"})
-            admin_only = not read_only_export and request.method not in {"GET", "HEAD", "OPTIONS"} and request.url.path not in {"/auth/login", "/auth/logout"}
+            admin_only = (not (read_only_export or account_self_service)
+                          and request.method not in {"GET", "HEAD", "OPTIONS"}
+                          and request.url.path not in {"/auth/login", "/auth/logout"})
             owner_only = request.url.path.startswith("/users/")
             if owner_only and not is_owner(user):
                 return Response(content='{"detail":"Управление аккаунтами доступно только владельцу"}', status_code=403, media_type="application/json")
@@ -111,10 +116,14 @@ async def protect_site(request: Request, call_next):
     license_store = getattr(request.app.state, "license_store", None)
     if (license_store and audit_user_id is not None
             and request.method not in {"GET", "HEAD", "OPTIONS"} and not read_only_export
-            and path not in {"/license/", "/auth/logout"}
-            and not path.startswith("/auth/mfa/")
+            and path not in {"/license/", "/auth/logout", "/audit-logs/unlock"}
+            and not account_self_service
             and not (path.startswith("/generation-jobs/") and path.endswith("/cancel"))):
-        license_status = await run_in_threadpool(license_store.status)
+        try:
+            license_status = await run_in_threadpool(license_store.status)
+        except LicenseStorageError as exc:
+            logger.error("event=license_storage_unavailable")
+            return JSONResponse({"detail": str(exc)}, status_code=503, headers={"Cache-Control": "no-store"})
         if license_status["status"] != "active":
             return JSONResponse(
                 {"detail": "Лицензия не активна. Просмотр и экспорт доступны. Обратитесь к владельцу сайта."},
@@ -133,6 +142,8 @@ async def protect_site(request: Request, call_next):
 
 async def browser_security_headers(request: Request, call_next):
     response = await call_next(request)
+    if request.url.path in {"/", "/license/"} or request.url.path.endswith(".html"):
+        response.headers["Cache-Control"] = "no-store"
     # FastAPI's interactive API documentation loads its own CDN scripts and
     # inline initializer. Application pages do not need either exception.
     docs = request.url.path in {"/docs", "/redoc"}

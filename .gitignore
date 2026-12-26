@@ -19,3 +19,4 @@ node_modules/
 *.py[cod]
 
 issuer.key
+issuer.password

@@ -11,7 +11,9 @@ test('the lesson dialog offers an overlapping subject by search and saves it as 
   t.after(() => dom.window.close());
   const { window } = dom;
   const { document } = window;
+  window.confirm = () => true;
   const rows = [];
+  const licenseMessage = 'Лицензия не активна. Просмотр и экспорт доступны.';
   const plans = [
     { id: 1, group_id: 2, term_id: 6, subject_name: 'География', teacher_id: 5, room_name: '102' },
     { id: 2, group_id: 2, term_id: 6, subject_name: 'Белорусский язык', teacher_id: 8, room_name: '101' },
@@ -36,6 +38,8 @@ test('the lesson dialog offers an overlapping subject by search and saves it as 
       saved = JSON.parse(options.body);
       const { overlap_plan_id, ...entry } = saved;
       rows.push({ id: 9, ...entry });
+    } else if (url === '/schedule/9' && options?.method === 'DELETE') {
+      return { ok: false, status: 402, json: async () => ({ detail: licenseMessage }) };
     } else if (url.startsWith('/schedule/?')) {
       data = [...rows];
     }
@@ -93,9 +97,17 @@ test('the lesson dialog offers an overlapping subject by search and saves it as 
   assert.match(card.textContent, /Белорусский язык/);
   assert.ok(card.querySelector('.bg-emerald-400'));
   card.click();
+  [...monday.children[10].querySelectorAll('button')].find(button => button.textContent === 'Удалить').click();
+  await wait();
+  assert.ok(document.body.textContent.includes(licenseMessage));
   [...monday.children[10].querySelectorAll('button')].find(button => button.textContent === 'Изменить').click();
   await wait();
   assert.equal(document.querySelector('#lesson-plan').value, '3');
+  const editDialog = document.querySelector('[aria-labelledby="lesson-dialog-title"]');
+  [...editDialog.querySelectorAll('button')].find(button => button.textContent === 'Удалить из БД').click();
+  await wait();
+  assert.equal(editDialog.querySelector('[role="alert"]').textContent.trim(), licenseMessage);
+  assert.ok(card.isConnected);
 });
 
 test('selecting a split workload does not prefill a second teacher', async t => {

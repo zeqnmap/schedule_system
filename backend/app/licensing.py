@@ -36,6 +36,11 @@ class LicenseError(ValueError):
     pass
 
 
+class LicenseStorageError(RuntimeError):
+    def __init__(self):
+        super().__init__("Хранилище лицензии недоступно. Проверьте каталог данных или восстановите резервную копию.")
+
+
 class LicenseStore:
     def __init__(self, path: Path, public_key: str):
         self.path = path
@@ -50,7 +55,7 @@ class LicenseStore:
             raw, signature = map(decode, token.split("."))
             self.key.verify(signature, SIGNATURE_CONTEXT + raw)
             claims = json.loads(raw)
-            if set(claims) != {"installation", "issued", "expires"}:
+            if not isinstance(claims, dict) or set(claims) != {"installation", "issued", "expires"}:
                 raise ValueError
             issued, expires = claims["issued"], claims["expires"]
             if type(issued) is not int or type(expires) is not int or not 0 < issued < expires <= 253402300799:
@@ -63,28 +68,37 @@ class LicenseStore:
 
     @contextmanager
     def _state(self):
-        self.path.touch(mode=0o600, exist_ok=True)
-        with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS license_state (
-                    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-                    installation TEXT NOT NULL, last_seen INTEGER NOT NULL, token TEXT
+        try:
+            self.path.touch(mode=0o600, exist_ok=True)
+            with closing(sqlite3.connect(self.path)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS license_state (
+                        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                        installation TEXT NOT NULL, last_seen INTEGER NOT NULL, token TEXT
+                    )
+                """)
+                db.execute(
+                    "INSERT OR IGNORE INTO license_state VALUES (1, ?, 0, NULL)", (uuid4().hex,)
                 )
-            """)
-            db.execute(
-                "INSERT OR IGNORE INTO license_state VALUES (1, ?, 0, NULL)", (uuid4().hex,)
-            )
-            state = db.execute(
-                "SELECT installation, last_seen, token FROM license_state WHERE singleton = 1"
-            ).fetchone()
-            installation, last_seen, token = state
-            wall = time.time()
-            elapsed_clock = self.start_wall + time.monotonic() - self.start_monotonic
-            now = max(last_seen, int(wall), int(elapsed_clock))
-            clock_error = wall + CLOCK_TOLERANCE < max(last_seen, elapsed_clock)
-            db.execute("UPDATE license_state SET last_seen = ? WHERE singleton = 1", (now,))
-            yield db, installation, token, now, clock_error
+                installation, last_seen, token = db.execute(
+                    "SELECT installation, last_seen, token FROM license_state WHERE singleton = 1"
+                ).fetchone()
+                if (not isinstance(installation, str) or not INSTALLATION_ID.fullmatch(installation)
+                        or type(last_seen) is not int or last_seen < 0
+                        or (token is not None and not isinstance(token, str))):
+                    raise LicenseStorageError()
+                wall = time.time()
+                elapsed_clock = self.start_wall + time.monotonic() - self.start_monotonic
+                clock_error = (
+                    abs(wall - elapsed_clock) > CLOCK_TOLERANCE or wall + CLOCK_TOLERANCE < last_seen
+                )
+                # Persist only the process clock if wall time has jumped.
+                now = max(last_seen, int(elapsed_clock), int(wall) if not clock_error else 0)
+                db.execute("UPDATE license_state SET last_seen = ? WHERE singleton = 1", (now,))
+                yield db, installation, token, now, clock_error
+        except (OSError, sqlite3.Error) as exc:
+            raise LicenseStorageError() from exc
 
     def _report(self, installation, token, now, clock_error):
         status, expires = "missing", None
@@ -114,8 +128,8 @@ class LicenseStore:
             claims = self._claims(token, installation)
             if claims["issued"] > now + CLOCK_TOLERANCE or claims["expires"] <= now:
                 raise LicenseError("Лицензия просрочена или время сервера неверно.")
-            current_expiry = self._report(installation, current, now, False)["expires"]
-            if current_expiry and claims["expires"] < current_expiry:
+            current_state = self._report(installation, current, now, False)
+            if current_state["status"] == "active" and claims["expires"] < current_state["expires"]:
                 raise LicenseError("Уже установлена лицензия с более поздним сроком.")
             db.execute("UPDATE license_state SET token = ? WHERE singleton = 1", (token,))
             return self._report(installation, token, now, False)

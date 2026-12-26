@@ -50,31 +50,145 @@ class ScheduleSystemTests(unittest.TestCase):
 
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-        from backend.app.licensing import LicenseStore, encode
+        from backend.app import licensing
         from scripts.license_cabinet import issue
 
+        fixture = self.fixture()
         key = Ed25519PrivateKey.generate()
-        store = LicenseStore(Path(self.temp.name) / "activation.db", encode(key.public_key().public_bytes_raw()))
+        path = Path(self.temp.name) / "activation.db"
+        store = licensing.LicenseStore(path, licensing.encode(key.public_key().public_bytes_raw()))
         owner = models.User(login="license-owner", password_hash="unused", role="owner", is_admin=True, is_active=True)
-        self.db.add(owner)
+        reader = models.User(login="license-reader", password_hash="unused", role="user", is_active=True)
+        self.db.add_all([owner, reader])
         self.db.commit()
         owner_session = self.session_token(owner.id)
-        login_data = {"login": "licensed-user", "password": "valid-password-123", "role": "user"}
+        new_user = {"login": "licensed-user", "password": "valid-password-123", "role": "user"}
+        writes = {
+            "/schedule/": {"group_id": fixture.group.id, "term_id": fixture.term.id,
+                           "day_of_week": 2, "time_slot": 1, "week_number": 1, "plan_id": fixture.plan.id,
+                           "teacher_id": fixture.teacher.id, "subject_name": "Математика", "room_name": "101"},
+            "/groups/": {"number": 456, "course": 1},
+            "/course_plans/": {"group_id": fixture.group.id, "term_id": fixture.term.id,
+                               "subject_name": "Тест", "total_hours": 5, "teacher_id": fixture.teacher.id},
+            "/academic-days-off/": {"academic_year_id": fixture.year.id, "day_date": "2026-09-02", "title": "Тест"},
+            "/generate_schedule/": None,
+            "/generate_schedule/stream": None,
+        }
+
+        def verify_read_only():
+            for url, body in writes.items():
+                with self.subTest(path=url):
+                    self.assertEqual(self.client.post(url, json=body).status_code, 402)
+            self.assertEqual(self.client.get("/schedule/").status_code, 200)
+            for pdf in ("/export/schedule.pdf", "/export/teachers.pdf"):
+                export = self.client.get(pdf)
+                self.assertEqual(export.status_code, 200)
+                self.assertTrue(export.content.startswith(b"%PDF-"))
+            semester_export = self.client.post("/export/semester-schedule.csv", json={
+                "academic_year_id": fixture.year.id, "groups": [fixture.group.number],
+                "start_date": fixture.term.start_date.isoformat(), "end_date": fixture.term.end_date.isoformat(),
+            })
+            self.assertEqual(semester_export.status_code, 200)
+
         with patch.object(main.app.state, "license_store", store):
             self.assertEqual(self.client.get("/license/").status_code, 403)
             self.assertEqual(self.client.post("/license/", json={"token": "invalid"}).status_code, 403)
+            admin_page = self.client.get("/html/users.html", follow_redirects=False)
+            self.assertEqual(admin_page.status_code, 307)
+            self.assertEqual(admin_page.headers["cache-control"], "no-store")
+            for session, code in ((self.session_token(reader.id), 403), (None, 401)):
+                with CsrfTestClient(main.app) as client:
+                    if session:
+                        client.cookies.set("elunavi_session", session)
+                        self.assertEqual(client.get("/schedule/").status_code, 200)
+                        self.assertEqual(client.post("/groups/", json=writes["/groups/"]).status_code, 403)
+                    self.assertEqual(client.get("/license/").status_code, code)
+                    self.assertEqual(client.post("/license/", json={"token": "invalid"}).status_code, code)
+                    self.assertEqual(client.get("/html/users.html", follow_redirects=False).status_code, 307)
             self.client.cookies.set("elunavi_session", owner_session)
+            owner_page = self.client.get("/html/users.html")
+            self.assertEqual(owner_page.status_code, 200)
+            self.assertEqual(owner_page.headers["cache-control"], "no-store")
             status = self.client.get("/license/").json()
             self.assertEqual(status["status"], "missing")
-            self.assertEqual(self.client.post("/users/", json=login_data).status_code, 402)
+            self.assertEqual(self.client.post("/users/", json=new_user).status_code, 402)
             self.assertEqual(self.client.get("/users/").status_code, 200)
+            verify_read_only()
             now = datetime.now(timezone.utc)
             token, expiry = issue(key, status["installation"], now.date(), now)
-            self.assertEqual(self.client.post("/license/", json={"token": token}).json()["status"], "active")
-            self.assertEqual(self.client.post("/users/", json=login_data).status_code, 200)
-            with patch("backend.app.licensing.time.time", return_value=expiry):
+            self.assertEqual(self.client.post("/license/", json={"token": "invalid"}).status_code, 400)
+            for invalid in ("", "x" * (licensing.MAX_TOKEN_LENGTH + 1)):
+                self.assertEqual(self.client.post("/license/", json={"token": invalid}).status_code, 422)
+            active = self.client.post("/license/", json={"token": token})
+            self.assertEqual(active.json()["status"], "active")
+            self.assertEqual(active.headers["cache-control"], "no-store")
+            self.assertEqual(self.client.post("/users/", json=new_user).status_code, 200)
+            clock = SimpleNamespace(time=lambda: expiry,
+                                    monotonic=lambda: store.start_monotonic + expiry - store.start_wall)
+            with patch.object(licensing, "time", clock):
                 self.assertEqual(self.client.get("/license/").json()["status"], "expired")
-                self.assertEqual(self.client.post("/users/", json=login_data).status_code, 402)
+                verify_read_only()
+                with CsrfTestClient(main.app) as client:
+                    self.assertEqual(client.post("/auth/login", json=new_user).status_code, 200)
+                    self.assertEqual(client.get("/schedule/").status_code, 200)
+                    self.assertEqual(client.post("/auth/logout").status_code, 200)
+                control = solver.GenerationControl()
+                with patch.dict(generation.generation_controls, {17: (owner.id, control)}):
+                    self.assertEqual(self.client.post("/generation-jobs/17/cancel").status_code, 200)
+                self.assertTrue(control.cancelled.is_set())
+                tomorrow = datetime.fromtimestamp(expiry, timezone.utc)
+                renewal, _ = issue(key, status["installation"], tomorrow.date() + timedelta(days=1), tomorrow)
+                self.assertEqual(self.client.post("/license/", json={"token": renewal}).json()["status"], "active")
+
+    @patch.dict(os.environ, {"MFA_ENROLLMENT_ENABLED": "1"})
+    def test_self_service_mfa_and_admin_audit_read_work_without_license(self):
+        import pyotp
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from backend.app.licensing import LicenseStore, encode
+
+        password = "test-mfa-password"
+        reader = models.User(login="mfa-reader", password_hash=security.hash_password(password),
+                             role="user", is_active=True)
+        admin = self.db.get(models.User, 1)
+        admin.password_hash = reader.password_hash
+        self.db.add(reader)
+        self.db.commit()
+        key = Ed25519PrivateKey.generate()
+        store = LicenseStore(Path(self.temp.name) / "license.db", encode(key.public_key().public_bytes_raw()))
+        with patch.object(main.app.state, "license_store", store):
+            unlocked = self.client.post("/audit-logs/unlock", json={"password": password})
+            self.assertEqual(unlocked.status_code, 200)
+            self.assertEqual(self.client.get("/audit-logs", headers={"X-Audit-Access": unlocked.json()["token"]}).status_code, 200)
+            self.client.cookies.set("elunavi_session", self.session_token(reader.id))
+            self.assertEqual(self.client.post("/audit-logs/unlock", json={"password": password}).status_code, 403)
+            setup = self.client.post("/auth/mfa/setup", json={"password": password})
+            self.assertEqual(setup.status_code, 200)
+            totp = pyotp.TOTP(setup.json()["secret"])
+            self.assertEqual(self.client.post("/auth/mfa/confirm", json={"code": totp.now()}).status_code, 200)
+            self.client.cookies.set("elunavi_session", self.session_token(reader.id))
+            self.assertEqual(self.client.get("/auth/mfa/status").json(), {"enabled": True})
+
+    def test_corrupt_license_state_blocks_writes_but_preserves_reads(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from backend.app.licensing import LicenseStore, encode
+
+        owner = models.User(login="owner", password_hash="unused", role="owner", is_admin=True, is_active=True)
+        self.db.add(owner)
+        self.db.commit()
+        self.client.cookies.set("elunavi_session", self.session_token(owner.id))
+        invalid_state = b"invalid SQLite file"
+        path = Path(self.temp.name) / "license.db"
+        path.write_bytes(invalid_state)
+        key = Ed25519PrivateKey.generate()
+        store = LicenseStore(path, encode(key.public_key().public_bytes_raw()))
+        with patch.object(main.app.state, "license_store", store):
+            for response in (self.client.get("/license/"), self.client.post("/license/", json={"token": "code"}),
+                             self.client.post("/groups/", json={"number": 456, "course": 1})):
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.headers["cache-control"], "no-store")
+                self.assertIn("Хранилище лицензии недоступно", response.json()["detail"])
+            self.assertEqual(self.client.get("/schedule/").status_code, 200)
+            self.assertEqual(path.read_bytes(), invalid_state)
 
     def test_bootstrap_rejects_placeholder_password_without_creating_owner(self):
         self.db.query(models.UserSession).delete()

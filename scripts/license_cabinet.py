@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import secrets
 import sqlite3
+from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs
 
 from cryptography.hazmat.primitives import serialization
@@ -161,7 +162,14 @@ def main():
     key = load_key(args.state_directory)
     password = secrets.token_urlsafe(24)
     app = create_app(args.state_directory, key, password, args.port)
-    print(f"Кабинет: http://127.0.0.1:{args.port}/ | Логин: issuer | Пароль: {password}", flush=True)
+    password_path = args.state_directory / "issuer.password"
+    with TemporaryDirectory(dir=args.state_directory) as directory:
+        candidate = Path(directory) / password_path.name
+        fd = os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as target:
+            target.write(password + "\n")
+        candidate.replace(password_path)
+    print(f"Кабинет: http://127.0.0.1:{args.port}/ | Логин: issuer | Файл пароля: {password_path}", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=args.port)
 
 
