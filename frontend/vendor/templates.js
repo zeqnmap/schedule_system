@@ -2117,6 +2117,299 @@ return function render(_ctx, _cache) {
   }
 }
 })();
+window.elunaviRenders["catalog_import.html"] = (() => {
+const _Vue = Vue
+
+return function render(_ctx, _cache) {
+  with (_ctx) {
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, createTextVNode: _createTextVNode, normalizeClass: _normalizeClass } = _Vue
+
+    return (_openBlock(), _createElementBlock(_Fragment, null, [
+      _createElementVNode("header", { class: "page-hero page-hero--with-actions catalog-library-hero" }, [
+        _createElementVNode("div", null, [
+          _createElementVNode("a", {
+            class: "catalog-back",
+            href: "/html/groups_subjects.html"
+          }, "← Данные"),
+          _createElementVNode("h1", { class: "page-title" }, "Импорт данных"),
+          _createElementVNode("p", { class: "page-subtitle" }, "Загрузите справочники и учебные планы из CSV.")
+        ]),
+        year
+          ? (_openBlock(), _createElementBlock("div", {
+              key: 0,
+              class: "import-destination"
+            }, [
+              _createElementVNode("span", null, "Активный учебный год"),
+              _createElementVNode("strong", null, _toDisplayString(year.name), 1 /* TEXT */)
+            ]))
+          : _createCommentVNode("v-if", true)
+      ]),
+      (error && !report)
+        ? (_openBlock(), _createElementBlock("p", {
+            key: 0,
+            ref: "feedback",
+            class: "catalog-feedback import-feedback",
+            tabindex: "-1",
+            role: "alert"
+          }, _toDisplayString(error), 513 /* TEXT, NEED_PATCH */))
+        : _createCommentVNode("v-if", true),
+      loadingYear
+        ? (_openBlock(), _createElementBlock("p", {
+            key: 1,
+            class: "catalog-empty",
+            role: "status"
+          }, "Загружаем учебный год…"))
+        : (!year)
+          ? (_openBlock(), _createElementBlock("section", {
+              key: 2,
+              class: "catalog-panel",
+              "aria-label": "Учебный год"
+            }, [
+              _createElementVNode("p", { class: "import-muted" }, "Создайте и активируйте учебный год, чтобы начать импорт."),
+              _createElementVNode("a", {
+                href: "/html/academic_years.html",
+                class: "catalog-button catalog-button--primary mt-3"
+              }, "Учебные годы")
+            ]))
+          : (_openBlock(), _createElementBlock("div", {
+              key: 3,
+              class: "import-layout"
+            }, [
+              _createElementVNode("section", {
+                class: "catalog-panel import-files",
+                "aria-labelledby": "file-title"
+              }, [
+                _createElementVNode("h2", { id: "file-title" }, "Файлы для импорта"),
+                _createElementVNode("p", { class: "import-muted" }, "Выберите нужные разделы. Можно загрузить один файл или связанный набор."),
+                _createElementVNode("ul", { class: "import-file-list" }, [
+                  (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(sections, (section) => {
+                    return (_openBlock(), _createElementBlock("li", {
+                      key: section.key,
+                      class: _normalizeClass(["import-file", { 'import-file--ready': files[section.key] }])
+                    }, [
+                      _createElementVNode("div", { class: "import-file-copy" }, [
+                        _createElementVNode("h3", null, _toDisplayString(section.label), 1 /* TEXT */),
+                        (files[section.key])
+                          ? (_openBlock(), _createElementBlock("p", {
+                              key: 0,
+                              class: "import-filename"
+                            }, _toDisplayString(files[section.key].name), 1 /* TEXT */))
+                          : (_openBlock(), _createElementBlock("p", {
+                              key: 1,
+                              class: "import-muted"
+                            }, _toDisplayString(section.description), 1 /* TEXT */))
+                      ]),
+                      _createElementVNode("div", { class: "import-file-actions" }, [
+                        _createElementVNode("a", {
+                          class: "import-template",
+                          href: '/catalog-import/templates/' + section.key,
+                          "aria-label": 'Скачать шаблон: ' + section.label
+                        }, "Шаблон CSV", 8 /* PROPS */, ["href", "aria-label"]),
+                        (!files[section.key])
+                          ? (_openBlock(), _createElementBlock("label", {
+                              key: 0,
+                              class: _normalizeClass(["catalog-button import-upload", { 'import-disabled': busy || reading[section.key] }])
+                            }, [
+                              _createElementVNode("input", {
+                                class: "sr-only",
+                                type: "file",
+                                accept: ".csv,text/csv",
+                                disabled: busy || reading[section.key],
+                                "aria-label": 'Выбрать файл: ' + section.label,
+                                onChange: $event => (pick(section.key, $event))
+                              }, null, 40 /* PROPS, NEED_HYDRATION */, ["disabled", "aria-label", "onChange"]),
+                              _createTextVNode(" " + _toDisplayString(reading[section.key] ? 'Читаем…' : 'Выбрать'), 1 /* TEXT */)
+                            ], 2 /* CLASS */))
+                          : (_openBlock(), _createElementBlock("button", {
+                              key: 1,
+                              class: "catalog-button",
+                              type: "button",
+                              disabled: Boolean(busy),
+                              onClick: $event => (remove(section.key)),
+                              "aria-label": 'Убрать файл: ' + section.label
+                            }, "Убрать", 8 /* PROPS */, ["disabled", "onClick", "aria-label"]))
+                      ])
+                    ], 2 /* CLASS */))
+                  }), 128 /* KEYED_FRAGMENT */))
+                ]),
+                _createElementVNode("details", { class: "import-help" }, [
+                  _createElementVNode("summary", null, "Как заполнить шаблоны"),
+                  _createElementVNode("ul", null, [
+                    _createElementVNode("li", null, "Сохраните CSV в UTF-8. Оставьте заголовки из шаблона. Разделитель — точка с запятой или запятая."),
+                    _createElementVNode("li", null, "В семестрах и планах укажите номер группы, как в справочнике. Даты запишите в формате ГГГГ-ММ-ДД."),
+                    _createElementVNode("li", null, "В планах используйте номер семестра группы и имена преподавателей и кабинетов из базы или загруженных файлов."),
+                    _createElementVNode("li", null, [
+                      _createTextVNode("Для полей «да/нет» используйте "),
+                      _createElementVNode("code", null, "true"),
+                      _createTextVNode(" или "),
+                      _createElementVNode("code", null, "false"),
+                      _createTextVNode(". Пустые дополнительные поля при добавлении получают значения по умолчанию.")
+                    ])
+                  ])
+                ])
+              ]),
+              _createElementVNode("aside", {
+                class: "catalog-panel import-review",
+                "aria-labelledby": "workflow-title"
+              }, [
+                _createElementVNode("h2", { id: "workflow-title" }, "Проверка и сохранение"),
+                _createElementVNode("p", { class: "import-muted" }, "Проверка покажет будущие изменения и строки, которые нужно исправить."),
+                _createElementVNode("p", { class: "import-file-count" }, _toDisplayString(fileCount) + " из " + _toDisplayString(sections.length) + " файлов выбрано", 1 /* TEXT */),
+                _createElementVNode("button", {
+                  type: "button",
+                  class: "catalog-button catalog-button--primary",
+                  disabled: !canPreview,
+                  onClick: preview
+                }, _toDisplayString(busy === 'preview' ? 'Проверяем…' : 'Проверить файлы'), 9 /* TEXT, PROPS */, ["disabled", "onClick"])
+              ]),
+              report
+                ? (_openBlock(), _createElementBlock("section", {
+                    key: 0,
+                    class: "catalog-panel import-report",
+                    "aria-labelledby": "report-title"
+                  }, [
+                    _createElementVNode("div", { class: "import-report-heading" }, [
+                      _createElementVNode("h2", {
+                        id: "report-title",
+                        ref: "reportHeading",
+                        tabindex: "-1"
+                      }, "Результаты проверки", 512 /* NEED_PATCH */),
+                      (!saved)
+                        ? (_openBlock(), _createElementBlock("button", {
+                            key: 0,
+                            type: "button",
+                            class: "catalog-button catalog-button--primary",
+                            disabled: !canApply,
+                            onClick: apply
+                          }, _toDisplayString(busy === 'apply' ? 'Сохраняем…' : 'Сохранить в учебный год'), 9 /* TEXT, PROPS */, ["disabled", "onClick"]))
+                        : (_openBlock(), _createElementBlock("a", {
+                            key: 1,
+                            class: "catalog-button",
+                            href: "/html/groups_subjects.html"
+                          }, "Открыть данные года"))
+                    ]),
+                    saved
+                      ? (_openBlock(), _createElementBlock("p", {
+                          key: 0,
+                          class: "catalog-feedback catalog-feedback--success import-success",
+                          role: "status"
+                        }, " Импорт завершён. Добавлено записей: " + _toDisplayString(saved.create) + ". Подключено к году: " + _toDisplayString(saved.link) + ". ", 1 /* TEXT */))
+                      : _createCommentVNode("v-if", true),
+                    error
+                      ? (_openBlock(), _createElementBlock("p", {
+                          key: 1,
+                          ref: "feedback",
+                          class: "catalog-feedback import-feedback",
+                          tabindex: "-1",
+                          role: "alert"
+                        }, _toDisplayString(error), 513 /* TEXT, NEED_PATCH */))
+                      : _createCommentVNode("v-if", true),
+                    (report.summary.error)
+                      ? (_openBlock(), _createElementBlock("p", {
+                          key: 2,
+                          class: "import-muted"
+                        }, "Исправьте ошибки в CSV и загрузите файлы заново. Записи пока не сохранены."))
+                      : (!report.rows.length)
+                        ? (_openBlock(), _createElementBlock("p", {
+                            key: 3,
+                            class: "import-muted"
+                          }, "В загруженных файлах только заголовки. Добавьте строки данных."))
+                        : (!canApply && !busy && !saved)
+                          ? (_openBlock(), _createElementBlock("p", {
+                              key: 4,
+                              class: "import-muted"
+                            }, "Все строки уже есть в выбранном учебном году."))
+                          : _createCommentVNode("v-if", true),
+                    (report.rows.length)
+                      ? (_openBlock(), _createElementBlock("div", {
+                          key: 5,
+                          class: "import-summary",
+                          role: "group",
+                          "aria-label": "Фильтр результатов"
+                        }, [
+                          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(stats, (stat) => {
+                            return (_openBlock(), _createElementBlock("button", {
+                              key: stat.key,
+                              class: "import-stat",
+                              type: "button",
+                              "aria-pressed": filter === stat.key,
+                              onClick: $event => (filter = filter === stat.key ? '' : stat.key)
+                            }, [
+                              _createElementVNode("span", null, _toDisplayString(stat.label), 1 /* TEXT */),
+                              _createElementVNode("strong", null, _toDisplayString(report.summary[stat.key]), 1 /* TEXT */)
+                            ], 8 /* PROPS */, ["aria-pressed", "onClick"]))
+                          }), 128 /* KEYED_FRAGMENT */))
+                        ]))
+                      : _createCommentVNode("v-if", true),
+                    (report.rows.length && !filteredRows.length)
+                      ? (_openBlock(), _createElementBlock("p", {
+                          key: 6,
+                          class: "import-muted"
+                        }, "Строк с этим статусом нет."))
+                      : _createCommentVNode("v-if", true),
+                    (filteredRows.length)
+                      ? (_openBlock(), _createElementBlock("div", {
+                          key: 7,
+                          class: "import-table"
+                        }, [
+                          _createElementVNode("table", null, [
+                            _createElementVNode("thead", null, [
+                              _createElementVNode("tr", null, [
+                                _createElementVNode("th", { scope: "col" }, "Раздел и строка"),
+                                _createElementVNode("th", { scope: "col" }, "Запись"),
+                                _createElementVNode("th", { scope: "col" }, "Результат")
+                              ])
+                            ]),
+                            _createElementVNode("tbody", null, [
+                              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(visibleRows, (row, index) => {
+                                return (_openBlock(), _createElementBlock("tr", { key: index }, [
+                                  _createElementVNode("td", null, [
+                                    _createElementVNode("strong", null, _toDisplayString(labels[row.file]), 1 /* TEXT */),
+                                    _createElementVNode("br"),
+                                    _createElementVNode("span", { class: "import-muted" }, "Строка " + _toDisplayString(row.line), 1 /* TEXT */)
+                                  ]),
+                                  _createElementVNode("td", null, [
+                                    _createTextVNode(_toDisplayString(row.label || '—'), 1 /* TEXT */),
+                                    (row.column)
+                                      ? (_openBlock(), _createElementBlock("code", {
+                                          key: 0,
+                                          class: "import-column"
+                                        }, _toDisplayString(row.column), 1 /* TEXT */))
+                                      : _createCommentVNode("v-if", true)
+                                  ]),
+                                  _createElementVNode("td", null, [
+                                    _createElementVNode("span", {
+                                      class: "import-row-status",
+                                      "data-result": row.status
+                                    }, _toDisplayString(rowStatus[row.status]), 9 /* TEXT, PROPS */, ["data-result"]),
+                                    (row.message)
+                                      ? (_openBlock(), _createElementBlock("p", {
+                                          key: 0,
+                                          class: "import-muted"
+                                        }, _toDisplayString(row.message), 1 /* TEXT */))
+                                      : _createCommentVNode("v-if", true)
+                                  ])
+                                ]))
+                              }), 128 /* KEYED_FRAGMENT */))
+                            ])
+                          ])
+                        ]))
+                      : _createCommentVNode("v-if", true),
+                    (visibleRows.length < filteredRows.length)
+                      ? (_openBlock(), _createElementBlock("button", {
+                          key: 8,
+                          class: "catalog-button mt-4",
+                          type: "button",
+                          onClick: $event => (limit += 50)
+                        }, " Показать ещё · " + _toDisplayString(visibleRows.length) + " из " + _toDisplayString(filteredRows.length), 9 /* TEXT, PROPS */, ["onClick"]))
+                      : _createCommentVNode("v-if", true)
+                  ]))
+                : _createCommentVNode("v-if", true)
+            ]))
+    ], 64 /* STABLE_FRAGMENT */))
+  }
+}
+})();
 window.elunaviRenders["college_catalog.html"] = (() => {
 const _Vue = Vue
 
@@ -2134,12 +2427,18 @@ return function render(_ctx, _cache) {
           _createElementVNode("h1", { class: "page-title" }, "База колледжа"),
           _createElementVNode("p", { class: "page-subtitle" }, "Общие записи для всех учебных лет.")
         ]),
-        _createElementVNode("a", {
-          href: "/html/groups_subjects.html",
-          class: "catalog-button"
-        }, [
-          _createTextVNode("К данным учебного года "),
-          _createElementVNode("span", { "aria-hidden": "true" }, "→")
+        _createElementVNode("div", { class: "flex flex-wrap gap-2" }, [
+          _createElementVNode("a", {
+            href: "/html/catalog_import.html",
+            class: "catalog-button catalog-button--primary"
+          }, "Импорт из CSV"),
+          _createElementVNode("a", {
+            href: "/html/groups_subjects.html",
+            class: "catalog-button"
+          }, [
+            _createTextVNode("К данным учебного года "),
+            _createElementVNode("span", { "aria-hidden": "true" }, "→")
+          ])
         ])
       ]),
       _createElementVNode("section", {
@@ -2524,15 +2823,21 @@ return function render(_ctx, _cache) {
           _createElementVNode("h1", { class: "page-title" }, "Данные"),
           _createElementVNode("p", { class: "page-subtitle" }, "Учебные группы, кабинеты и дисциплины активного года")
         ]),
-        year
-          ? (_openBlock(), _createElementBlock("div", { key: 0 }, [
-              _createElementVNode("p", { class: "mb-1 text-sm font-bold text-slate-600" }, "Активный учебный год"),
-              _createElementVNode("p", {
-                id: "data-active-year",
-                class: "directory-active-year"
-              }, _toDisplayString(year.name), 1 /* TEXT */)
-            ]))
-          : _createCommentVNode("v-if", true)
+        _createElementVNode("div", { class: "flex flex-wrap items-end gap-3" }, [
+          year
+            ? (_openBlock(), _createElementBlock("div", { key: 0 }, [
+                _createElementVNode("p", { class: "mb-1 text-sm font-bold text-slate-600" }, "Активный учебный год"),
+                _createElementVNode("p", {
+                  id: "data-active-year",
+                  class: "directory-active-year"
+                }, _toDisplayString(year.name), 1 /* TEXT */)
+              ]))
+            : _createCommentVNode("v-if", true),
+          _createElementVNode("a", {
+            class: "btn-emerald rounded-xl px-4 py-2.5 text-sm font-bold",
+            href: "/html/catalog_import.html"
+          }, "Импорт из CSV")
+        ])
       ]),
       error
         ? (_openBlock(), _createElementBlock("p", {
@@ -4671,7 +4976,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, createTextVNode: _createTextVNode, vModelText: _vModelText, withDirectives: _withDirectives, withModifiers: _withModifiers, vModelDynamic: _vModelDynamic, vModelSelect: _vModelSelect, renderList: _renderList, Fragment: _Fragment, normalizeClass: _normalizeClass } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, vModelText: _vModelText, withDirectives: _withDirectives, withModifiers: _withModifiers, vModelDynamic: _vModelDynamic, vModelSelect: _vModelSelect, renderList: _renderList, Fragment: _Fragment, normalizeClass: _normalizeClass } = _Vue
 
     return (_openBlock(), _createElementBlock(_Fragment, null, [
       _createElementVNode("header", { class: "page-hero page-hero--with-actions flex flex-col gap-5 md:flex-row md:items-end md:justify-between" }, [
@@ -4695,30 +5000,66 @@ return function render(_ctx, _cache) {
       (license && license.status !== 'disabled')
         ? (_openBlock(), _createElementBlock("section", {
             key: 1,
-            class: "mb-8 rounded-3xl bg-white p-6 shadow-sm ring-1 ring-slate-200",
+            class: "license-card mb-8 rounded-3xl bg-white p-6 shadow-sm ring-1 ring-slate-200",
             "aria-labelledby": "license-title"
           }, [
-            _createElementVNode("h2", {
-              id: "license-title",
-              class: "text-xl font-black"
-            }, "Лицензия ELUNAVI"),
-            _createElementVNode("p", {
-              class: "mt-2 font-semibold",
-              role: "status"
-            }, [
-              _createTextVNode(_toDisplayString(licenseLabel), 1 /* TEXT */),
-              (license.expires)
-                ? (_openBlock(), _createElementBlock("span", { key: 0 }, " · до " + _toDisplayString(licenseExpiry) + " UTC", 1 /* TEXT */))
-                : _createCommentVNode("v-if", true),
-              (license.status === 'active')
-                ? (_openBlock(), _createElementBlock("span", { key: 1 }, " · дней осталось: " + _toDisplayString(license.days_remaining), 1 /* TEXT */))
+            _createElementVNode("div", { class: "license-card-heading" }, [
+              _createElementVNode("h2", {
+                id: "license-title",
+                class: "text-xl font-black"
+              }, "Лицензия ELUNAVI"),
+              _createElementVNode("p", {
+                class: "license-card-status",
+                role: "status"
+              }, [
+                _createElementVNode("span", {
+                  class: "license-state",
+                  "data-state": license.status
+                }, _toDisplayString(licenseLabel), 9 /* TEXT, PROPS */, ["data-state"]),
+                (license.expires)
+                  ? (_openBlock(), _createElementBlock("span", { key: 0 }, "До " + _toDisplayString(licenseExpiry) + " UTC", 1 /* TEXT */))
+                  : _createCommentVNode("v-if", true),
+                (license.status === 'active')
+                  ? (_openBlock(), _createElementBlock("span", { key: 1 }, "Осталось дней: " + _toDisplayString(license.days_remaining), 1 /* TEXT */))
+                  : _createCommentVNode("v-if", true)
+              ])
+            ]),
+            _createElementVNode("div", { class: "license-installation" }, [
+              _createElementVNode("label", {
+                for: "license-installation",
+                class: "block text-sm font-semibold"
+              }, "Код установки"),
+              _createElementVNode("p", {
+                id: "license-installation-help",
+                class: "mt-1 text-sm text-slate-500"
+              }, "Передайте этот код поставщику для выпуска или продления лицензии."),
+              _createElementVNode("div", { class: "license-copy" }, [
+                _createElementVNode("input", {
+                  id: "license-installation",
+                  ref: "installationInput",
+                  value: license.installation,
+                  readonly: "",
+                  "aria-describedby": "license-installation-help",
+                  spellcheck: "false",
+                  class: "license-input font-mono"
+                }, null, 8 /* PROPS */, ["value"]),
+                _createElementVNode("button", {
+                  type: "button",
+                  class: "license-copy-button",
+                  onClick: copyInstallation
+                }, _toDisplayString(canCopy ? 'Скопировать' : 'Выделить'), 9 /* TEXT, PROPS */, ["onClick"])
+              ]),
+              copyNotice
+                ? (_openBlock(), _createElementBlock("p", {
+                    key: 0,
+                    class: "mt-1 text-sm text-emerald-700",
+                    role: "status"
+                  }, _toDisplayString(copyNotice), 1 /* TEXT */))
                 : _createCommentVNode("v-if", true)
             ]),
-            _createElementVNode("p", { class: "mt-2 text-sm text-slate-500" }, "Передайте код установки поставщику для выпуска или продления лицензии."),
-            _createElementVNode("p", { class: "mt-1 break-all font-mono" }, _toDisplayString(license.installation), 1 /* TEXT */),
             _createElementVNode("form", {
               onSubmit: _withModifiers(activateLicense, ["prevent"]),
-              class: "mt-4 max-w-xl"
+              class: "license-form"
             }, [
               _createElementVNode("label", {
                 for: "license-token",
@@ -4731,7 +5072,8 @@ return function render(_ctx, _cache) {
                 maxlength: "2048",
                 rows: "2",
                 spellcheck: "false",
-                class: "mt-1 w-full rounded-xl border border-slate-200 p-3"
+                placeholder: "Вставьте код от поставщика",
+                class: "license-input mt-2 w-full"
               }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
                 [
                   _vModelText,
@@ -4741,9 +5083,16 @@ return function render(_ctx, _cache) {
                 ]
               ]),
               _createElementVNode("button", {
-                disabled: savingLicense,
-                class: "mt-2 rounded-xl bg-emerald-600 px-4 py-2 font-bold text-white disabled:opacity-40"
-              }, "Активировать", 8 /* PROPS */, ["disabled"])
+                disabled: savingLicense || !licenseToken.trim(),
+                class: "mt-2 rounded-xl bg-emerald-700 px-4 py-2 font-bold text-white disabled:opacity-40"
+              }, _toDisplayString(savingLicense ? 'Сохраняем…' : license.status === 'active' ? 'Продлить лицензию' : 'Активировать'), 9 /* TEXT, PROPS */, ["disabled"]),
+              licenseNotice
+                ? (_openBlock(), _createElementBlock("p", {
+                    key: 0,
+                    class: "mt-2 text-sm text-emerald-700",
+                    role: "status"
+                  }, _toDisplayString(licenseNotice), 1 /* TEXT */))
+                : _createCommentVNode("v-if", true)
             ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"])
           ]))
         : _createCommentVNode("v-if", true),

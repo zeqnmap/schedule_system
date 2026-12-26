@@ -16,7 +16,7 @@ from urllib.parse import parse_qs
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 import uvicorn
@@ -75,7 +75,7 @@ def create_app(directory: Path, key: Ed25519PrivateKey, password: str, port: int
                   dependencies=[Depends(authorize)])
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
 
-    def render(error="", status=200):
+    def render(error="", status=200, fields=None):
         with closing(sqlite3.connect(db_path)) as db:
             licenses = db.execute(
                 "SELECT label, installation, expires, token FROM issued ORDER BY id DESC"
@@ -90,27 +90,45 @@ def create_app(directory: Path, key: Ed25519PrivateKey, password: str, port: int
                         f"<td>{until}<br>{expiry_text}</td>"
                         f"<td><textarea readonly aria-label='Код лицензии'>{escape(token)}</textarea></td></tr>")
         public_key = encode(key.public_key().public_bytes_raw())
+        fields = fields or {}
+        label = escape(fields.get("label", ""))
+        installation = escape(fields.get("installation", ""))
+        valid_through = escape(fields.get("valid_through", ""))
+        feedback = f'<p class="feedback" role="alert">{escape(error)}</p>' if error else ""
         html = f"""<!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Лицензии ELUNAVI</title>
 <style>
-body{{font:16px system-ui;color:#172125;background:#f4f7f5;max-width:62rem;margin:3rem auto;padding:0 1.2rem}}
-section{{background:white;padding:1.5rem;border-radius:1rem;margin:1.5rem 0}}
-form,label{{display:grid;gap:.55rem}} form{{max-width:26rem}} input,button,textarea{{font:inherit;padding:.45rem}}
-button{{background:#175844;color:white;border:0;border-radius:.35rem}} td,th{{text-align:left;padding:.6rem}}
-table{{width:100%;border-collapse:collapse}} td{{border-top:1px solid #ddd}} .history{{overflow:auto}}
+:root{{color-scheme:light dark;--surface:#fff;--background:#f4f7f5;--text:#0f172a;--muted:#475569;--border:#dce7e2;--danger:#9f1239;--danger-bg:#fff1f2}}
+@media(prefers-color-scheme:dark){{:root{{--surface:#242424;--background:#171717;--text:#f1f1f1;--muted:#c6c6c6;--border:#414141;--danger:#fda4af;--danger-bg:#3a2028}}}}
+*{{box-sizing:border-box}}
+body{{font:16px/1.5 Inter,system-ui,sans-serif;color:var(--text);background:var(--background);max-width:69rem;margin:clamp(1.75rem,5vw,4rem) auto;padding:0 1rem}}
+header p,.hint{{color:var(--muted);margin:.35rem 0}} h1,h2{{line-height:1.2;margin:0;letter-spacing:-.03em}} h1{{font-size:clamp(1.75rem,4vw,2.7rem)}} h2{{font-size:1.25rem}}
+section{{background:var(--surface);padding:clamp(1rem,3vw,1.8rem);border:1px solid var(--border);border-radius:1.4rem;margin:1.1rem 0;box-shadow:0 15px 40px -30px #0f172a66}}
+form{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:1rem;margin-top:1rem}}
+label{{display:grid;gap:.35rem;font-weight:650}}
+input,button,textarea{{font:inherit;min-width:0;border-radius:.7rem;padding:.65rem .75rem}}
+input,textarea{{border:1px solid var(--border);background:var(--background);color:var(--text)}}
+button{{background:#047857;color:#fff;border:1px solid transparent;cursor:pointer;font-weight:750;justify-self:start}}
+button:hover{{background:#065f46}}
+:is(button,input,textarea):focus-visible{{outline:2px solid #059669;outline-offset:2px}}
+code{{overflow-wrap:anywhere}} .hint{{font-size:.875rem}} .feedback{{background:var(--danger-bg);color:var(--danger);padding:.6rem .8rem;border-radius:.7rem}}
+td,th{{text-align:left;padding:.65rem;vertical-align:top}} table{{width:100%;border-collapse:collapse;margin-top:.7rem}}
+td{{border-top:1px solid var(--border)}} th{{color:var(--muted);font-size:.85rem}}
+.table-scroll{{overflow:auto}} textarea{{min-width:12rem;width:100%;font-size:.8rem;resize:vertical}}
+@media(max-width:620px){{form{{grid-template-columns:minmax(0,1fr)}}}}
 </style>
-<h1>Лицензии ELUNAVI</h1>
+<header><h1>Лицензии ELUNAVI</h1><p>Кабинет поставщика</p></header>
 <section><h2>Выдать или продлить</h2>
-<p>Ключ проверки для выпуска: <code>{public_key}</code></p>
-<p role="alert">{escape(error)}</p>
+<p class="hint">Ключ проверки для выпуска: <code>{public_key}</code></p>
+{feedback}
 <form method="post"><input type="hidden" name="csrf" value="{csrf}">
-<label>Метка колледжа <input name="label" required maxlength="100"></label>
-<label>Код установки <input name="installation" required pattern="[0-9a-f]{{32}}" maxlength="32"></label>
-<label>Действует по дату включительно (UTC) <input name="valid_through" type="date" required></label>
+<label>Метка колледжа <input name="label" required maxlength="100" value="{label}"></label>
+<label>Код установки <input name="installation" required pattern="[0-9a-f]{{32}}" maxlength="32" value="{installation}"></label>
+<label>Действует по дату включительно (UTC) <input name="valid_through" type="date" required value="{valid_through}"></label>
 <button>Выдать лицензию</button></form></section>
-<section class="history"><h2>Выданные лицензии</h2><table>
+<section class="history"><h2>Выданные лицензии</h2><div class="table-scroll"><table>
 <tr><th>Колледж</th><th>Установка</th><th>Окончание</th><th>Код для активации</th></tr>
-{''.join(rows)}</table></section></html>"""
+{''.join(rows)}</table></div></section></html>"""
         return HTMLResponse(html, status_code=status, headers={
             "Cache-Control": "no-store",
             "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
@@ -134,22 +152,24 @@ table{{width:100%;border-collapse:collapse}} td{{border-top:1px solid #ddd}} .hi
             body.extend(chunk)
             if len(body) > 2048:
                 raise HTTPException(413)
+        fields = {}
         try:
             values = parse_qs(body.decode(), max_num_fields=4)
             if not secrets.compare_digest(values.get("csrf", [""])[0].encode(), csrf.encode()):
                 raise HTTPException(403, "Неверный токен формы.")
-            label = values["label"][0].strip()
-            installation = values["installation"][0].strip()
+            fields = {name: values[name][0].strip() for name in ("label", "installation", "valid_through")}
+            label = fields["label"]
+            installation = fields["installation"]
             if not label or len(label) > 100:
                 raise ValueError("Введите метку колледжа до 100 символов.")
-            token, expires = issue(key, installation, date.fromisoformat(values["valid_through"][0]),
+            token, expires = issue(key, installation, date.fromisoformat(fields["valid_through"]),
                                    datetime.now(timezone.utc))
         except (ValueError, KeyError, OverflowError) as exc:
-            return render(str(exc) if isinstance(exc, ValueError) else "Проверьте поля формы.", 400)
+            return render(str(exc) if isinstance(exc, ValueError) else "Проверьте поля формы.", 400, fields)
         with closing(sqlite3.connect(db_path)) as db, db:
             db.execute("INSERT INTO issued(label, installation, expires, token) VALUES (?, ?, ?, ?)",
                        (label, installation, expires, token))
-        return render()
+        return RedirectResponse("/", status_code=303, headers={"Cache-Control": "no-store"})
 
     return app
 

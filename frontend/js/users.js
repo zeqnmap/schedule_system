@@ -3,6 +3,8 @@ const { createApp, ref, computed, onMounted, nextTick } = Vue;
 createApp({ render: window.elunaviRenders["users.html"],
     setup() {
         const license = ref(null), licenseToken = ref(''), licenseError = ref(''), savingLicense = ref(false);
+        const installationInput = ref(null), copyNotice = ref(''), licenseNotice = ref('');
+        const canCopy = Boolean(navigator.clipboard?.writeText);
         const licenseLabel = computed(() => ({
             active: 'Активна', missing: 'Не активирована', expired: 'Срок истёк',
             invalid: 'Недействительна', clock_error: 'Проверьте системное время сервера'
@@ -17,7 +19,10 @@ createApp({ render: window.elunaviRenders["users.html"],
         const adminCount = computed(() => users.value.filter(user => user.role === 'admin').length);
         const request = async (url, options = {}) => {
             const response = await fetch(url, options);
-            if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.detail || 'Операция не выполнена'); }
+            if (!response.ok) {
+                const body = await response.json().catch(() => ({}));
+                throw new Error(typeof body.detail === 'string' ? body.detail : 'Операция не выполнена. Проверьте введённые данные.');
+            }
             return response.json();
         };
         const loadLicense = async () => {
@@ -25,16 +30,31 @@ createApp({ render: window.elunaviRenders["users.html"],
             catch (err) { licenseError.value = err.message; }
         };
         const activateLicense = async () => {
+            if (savingLicense.value || !licenseToken.value.trim()) return;
             savingLicense.value = true;
             licenseError.value = '';
+            licenseNotice.value = '';
             try {
                 license.value = await request('/license/', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ token: licenseToken.value })
                 });
                 licenseToken.value = '';
+                licenseNotice.value = 'Лицензия сохранена.';
             } catch (err) { licenseError.value = err.message; }
             finally { savingLicense.value = false; }
+        };
+        const copyInstallation = async () => {
+            if (canCopy) {
+                try {
+                    await navigator.clipboard.writeText(license.value.installation);
+                    copyNotice.value = 'Код установки скопирован.';
+                    return;
+                } catch { /* Clipboard permissions vary on local installations. */ }
+            }
+            installationInput.value?.focus();
+            installationInput.value?.select();
+            copyNotice.value = 'Код выделен. Скопируйте его с клавиатуры или через меню.';
         };
         const load = async () => { error.value = ''; try { users.value = await request('/users/'); } catch (err) { error.value = err.message; } };
         const update = async (user, payload) => {
@@ -77,7 +97,9 @@ createApp({ render: window.elunaviRenders["users.html"],
         const roleLabel = role => ({ owner: 'Владелец', admin: 'Администратор', user: 'Рядовой' }[role] || 'Рядовой');
         const roleDescription = role => ({ owner: 'Полный доступ, включая управление учётными записями', admin: 'Полный доступ к расписанию и данным без управления учётными записями', user: 'Только просмотр расписания' }[role] || 'Только просмотр расписания');
         const changeRole = (user, event) => update(user, { role: event.target.value });
-        return { license, licenseToken, licenseError, savingLicense, licenseLabel, licenseExpiry, activateLicense, users, error, form, currentUserId, activeCount, adminCount, load, createUser, toggleActive, resetPassword, removeUser, logout, roleLabel, roleDescription, changeRole,
+        return { license, licenseToken, licenseError, savingLicense, licenseLabel, licenseExpiry, activateLicense,
+            installationInput, copyNotice, licenseNotice, canCopy, copyInstallation,
+            users, error, form, currentUserId, activeCount, adminCount, load, createUser, toggleActive, resetPassword, removeUser, logout, roleLabel, roleDescription, changeRole,
             showCreatePassword, passwordUser, newPassword, showNewPassword, savingPassword, passwordPanel, closePasswordForm, savePassword };
     }
 }).mount('#app');

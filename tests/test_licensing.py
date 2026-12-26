@@ -196,10 +196,14 @@ def test_issuer_is_local_authenticated_and_csrf_protected(tmp_path):
                               headers={"Origin": origin})
         assert invalid.status_code == 400
         assert "сегодняшней или будущей по UTC" in invalid.text
+        assert 'value="&lt;Тест&gt;"' in invalid.text
         with closing(sqlite3.connect(directory / "issued.sqlite3")) as db:
             assert db.execute("SELECT COUNT(*) FROM issued").fetchone()[0] == 0
         data["valid_through"] = today.isoformat()
-        response = client.post("/", auth=auth, data=data, headers={"Origin": origin})
+        redirect = client.post("/", auth=auth, data=data, headers={"Origin": origin}, follow_redirects=False)
+        assert redirect.status_code == 303
+        assert redirect.headers["location"] == "/"
+        response = client.get("/", auth=auth)
         assert response.status_code == 200
         assert "&lt;Тест&gt;" in response.text
         assert "<Тест>" not in response.text
@@ -207,3 +211,4 @@ def test_issuer_is_local_authenticated_and_csrf_protected(tmp_path):
         assert "1 дн." in response.text
         assert "issuer.key" not in response.text
         assert "temporary-password" not in response.text
+        assert client.get("/", auth=auth).text.count("aria-label='Код лицензии'") == 1

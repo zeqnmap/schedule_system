@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="/css/groups-subjects.css?v=20261220-active-year-label">
     <link rel="stylesheet" href="/css/catalog.css?v=20261220-year-cards">
     <script src="/vendor/vue.runtime.global.prod.js"></script>
-    <script src="/vendor/templates.js?v=20261220-active-year-label"></script>
+    <script src="/vendor/templates.js?v=catalog-import"></script>
     <script src="/js/csrf.js?v=1" defer></script>
     <script src="/js/auth.js" defer></script>
     <script src="/js/app-nav.js?v=20261220-audit-page" defer></script>
@@ -28,9 +28,12 @@
                 <h1 class="page-title">Данные</h1>
                 <p class="page-subtitle">Учебные группы, кабинеты и дисциплины активного года</p>
             </div>
-            <div v-if="year">
-                <p class="mb-1 text-sm font-bold text-slate-600">Активный учебный год</p>
-                <p id="data-active-year" class="directory-active-year">{{ year.name }}</p>
+            <div class="flex flex-wrap items-end gap-3">
+                <div v-if="year">
+                    <p class="mb-1 text-sm font-bold text-slate-600">Активный учебный год</p>
+                    <p id="data-active-year" class="directory-active-year">{{ year.name }}</p>
+                </div>
+                <a class="btn-emerald rounded-xl px-4 py-2.5 text-sm font-bold" href="/html/catalog_import.html">Импорт из CSV</a>
             </div>
         </header>
 

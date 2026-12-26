@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="/css/app-shell.css?v=20261220-college-catalog">
     <link rel="stylesheet" href="/css/catalog.css?v=20261220-year-cards">
     <script src="/vendor/vue.runtime.global.prod.js"></script>
-    <script src="/vendor/templates.js?v=20261220-college-catalog"></script>
+    <script src="/vendor/templates.js?v=catalog-import"></script>
     <script src="/js/csrf.js?v=1" defer></script>
     <script src="/js/auth.js" defer></script>
     <script src="/js/app-nav.js?v=20261220-audit-page" defer></script>
@@ -25,7 +25,10 @@
                 <h1 class="page-title">База колледжа</h1>
                 <p class="page-subtitle">Общие записи для всех учебных лет.</p>
             </div>
-            <a href="/html/groups_subjects.html" class="catalog-button">К данным учебного года <span aria-hidden="true">→</span></a>
+            <div class="flex flex-wrap gap-2">
+                <a href="/html/catalog_import.html" class="catalog-button catalog-button--primary">Импорт из CSV</a>
+                <a href="/html/groups_subjects.html" class="catalog-button">К данным учебного года <span aria-hidden="true">→</span></a>
+            </div>
         </header>
 
         <section class="catalog-panel bento-card" aria-label="Записи базы колледжа">

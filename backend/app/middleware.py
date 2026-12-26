@@ -92,6 +92,7 @@ async def protect_site(request: Request, call_next):
                 "/vedomost.html", "/html/teachers.html", "/html/groups_subjects.html", "/html/admin.html", "/html/progress.html", "/html/vedomost.html", "/html/users.html", "/html/algorithm_settings.html",
                 "/college_catalog.html", "/html/college_catalog.html", "/audit.html", "/html/audit.html",
                 "/html/academic_years.html",
+                "/catalog_import.html", "/html/catalog_import.html",
             }
             owner_pages = {"/users.html", "/html/users.html"}
             if request.url.path in owner_pages and not is_owner(user):
@@ -116,7 +117,7 @@ async def protect_site(request: Request, call_next):
     license_store = getattr(request.app.state, "license_store", None)
     if (license_store and audit_user_id is not None
             and request.method not in {"GET", "HEAD", "OPTIONS"} and not read_only_export
-            and path not in {"/license/", "/auth/logout", "/audit-logs/unlock"}
+            and path not in {"/license/", "/auth/logout", "/audit-logs/unlock", "/catalog-import/preview"}
             and not account_self_service
             and not (path.startswith("/generation-jobs/") and path.endswith("/cancel"))):
         try:
@@ -135,7 +136,8 @@ async def protect_site(request: Request, call_next):
     )
     # The generation thread records its progress itself. Request auditing must
     # not compete for SQLite's write lock before a stream or cancellation replies.
-    if audit_user_id and not read_only_export and request.method not in {"GET", "HEAD", "OPTIONS"} and path != "/auth/logout" and not generation_request:
+    if (audit_user_id and not read_only_export and request.method not in {"GET", "HEAD", "OPTIONS"}
+            and path not in {"/auth/logout", "/catalog-import/preview"} and not generation_request):
         record_request_audit(audit_user_id, request.method, path, response.status_code)
     return response
 

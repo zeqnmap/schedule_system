@@ -16,3 +16,46 @@ body.dark-theme main#app > section.users-stats-grid > div {
     border-color: rgba(255,255,255,.08) !important;
     box-shadow: 0 18px 45px -28px rgba(0,0,0,.75) !important;
 }
+
+.license-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1.15rem 1.75rem;
+}
+.license-card-heading {
+    display: flex;
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: .6rem 1rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid #e2e8f0;
+}
+.license-card-status { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .8rem; color: #475569; font-size: .875rem; }
+.license-state { border-radius: 999px; padding: .25rem .65rem; background: #fff1f2; color: #9f1239; font-weight: 750; }
+.license-state[data-state="active"] { background: #e7f8f2; color: #075e49; }
+.license-copy { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+.license-input {
+    min-width: 0;
+    padding: .6rem .7rem;
+    border: 1px solid #cbd5e1;
+    border-radius: .75rem;
+    background: #f8fafc;
+    font-size: .875rem;
+}
+.license-copy .license-input { flex: 1 1 13.5rem; }
+.license-copy-button {
+    padding: .5rem .75rem;
+    border: 1px solid #cbd5e1;
+    border-radius: .75rem;
+    font-size: .875rem;
+    font-weight: 750;
+}
+.license-copy-button:hover { border-color: #059669; color: #047857; }
+.license-card :is(input,textarea,button):focus-visible { outline: 2px solid #059669; outline-offset: 2px; }
+body.dark-theme .license-card-heading, body.dark-theme .license-copy-button { border-color: #414141; }
+body.dark-theme .license-card-status { color: #c6c6c6; }
+body.dark-theme .license-state { background: #3a2028; color: #fda4af; }
+body.dark-theme .license-state[data-state="active"] { background: #183e34; color: #adf1df; }
+@media (max-width: 720px) { .license-card { grid-template-columns: minmax(0, 1fr); } }

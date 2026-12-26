@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Импорт данных | elunavi</title>
+    <link rel="icon" href="/favicon.ico">
+    <link rel="stylesheet" href="/vendor/tailwind.css?v=catalog-import">
+    <link rel="stylesheet" href="/css/app-shell.css?v=20261220-college-catalog">
+    <link rel="stylesheet" href="/css/catalog.css?v=20261220-year-cards">
+    <link rel="stylesheet" href="/css/catalog-import.css?v=1">
+    <script src="/vendor/vue.runtime.global.prod.js"></script>
+    <script src="/vendor/templates.js?v=catalog-import"></script>
+    <script src="/js/csrf.js?v=1" defer></script>
+    <script src="/js/auth.js" defer></script>
+    <script src="/js/app-nav.js?v=catalog-import" defer></script>
+    <script src="/js/academic-year.js?v=20261219-year-catalog" defer></script>
+    <script src="/js/catalog-import.js?v=1" defer></script>
+</head>
+<body class="page-college-catalog page-catalog-import min-h-screen">
+    <nav class="site-nav" aria-label="Основная навигация"></nav>
+    <main id="app" v-cloak class="page-shell mx-auto max-w-7xl px-6 pb-16 pt-32 lg:px-10">
+        <header class="page-hero page-hero--with-actions catalog-library-hero">
+            <div>
+                <a class="catalog-back" href="/html/groups_subjects.html">← Данные</a>
+                <h1 class="page-title">Импорт данных</h1>
+                <p class="page-subtitle">Загрузите справочники и учебные планы из CSV.</p>
+            </div>
+            <div v-if="year" class="import-destination">
+                <span>Активный учебный год</span>
+                <strong>{{ year.name }}</strong>
+            </div>
+        </header>
+
+        <p v-if="error && !report" ref="feedback" class="catalog-feedback import-feedback" tabindex="-1" role="alert">{{ error }}</p>
+        <p v-if="loadingYear" class="catalog-empty" role="status">Загружаем учебный год…</p>
+        <section v-else-if="!year" class="catalog-panel" aria-label="Учебный год">
+            <p class="import-muted">Создайте и активируйте учебный год, чтобы начать импорт.</p>
+            <a href="/html/academic_years.html" class="catalog-button catalog-button--primary mt-3">Учебные годы</a>
+        </section>
+
+        <div v-else class="import-layout">
+            <section class="catalog-panel import-files" aria-labelledby="file-title">
+                <h2 id="file-title">Файлы для импорта</h2>
+                <p class="import-muted">Выберите нужные разделы. Можно загрузить один файл или связанный набор.</p>
+                <ul class="import-file-list">
+                    <li v-for="section in sections" :key="section.key" class="import-file" :class="{ 'import-file--ready': files[section.key] }">
+                        <div class="import-file-copy">
+                            <h3>{{ section.label }}</h3>
+                            <p v-if="files[section.key]" class="import-filename">{{ files[section.key].name }}</p>
+                            <p v-else class="import-muted">{{ section.description }}</p>
+                        </div>
+                        <div class="import-file-actions">
+                            <a class="import-template" :href="'/catalog-import/templates/' + section.key" :aria-label="'Скачать шаблон: ' + section.label">Шаблон CSV</a>
+                            <label v-if="!files[section.key]" class="catalog-button import-upload" :class="{ 'import-disabled': busy || reading[section.key] }">
+                                <input class="sr-only" type="file" accept=".csv,text/csv" :disabled="busy || reading[section.key]"
+                                    :aria-label="'Выбрать файл: ' + section.label" @change="pick(section.key, $event)">
+                                {{ reading[section.key] ? 'Читаем…' : 'Выбрать' }}
+                            </label>
+                            <button v-else class="catalog-button" type="button" :disabled="Boolean(busy)" @click="remove(section.key)"
+                                :aria-label="'Убрать файл: ' + section.label">Убрать</button>
+                        </div>
+                    </li>
+                </ul>
+                <details class="import-help">
+                    <summary>Как заполнить шаблоны</summary>
+                    <ul>
+                        <li>Сохраните CSV в UTF-8. Оставьте заголовки из шаблона. Разделитель — точка с запятой или запятая.</li>
+                        <li>В семестрах и планах укажите номер группы, как в справочнике. Даты запишите в формате ГГГГ-ММ-ДД.</li>
+                        <li>В планах используйте номер семестра группы и имена преподавателей и кабинетов из базы или загруженных файлов.</li>
+                        <li>Для полей «да/нет» используйте <code>true</code> или <code>false</code>. Пустые дополнительные поля при добавлении получают значения по умолчанию.</li>
+                    </ul>
+                </details>
+            </section>
+
+            <aside class="catalog-panel import-review" aria-labelledby="workflow-title">
+                <h2 id="workflow-title">Проверка и сохранение</h2>
+                <p class="import-muted">Проверка покажет будущие изменения и строки, которые нужно исправить.</p>
+                <p class="import-file-count">{{ fileCount }} из {{ sections.length }} файлов выбрано</p>
+                <button type="button" class="catalog-button catalog-button--primary" :disabled="!canPreview" @click="preview">
+                    {{ busy === 'preview' ? 'Проверяем…' : 'Проверить файлы' }}
+                </button>
+            </aside>
+
+            <section v-if="report" class="catalog-panel import-report" aria-labelledby="report-title">
+                <div class="import-report-heading">
+                    <h2 id="report-title" ref="reportHeading" tabindex="-1">Результаты проверки</h2>
+                    <button v-if="!saved" type="button" class="catalog-button catalog-button--primary" :disabled="!canApply" @click="apply">
+                        {{ busy === 'apply' ? 'Сохраняем…' : 'Сохранить в учебный год' }}
+                    </button>
+                    <a v-else class="catalog-button" href="/html/groups_subjects.html">Открыть данные года</a>
+                </div>
+                <p v-if="saved" class="catalog-feedback catalog-feedback--success import-success" role="status">
+                    Импорт завершён. Добавлено записей: {{ saved.create }}. Подключено к году: {{ saved.link }}.
+                </p>
+                <p v-if="error" ref="feedback" class="catalog-feedback import-feedback" tabindex="-1" role="alert">{{ error }}</p>
+                <p v-if="report.summary.error" class="import-muted">Исправьте ошибки в CSV и загрузите файлы заново. Записи пока не сохранены.</p>
+                <p v-else-if="!report.rows.length" class="import-muted">В загруженных файлах только заголовки. Добавьте строки данных.</p>
+                <p v-else-if="!canApply && !busy && !saved" class="import-muted">Все строки уже есть в выбранном учебном году.</p>
+                <div v-if="report.rows.length" class="import-summary" role="group" aria-label="Фильтр результатов">
+                    <button v-for="stat in stats" :key="stat.key" class="import-stat" type="button"
+                        :aria-pressed="filter === stat.key" @click="filter = filter === stat.key ? '' : stat.key">
+                        <span>{{ stat.label }}</span><strong>{{ report.summary[stat.key] }}</strong>
+                    </button>
+                </div>
+                <p v-if="report.rows.length && !filteredRows.length" class="import-muted">Строк с этим статусом нет.</p>
+                <div v-if="filteredRows.length" class="import-table">
+                    <table>
+                        <thead><tr><th scope="col">Раздел и строка</th><th scope="col">Запись</th><th scope="col">Результат</th></tr></thead>
+                        <tbody>
+                            <tr v-for="(row, index) in visibleRows" :key="index">
+                                <td><strong>{{ labels[row.file] }}</strong><br><span class="import-muted">Строка {{ row.line }}</span></td>
+                                <td>{{ row.label || '—' }}<code v-if="row.column" class="import-column">{{ row.column }}</code></td>
+                                <td><span class="import-row-status" :data-result="row.status">{{ rowStatus[row.status] }}</span><p v-if="row.message" class="import-muted">{{ row.message }}</p></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <button v-if="visibleRows.length < filteredRows.length" class="catalog-button mt-4" type="button" @click="limit += 50">
+                    Показать ещё · {{ visibleRows.length }} из {{ filteredRows.length }}
+                </button>
+            </section>
+        </div>
+    </main>
+</body>
+</html>

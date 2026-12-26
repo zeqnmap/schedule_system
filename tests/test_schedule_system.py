@@ -45,6 +45,78 @@ class CsrfTestClient(TestClient):
 
 
 class ScheduleSystemTests(unittest.TestCase):
+    def test_catalog_import_validates_full_batch_then_creates_reusable_year_data(self):
+        year = models.AcademicYear(name="Тестовый год", start_date=date(2026, 9, 1),
+                                   end_date=date(2027, 8, 31), is_active=True)
+        reader = models.User(login="import-reader", password_hash="unused", role="user", is_active=True)
+        self.db.add_all([year, reader])
+        self.db.commit()
+        year_id = year.id
+        files = {
+            "rooms": "\ufeffname;max_simultaneous_groups\nКабинет А;2\n",
+            "teachers": "name,room,max_hours_per_week\nУчитель А,Кабинет А,24\nУчитель Б,,20\n",
+            "groups": "number;course;weekly_hours\n901;1;30\n901;1;30\n",
+            "terms": "group;term;start_date;end_date\n901;1;2026-09-01;2026-12-30\n901;2;2027-01-11;2027-06-30\n",
+            "plans": ("group;term;subject;total_hours;teacher;teacher2;teacher_hours;teacher2_hours;auto_schedule\n"
+                      "901;1;Информатика;32;Учитель А;Учитель Б;20;12;false\n"
+                      "901;2;Информатика;24;Учитель А;;;;true\n"),
+        }
+        batch = {"year_id": year_id, "files": files}
+        template = self.client.get("/catalog-import/templates/rooms")
+        self.assertEqual(template.status_code, 200)
+        self.assertEqual(template.content.decode("utf-8-sig"), "name;max_simultaneous_groups\r\n")
+        self.assertEqual(self.client.post("/catalog-import/apply", json=batch).status_code, 422)
+
+        invalid = {**batch, "files": {**files, "plans": files["plans"].replace("Учитель Б", "Нет такого")}}
+        inspected = self.client.post("/catalog-import/preview", json=invalid).json()
+        errors = [row for row in inspected["rows"] if row["status"] == "error"]
+        self.assertEqual([(row["file"], row["line"], row["column"]) for row in errors], [("plans", 2, "teacher2")])
+        self.assertEqual(self.client.post("/catalog-import/apply", json={**invalid, "revision": inspected["revision"]}).status_code, 409)
+        self.assertEqual(self.db.query(models.Group).count(), 0)
+        self.assertEqual(self.db.query(models.Teacher).count(), 0)
+
+        preview = self.client.post("/catalog-import/preview", json=batch).json()
+        self.assertEqual(preview["summary"], {"create": 8, "link": 0, "duplicate": 1, "error": 0})
+        self.assertEqual(self.db.query(models.Group).count(), 0)
+        stale = {**batch, "files": {**files, "rooms": files["rooms"].replace(";2", ";3")}}
+        self.assertEqual(self.client.post("/catalog-import/apply", json={**stale, "revision": preview["revision"]}).status_code, 409)
+        request = {**batch, "revision": preview["revision"]}
+        apply = self.client.post("/catalog-import/apply", json=request)
+        self.assertEqual(apply.status_code, 200, apply.text)
+        self.assertEqual(self.client.post("/catalog-import/apply", json=request).status_code, 409)
+        again = self.client.post("/catalog-import/preview", json=batch).json()
+        self.assertEqual(again["summary"], {"create": 0, "link": 0, "duplicate": 9, "error": 0})
+
+        groups = self.client.get(f"/groups/?academic_year_id={year_id}").json()
+        plans = self.client.get(f"/course_plans/?academic_year_id={year_id}").json()
+        self.assertEqual(len(groups), 1)
+        self.assertEqual({(item["total_hours"], item["teacher_hours"], item["teacher2_hours"]) for item in plans},
+                         {(32, 20, 12), (24, 24, None)})
+        self.assertEqual(self.client.get("/export/schedule.pdf").content[:5], b"%PDF-")
+        with CsrfTestClient(main.app) as client:
+            client.cookies.set("elunavi_session", self.session_token(reader.id))
+            self.assertEqual(client.get("/catalog-import/templates/rooms").status_code, 403)
+            self.assertEqual(client.get("/html/catalog_import.html", follow_redirects=False).status_code, 307)
+            self.assertEqual(client.post("/catalog-import/preview", json=batch).status_code, 403)
+            self.assertEqual(client.post("/catalog-import/apply", json=request).status_code, 403)
+            self.assertEqual(client.get(f"/groups/?academic_year_id={year_id}").json(), groups)
+
+    def test_catalog_import_checks_active_year_and_blocks_unlicensed_changes(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from backend.app.licensing import LicenseStore, encode
+
+        fixture = self.fixture()
+        batch = {"year_id": fixture.year.id, "files": {"rooms": "name;max_simultaneous_groups\n101;1\n"}}
+        store = LicenseStore(Path(self.temp.name) / "license.db",
+                             encode(Ed25519PrivateKey.generate().public_key().public_bytes_raw()))
+        with patch.object(main.app.state, "license_store", store):
+            preview = self.client.post("/catalog-import/preview", json=batch).json()
+            self.assertEqual(preview["summary"]["link"], 1)
+            self.assertEqual(self.client.post("/catalog-import/apply", json={**batch, "revision": preview["revision"]}).status_code, 402)
+        fixture.year.is_active = False
+        self.db.commit()
+        self.assertEqual(self.client.post("/catalog-import/apply", json={**batch, "revision": preview["revision"]}).status_code, 409)
+
     def test_product_license_is_owner_only_and_enforced_on_api_writes(self):
         from datetime import datetime, timezone
 
