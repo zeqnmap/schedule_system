@@ -8,6 +8,7 @@ from pathlib import Path
 import secrets
 import sqlite3
 import sys
+from tempfile import TemporaryDirectory
 
 from .log_config import configure_logging
 
@@ -24,25 +25,49 @@ def fail(message: str, *, reason: str) -> None:
     raise SystemExit(f"elunavi: {message}")
 
 
+def create_empty_database(path: Path) -> None:
+    from sqlalchemy import create_engine
+
+    from .migrations import upgrade
+
+    with TemporaryDirectory(dir=path.parent) as directory:
+        candidate = Path(directory) / path.name
+        candidate.touch(mode=0o600)
+        engine = create_engine(f"sqlite:///{candidate}")
+        try:
+            upgrade(engine)
+        finally:
+            engine.dispose()
+        try:
+            os.link(candidate, path)
+        except FileExistsError:
+            pass
+
+
 def prepare(data: Path = Path('/app/data')) -> None:
     db_path = data / 'schedule.db'
     admin_password = os.getenv('ADMIN_PASSWORD', '')
     if not db_path.is_file():
         if db_path.exists() or db_path.is_symlink():
             fail('Путь /app/data/schedule.db должен указывать на обычный файл базы SQLite.', reason="invalid_database_path")
-        if os.environ.get('ELUNAVI_DEMO') != 'true':
+        demo = os.environ.get('ELUNAVI_DEMO') == 'true'
+        empty = os.environ.get('ELUNAVI_INIT_EMPTY') == 'true'
+        if not (demo or empty):
             fail('База /app/data/schedule.db не найдена. Для демо задайте ELUNAVI_DEMO=true '
                  'в .env и используйте отдельный каталог данных. Для рабочей установки '
                  'проверьте ELUNAVI_DATA_DIR и поместите туда подготовленную schedule.db.', reason="database_missing")
         if not is_bootstrap_password_configured(admin_password):
-            fail('Для первого запуска демо задайте собственный ADMIN_PASSWORD в .env.', reason="admin_password_missing")
-        from .demo_data import create_demo_database
+            fail('Для первого запуска задайте собственный ADMIN_PASSWORD в .env.', reason="admin_password_missing")
+        if demo:
+            from .demo_data import create_demo_database
 
-        try:
-            create_demo_database(db_path)
-        except SystemExit:
-            logger.error("event=container_start_failed reason=demo_seed_failed")
-            raise
+            try:
+                create_demo_database(db_path)
+            except SystemExit:
+                logger.error("event=container_start_failed reason=demo_seed_failed")
+                raise
+        else:
+            create_empty_database(db_path)
     try:
         with sqlite3.connect(db_path.as_uri() + '?mode=ro', uri=True) as db:
             user_count = db.execute('SELECT count(*) FROM users').fetchone()[0]

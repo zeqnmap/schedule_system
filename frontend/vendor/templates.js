@@ -4671,7 +4671,7 @@ const _Vue = Vue
 
 return function render(_ctx, _cache) {
   with (_ctx) {
-    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, vModelText: _vModelText, withDirectives: _withDirectives, vModelDynamic: _vModelDynamic, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, vModelSelect: _vModelSelect, withModifiers: _withModifiers, renderList: _renderList, Fragment: _Fragment, normalizeClass: _normalizeClass } = _Vue
+    const { createElementVNode: _createElementVNode, toDisplayString: _toDisplayString, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, createTextVNode: _createTextVNode, vModelText: _vModelText, withDirectives: _withDirectives, withModifiers: _withModifiers, vModelDynamic: _vModelDynamic, vModelSelect: _vModelSelect, renderList: _renderList, Fragment: _Fragment, normalizeClass: _normalizeClass } = _Vue
 
     return (_openBlock(), _createElementBlock(_Fragment, null, [
       _createElementVNode("header", { class: "page-hero page-hero--with-actions flex flex-col gap-5 md:flex-row md:items-end md:justify-between" }, [
@@ -4685,6 +4685,68 @@ return function render(_ctx, _cache) {
           class: "rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white transition hover:bg-slate-700"
         }, "Выйти", 8 /* PROPS */, ["onClick"])
       ]),
+      licenseError
+        ? (_openBlock(), _createElementBlock("p", {
+            key: 0,
+            role: "alert",
+            class: "mb-5 rounded-2xl bg-rose-50 p-4 text-rose-700"
+          }, _toDisplayString(licenseError), 1 /* TEXT */))
+        : _createCommentVNode("v-if", true),
+      (license && license.status !== 'disabled')
+        ? (_openBlock(), _createElementBlock("section", {
+            key: 1,
+            class: "mb-8 rounded-3xl bg-white p-6 shadow-sm ring-1 ring-slate-200",
+            "aria-labelledby": "license-title"
+          }, [
+            _createElementVNode("h2", {
+              id: "license-title",
+              class: "text-xl font-black"
+            }, "Лицензия ELUNAVI"),
+            _createElementVNode("p", {
+              class: "mt-2 font-semibold",
+              role: "status"
+            }, [
+              _createTextVNode(_toDisplayString(licenseLabel), 1 /* TEXT */),
+              (license.expires)
+                ? (_openBlock(), _createElementBlock("span", { key: 0 }, " · до " + _toDisplayString(licenseExpiry) + " UTC", 1 /* TEXT */))
+                : _createCommentVNode("v-if", true),
+              (license.status === 'active')
+                ? (_openBlock(), _createElementBlock("span", { key: 1 }, " · дней осталось: " + _toDisplayString(license.days_remaining), 1 /* TEXT */))
+                : _createCommentVNode("v-if", true)
+            ]),
+            _createElementVNode("p", { class: "mt-2 text-sm text-slate-500" }, "Передайте код установки поставщику для выпуска или продления лицензии."),
+            _createElementVNode("p", { class: "mt-1 break-all font-mono" }, _toDisplayString(license.installation), 1 /* TEXT */),
+            _createElementVNode("form", {
+              onSubmit: _withModifiers(activateLicense, ["prevent"]),
+              class: "mt-4 max-w-xl"
+            }, [
+              _createElementVNode("label", {
+                for: "license-token",
+                class: "block text-sm font-semibold"
+              }, "Код лицензии"),
+              _withDirectives(_createElementVNode("textarea", {
+                id: "license-token",
+                "onUpdate:modelValue": $event => ((licenseToken) = $event),
+                required: "",
+                maxlength: "2048",
+                rows: "2",
+                spellcheck: "false",
+                class: "mt-1 w-full rounded-xl border border-slate-200 p-3"
+              }, null, 8 /* PROPS */, ["onUpdate:modelValue"]), [
+                [
+                  _vModelText,
+                  licenseToken,
+                  void 0,
+                  { trim: true }
+                ]
+              ]),
+              _createElementVNode("button", {
+                disabled: savingLicense,
+                class: "mt-2 rounded-xl bg-emerald-600 px-4 py-2 font-bold text-white disabled:opacity-40"
+              }, "Активировать", 8 /* PROPS */, ["disabled"])
+            ], 40 /* PROPS, NEED_HYDRATION */, ["onSubmit"])
+          ]))
+        : _createCommentVNode("v-if", true),
       _createElementVNode("section", { class: "users-stats-grid mb-8 grid gap-4 md:grid-cols-3" }, [
         _createElementVNode("div", { class: "rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200" }, [
           _createElementVNode("p", { class: "text-sm font-semibold text-slate-500" }, "Всего аккаунтов"),
@@ -4783,7 +4845,7 @@ return function render(_ctx, _cache) {
       ]),
       passwordUser
         ? (_openBlock(), _createElementBlock("section", {
-            key: 0,
+            key: 2,
             ref: "passwordPanel",
             class: "mb-8 rounded-3xl bg-white p-6 shadow-sm ring-1 ring-slate-200",
             "aria-labelledby": "reset-password-title"
@@ -4864,7 +4926,7 @@ return function render(_ctx, _cache) {
         : _createCommentVNode("v-if", true),
       error
         ? (_openBlock(), _createElementBlock("p", {
-            key: 1,
+            key: 3,
             class: "mb-5 rounded-2xl bg-rose-50 p-4 font-bold text-rose-700"
           }, _toDisplayString(error), 1 /* TEXT */))
         : _createCommentVNode("v-if", true),

@@ -7,9 +7,10 @@ from time import monotonic
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, Response
+from starlette.concurrency import run_in_threadpool
 from fastapi.exception_handlers import http_exception_handler
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from starlette.responses import PlainTextResponse
+from starlette.responses import JSONResponse, PlainTextResponse
 
 from . import database
 from .security import can_manage_schedule, csrf_token, current_user, is_owner
@@ -106,8 +107,20 @@ async def protect_site(request: Request, call_next):
             return Response(content='{"detail":"Требуется авторизация"}', status_code=401, media_type="application/json")
         finally:
             db.close()
-    response = await call_next(request)
     path = request.url.path
+    license_store = getattr(request.app.state, "license_store", None)
+    if (license_store and audit_user_id is not None
+            and request.method not in {"GET", "HEAD", "OPTIONS"} and not read_only_export
+            and path not in {"/license/", "/auth/logout"}
+            and not path.startswith("/auth/mfa/")
+            and not (path.startswith("/generation-jobs/") and path.endswith("/cancel"))):
+        license_status = await run_in_threadpool(license_store.status)
+        if license_status["status"] != "active":
+            return JSONResponse(
+                {"detail": "Лицензия не активна. Просмотр и экспорт доступны. Обратитесь к владельцу сайта."},
+                status_code=402,
+            )
+    response = await call_next(request)
     generation_request = path == "/generate_schedule/stream" or (
         path.startswith("/generation-jobs/") and path.endswith("/cancel")
     )

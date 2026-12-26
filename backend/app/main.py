@@ -22,6 +22,7 @@ try:
         exports,
         generation,
         groups,
+        license,
         rooms,
         rules,
         schedule,
@@ -30,6 +31,7 @@ try:
         year_catalog,
     )
     from .api.publication import create_publication_router
+    from .licensing import store_from_environment
     from .middleware import browser_security_headers, log_http_error, log_server_error, protect_site
     from .migrations import require_current
     from .security import configure as configure_security
@@ -58,6 +60,7 @@ except Exception:
     raise
 
 app = FastAPI(title="Schedule System API", lifespan=application_lifespan)
+app.state.license_store = store_from_environment()
 app.add_exception_handler(HTTPException, log_http_error)
 app.add_exception_handler(Exception, log_server_error)
 app.middleware("http")(protect_site)
@@ -66,6 +69,7 @@ app.middleware("http")(browser_security_headers)
 for module in (
     system,
     auth,
+    license,
     rules,
     rooms,
     teachers,

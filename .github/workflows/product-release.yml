@@ -1,0 +1,33 @@
+name: Private ELUNAVI product release
+
+on:
+  push:
+    tags: ['product-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency: product-${{ github.ref }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Build and verify selected version
+        env:
+          ELUNAVI_PRODUCT_PUBLIC_KEY: ${{ vars.ELUNAVI_PRODUCT_PUBLIC_KEY }}
+        run: |
+          test -n "$ELUNAVI_PRODUCT_PUBLIC_KEY"
+          bash scripts/build-server-bundle.sh "$RUNNER_TEMP/elunavi"
+      - name: Publish to the private repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/elunavi"/elunavi-product-*.tar \
+            --verify-tag --title "ELUNAVI $GITHUB_REF_NAME" --notes "Verified Linux x86-64 installer for $GITHUB_SHA."

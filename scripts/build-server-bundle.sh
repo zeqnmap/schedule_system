@@ -10,17 +10,28 @@ revision="$(git rev-parse HEAD)"
 short_revision="${revision:0:12}"
 image="elunavi:$short_revision"
 bundle="elunavi-offline-$short_revision"
+product_key="${ELUNAVI_PRODUCT_PUBLIC_KEY:-}"
+if [[ -n "$product_key" ]]; then
+  bundle="elunavi-product-$short_revision"
+  image="elunavi-product:$short_revision"
+fi
 staging="$(mktemp -d "${TMPDIR:-/tmp}/elunavi.XXXXXXXX")"
 trap 'rm -rf "$staging"' EXIT
 mkdir -p "$staging/$bundle" "$staging/check"
 
 git archive "$revision" | docker buildx build --platform linux/amd64 --provenance=false --load \
+  --build-arg "ELUNAVI_PRODUCT_PUBLIC_KEY=$product_key" \
   --label "org.opencontainers.image.revision=$revision" --tag "$image" -
 docker image save "$image" | gzip > "$staging/$bundle/elunavi-image.tar.gz"
 git show "$revision:docker-compose.yml" > "$staging/$bundle/docker-compose.yml"
 git show "$revision:docs/offline-server.md" > "$staging/$bundle/README.md"
 git show "$revision:docs/elunavi.nginx.conf.example" > "$staging/$bundle/elunavi.nginx.conf.example"
 git show "$revision:.env.example" | sed "s/^# ELUNAVI_IMAGE=elunavi:SHA$/ELUNAVI_IMAGE=$image/" > "$staging/$bundle/.env.example"
+if [[ -n "$product_key" ]]; then
+  git show "$revision:scripts/install-product.sh" > "$staging/$bundle/install.sh"
+  git show "$revision:docs/product.md" > "$staging/$bundle/README.md"
+  printf '%s\n' "$revision" > "$staging/$bundle/revision"
+fi
 git show "$revision:scripts/check-server-demo.py" > "$staging/check/check-server-demo.py"
 
 docker image load -i "$staging/$bundle/elunavi-image.tar.gz"
@@ -53,7 +64,7 @@ YAML
     compose logs --tail=80 api
     exit 1
   fi
-  python3 check-server-demo.py "http://$(compose port api 8000)"
+  ELUNAVI_CHECK_LICENSE="$product_key" python3 check-server-demo.py "http://$(compose port api 8000)"
 )
 
 COPYFILE_DISABLE=1 tar -cf "$staging/$bundle.tar" -C "$staging" "$bundle"

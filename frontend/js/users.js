@@ -2,6 +2,12 @@ const { createApp, ref, computed, onMounted, nextTick } = Vue;
 
 createApp({ render: window.elunaviRenders["users.html"],
     setup() {
+        const license = ref(null), licenseToken = ref(''), licenseError = ref(''), savingLicense = ref(false);
+        const licenseLabel = computed(() => ({
+            active: 'Активна', missing: 'Не активирована', expired: 'Срок истёк',
+            invalid: 'Недействительна', clock_error: 'Проверьте системное время сервера'
+        })[license.value?.status]);
+        const licenseExpiry = computed(() => new Date(license.value.expires * 1000).toISOString().replace('T', ' ').slice(0, 16));
         const users = ref([]), error = ref(''), currentUserId = ref(null);
         const form = ref({ login: '', password: '', role: 'user' });
         const showCreatePassword = ref(false);
@@ -13,6 +19,22 @@ createApp({ render: window.elunaviRenders["users.html"],
             const response = await fetch(url, options);
             if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.detail || 'Операция не выполнена'); }
             return response.json();
+        };
+        const loadLicense = async () => {
+            try { license.value = await request('/license/'); }
+            catch (err) { licenseError.value = err.message; }
+        };
+        const activateLicense = async () => {
+            savingLicense.value = true;
+            licenseError.value = '';
+            try {
+                license.value = await request('/license/', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ token: licenseToken.value })
+                });
+                licenseToken.value = '';
+            } catch (err) { licenseError.value = err.message; }
+            finally { savingLicense.value = false; }
         };
         const load = async () => { error.value = ''; try { users.value = await request('/users/'); } catch (err) { error.value = err.message; } };
         const update = async (user, payload) => {
@@ -51,11 +73,11 @@ createApp({ render: window.elunaviRenders["users.html"],
         };
         const removeUser = async user => { if (!confirm(`Удалить аккаунт «${user.login}»?`)) return; try { await request(`/users/${user.id}`, { method: 'DELETE' }); await load(); } catch (err) { error.value = err.message; } };
         const logout = async () => { await fetch('/auth/logout', { method: 'POST' }); location.replace('/login.html'); };
-        onMounted(async () => { const response = await fetch('/auth/me'); if (response.ok) currentUserId.value = (await response.json()).id; await load(); });
+        onMounted(async () => { const response = await fetch('/auth/me'); if (response.ok) currentUserId.value = (await response.json()).id; await Promise.all([load(), loadLicense()]); });
         const roleLabel = role => ({ owner: 'Владелец', admin: 'Администратор', user: 'Рядовой' }[role] || 'Рядовой');
         const roleDescription = role => ({ owner: 'Полный доступ, включая управление учётными записями', admin: 'Полный доступ к расписанию и данным без управления учётными записями', user: 'Только просмотр расписания' }[role] || 'Только просмотр расписания');
         const changeRole = (user, event) => update(user, { role: event.target.value });
-        return { users, error, form, currentUserId, activeCount, adminCount, load, createUser, toggleActive, resetPassword, removeUser, logout, roleLabel, roleDescription, changeRole,
+        return { license, licenseToken, licenseError, savingLicense, licenseLabel, licenseExpiry, activateLicense, users, error, form, currentUserId, activeCount, adminCount, load, createUser, toggleActive, resetPassword, removeUser, logout, roleLabel, roleDescription, changeRole,
             showCreatePassword, passwordUser, newPassword, showNewPassword, savingPassword, passwordPanel, closePasswordForm, savePassword };
     }
 }).mount('#app');

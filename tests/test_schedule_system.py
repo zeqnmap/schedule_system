@@ -45,6 +45,37 @@ class CsrfTestClient(TestClient):
 
 
 class ScheduleSystemTests(unittest.TestCase):
+    def test_product_license_is_owner_only_and_enforced_on_api_writes(self):
+        from datetime import datetime, timezone
+
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        from backend.app.licensing import LicenseStore, encode
+        from scripts.license_cabinet import issue
+
+        key = Ed25519PrivateKey.generate()
+        store = LicenseStore(Path(self.temp.name) / "activation.db", encode(key.public_key().public_bytes_raw()))
+        owner = models.User(login="license-owner", password_hash="unused", role="owner", is_admin=True, is_active=True)
+        self.db.add(owner)
+        self.db.commit()
+        owner_session = self.session_token(owner.id)
+        login_data = {"login": "licensed-user", "password": "valid-password-123", "role": "user"}
+        with patch.object(main.app.state, "license_store", store):
+            self.assertEqual(self.client.get("/license/").status_code, 403)
+            self.assertEqual(self.client.post("/license/", json={"token": "invalid"}).status_code, 403)
+            self.client.cookies.set("elunavi_session", owner_session)
+            status = self.client.get("/license/").json()
+            self.assertEqual(status["status"], "missing")
+            self.assertEqual(self.client.post("/users/", json=login_data).status_code, 402)
+            self.assertEqual(self.client.get("/users/").status_code, 200)
+            now = datetime.now(timezone.utc)
+            token, expiry = issue(key, status["installation"], now.date(), now)
+            self.assertEqual(self.client.post("/license/", json={"token": token}).json()["status"], "active")
+            self.assertEqual(self.client.post("/users/", json=login_data).status_code, 200)
+            with patch("backend.app.licensing.time.time", return_value=expiry):
+                self.assertEqual(self.client.get("/license/").json()["status"], "expired")
+                self.assertEqual(self.client.post("/users/", json=login_data).status_code, 402)
+
     def test_bootstrap_rejects_placeholder_password_without_creating_owner(self):
         self.db.query(models.UserSession).delete()
         self.db.query(models.User).delete()

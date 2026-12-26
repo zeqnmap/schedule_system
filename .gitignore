@@ -17,3 +17,5 @@ semester1.txt
 __pycache__/
 node_modules/
 *.py[cod]
+
+issuer.key
