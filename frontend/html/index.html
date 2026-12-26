@@ -5,15 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Сетка расписания | elunavi</title><link rel="icon" type="image/png" href="/favicon.ico?v=elunavi-glow">
     <link rel="stylesheet" href="/vendor/tailwind.css?v=20261218-grid-slots">
-    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=20261221-course-hours"></script>
+    <script src="/vendor/vue.runtime.global.prod.js"></script><script src="/vendor/templates.js?v=curator-schedule"></script>
     <link rel="stylesheet" href="../css/app-shell.css?v=20261220-college-catalog">
     <link rel="stylesheet" href="../css/index.css?v=20261219-generation-location">
     <script src="../js/searchable-select.js?v=20261215-lesson-dialog"></script>
     <script src="../js/csrf.js?v=1" defer></script>
     <script src="../js/auth.js" defer></script>
     <script src="../js/app-nav.js?v=20261220-audit-page" defer></script>
-    <script src="../js/schedule-calendar.js?v=20261219-year-catalog" defer></script>
-    <script src="../js/schedule-curator-hours.js?v=20261220-settings-year" defer></script>
+    <script src="../js/schedule-calendar.js?v=curator-schedule" defer></script>
+    <script src="../js/schedule-curator-hours.js?v=curator-schedule" defer></script>
     <script src="../js/schedule-grid.js?v=20261218-grid-controls" defer></script>
     <script src="../js/schedule-lesson-editor.js?v=20261221-course-hours" defer></script>
     <script src="../js/schedule-exports.js?v=20261219-day-month-year" defer></script>
@@ -134,7 +134,7 @@
                     <div v-if="curatorHourAt(day, slot)" class="lesson-action-shell" :class="{ 'lesson-action-shell--open': activeCardId === curatorCardId(curatorHourAt(day, slot)) }" @mouseleave="activeCardId = null">
                         <div v-if="!isArchived" class="lesson-action-menu" @click.stop>
                             <button @click="removeCuratorHourFromGroup(curatorHourAt(day, slot))" class="lesson-action-button lesson-action-button--delete">Удалить</button>
-                            <button @click="removeCuratorHourForAllGroups(curatorHourAt(day, slot))" class="lesson-action-button lesson-action-button--delete">Удалить у всех</button>
+                            <button v-if="!curatorHourAt(day, slot).group_id" @click="removeCuratorHourForAllGroups(curatorHourAt(day, slot))" class="lesson-action-button lesson-action-button--delete">Удалить у всех</button>
                             <button @click="openCuratorEdit(curatorHourAt(day, slot))" class="lesson-action-button">Изменить</button>
                         </div>
                         <div @click.stop="toggleCardActions(curatorCardId(curatorHourAt(day, slot)))" class="slot-card lesson-action-card p-4 flex flex-col border border-slate-200 bg-white cursor-pointer"><div class="absolute top-0 left-0 w-1.5 h-full bg-amber-400"></div><div class="flex justify-between items-start mb-1 relative z-20"><span class="text-lg">◷</span><span class="text-[10px] font-extrabold text-slate-300">{{ slot }} урок</span></div><div class="font-black text-sm leading-snug mb-auto relative z-20 text-slate-900">{{ curatorHourAt(day, slot).hour_type === 'information' ? 'Информационный час' : 'Кураторский час' }}</div><div class="text-[10px] font-bold text-amber-600 relative z-20">{{ curatorTeacherName(curatorHourAt(day, slot)) }} · Каб. {{ curatorRoomName(curatorHourAt(day, slot)) }}</div></div>

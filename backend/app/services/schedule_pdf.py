@@ -18,10 +18,11 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..data_access import (
-    common_curator_hour_filter, entries_in_date_range, group_has_classes_on_date, in_academic_year, schedule_entry_date,
+    entries_in_date_range, group_has_classes_on_date, in_academic_year, schedule_entry_date,
 )
 from ..schedule_slots import DEFAULT_GRID_SLOTS
 from .academic_calendar import calendar_week_for_date
+from .curator_schedule import CuratorSchedule
 from .pdf_service import PdfService
 from .schedule_validation import entry_room_names
 
@@ -70,6 +71,14 @@ def timetable_entries_by_day(entries, year, by_date):
     return by_day
 
 
+def timetable_curators(db, schedule, groups, year_id, weekday, target_date):
+    for group in groups:
+        occurrences = tuple(schedule.for_group(group, weekday, target_date))
+        if occurrences and group_has_classes_on_date(db, group.id, year_id, target_date):
+            for occurrence in occurrences:
+                yield group, occurrence
+
+
 def build_schedule_pdf(db: Session, week_number: int, day: Optional[int] = None, schedule_date: Optional[date] = None, academic_year_id: Optional[int] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, group_number: Optional[int] = None, *, grid: PdfGrid | None = None):
     PdfService.register_schedule_fonts()
     group_query = db.query(models.Group)
@@ -82,11 +91,7 @@ def build_schedule_pdf(db: Session, week_number: int, day: Optional[int] = None,
     teachers = {teacher.id: teacher.name for teacher in db.query(models.Teacher).all()}
     year = db.query(models.AcademicYear).filter_by(id=academic_year_id).first() if academic_year_id else db.query(models.AcademicYear).filter_by(is_active=True).first()
     academic_year_id = year.id if year else academic_year_id
-    curator_hours = db.query(models.CuratorHour).filter(models.CuratorHour.is_active.is_(True), common_curator_hour_filter()).all()
-    curator_overrides = {
-        (item.group_id, item.curator_hour_id, item.schedule_date): item
-        for item in db.query(models.GroupCuratorHourOverride).all()
-    }
+    curator_schedule = CuratorSchedule(db, group_records, start_date, end_date)
     query = timetable_entries(db, year, academic_year_id, week_number, day, start_date, end_date)
     if group_number is not None:
         query = query.filter(models.ScheduleEntry.group_id.in_(group_records))
@@ -97,7 +102,7 @@ def build_schedule_pdf(db: Session, week_number: int, day: Optional[int] = None,
     ).all()
     entries_by_day = timetable_entries_by_day(entries, year, by_date=bool(start_date and end_date))
     available_days = {entry.day_of_week for entry in entries}
-    available_days.update(item.day_of_week for item in curator_hours)
+    available_days.update(curator_schedule.weekdays)
     if grid and grid.group_id in group_records and not day and not (start_date and end_date):
         available_days.update(range(1, 7 if group_records[grid.group_id].has_saturday else 6))
     if start_date and end_date:
@@ -137,13 +142,6 @@ def build_schedule_pdf(db: Session, week_number: int, day: Optional[int] = None,
         ])
 
         day_entries = entries_by_day[range_selected_date or selected_day]
-        day_curators = [item for item in curator_hours if item.day_of_week == selected_day]
-        specific_slots = {
-            (item.group_id, item.time_slot + offset)
-            for item in day_curators
-            if item.group_id not in (0, None)
-            for offset in range(item.duration)
-        }
         rows_by_group = {}
         occupied_slots = defaultdict(set)
 
@@ -161,27 +159,18 @@ def build_schedule_pdf(db: Session, week_number: int, day: Optional[int] = None,
             ))
             occupied_slots[entry.group_id].add(entry.time_slot)
 
-        for item in day_curators:
-            target_groups = [item.group_id] if item.group_id not in (0, None) else [group_id for group_id in group_numbers if (group_id, item.time_slot) not in specific_slots]
-            target_groups = [group_id for group_id in target_groups if group_id in group_records]
-            for group_id in target_groups:
-                if not group_has_classes_on_date(db, group_id, academic_year_id, selected_date):
-                    continue
-                override = curator_overrides.get((group_id, item.id, selected_date)) if selected_date else None
-                if override and override.is_hidden:
-                    continue
-                slot_label = str(item.time_slot) if item.duration == 1 else f"{item.time_slot}-{item.time_slot + item.duration - 1}"
-                group = group_records.get(group_id)
-                curator_teacher_id = override.teacher_id if override and override.teacher_id is not None else (item.teacher_id or getattr(group, "curator_teacher_id", None))
-                curator_room = override.room_name if override and override.room_name is not None else (item.room_name or getattr(group, "curator_room_name", None))
-                hour_name = "Информационный час" if item.hour_type == "information" else "Кураторский час"
-                rows_by_group.setdefault(group_id, []).append((
-                    item.time_slot,
-                    1,
-                    [str(group_numbers.get(group_id, group_id)), slot_label, hour_name, curator_room or "-", teachers.get(curator_teacher_id, "Куратор не указан")],
-                    True,
-                ))
-                occupied_slots[group_id].update(range(item.time_slot, item.time_slot + item.duration))
+        for group, occurrence in timetable_curators(db, curator_schedule, group_records.values(),
+                                                     academic_year_id, selected_day, selected_date):
+            first, last = occurrence.slots[0], occurrence.slots[-1]
+            slot_label = str(first) if first == last else f"{first}-{last}"
+            rows_by_group.setdefault(group.id, []).append((
+                first,
+                1,
+                [str(group.number), slot_label, occurrence.subject, occurrence.room or "-",
+                 teachers.get(occurrence.teacher_id, "Куратор не указан")],
+                True,
+            ))
+            occupied_slots[group.id].update(occurrence.slots)
 
         if grid:
             groups_with_grid = set(rows_by_group)
@@ -310,16 +299,12 @@ def build_teachers_schedule_pdf(db: Session, week_number: int, day: Optional[int
     teachers = {teacher.id: teacher.name for teacher in db.query(models.Teacher).all()}
     year = db.query(models.AcademicYear).filter_by(id=academic_year_id).first() if academic_year_id else db.query(models.AcademicYear).filter_by(is_active=True).first()
     academic_year_id = year.id if year else academic_year_id
-    curator_hours = db.query(models.CuratorHour).filter(models.CuratorHour.is_active.is_(True), common_curator_hour_filter()).all()
-    curator_overrides = {
-        (item.group_id, item.curator_hour_id, item.schedule_date): item
-        for item in db.query(models.GroupCuratorHourOverride).all()
-    }
+    curator_schedule = CuratorSchedule(db, group_records, start_date, end_date)
     query = timetable_entries(db, year, academic_year_id, week_number, day, start_date, end_date)
     entries = query.order_by(models.ScheduleEntry.day_of_week, models.ScheduleEntry.time_slot).all()
     entries_by_day = timetable_entries_by_day(entries, year, by_date=bool(start_date and end_date))
     available_days = {entry.day_of_week for entry in entries}
-    available_days.update(item.day_of_week for item in curator_hours)
+    available_days.update(curator_schedule.weekdays)
     if grid and grid.group_id in group_records and not day and not (start_date and end_date):
         available_days.update(range(1, 7 if group_records[grid.group_id].has_saturday else 6))
     if start_date and end_date:
@@ -363,34 +348,19 @@ def build_teachers_schedule_pdf(db: Session, week_number: int, day: Optional[int
             )
             for teacher_id in {entry.teacher_id, entry.teacher2_id} - {None}:
                 rows_by_teacher[teacher_id][entry.time_slot].append(assignment)
-        for item in (item for item in curator_hours if item.day_of_week == selected_day):
-            target_groups = [item.group_id] if item.group_id not in (0, None) else list(groups)
-            for group_id in target_groups:
-                if not group_has_classes_on_date(db, group_id, academic_year_id, selected_date):
-                    continue
-                override = curator_overrides.get((group_id, item.id, selected_date)) if selected_date else None
-                if override and override.is_hidden:
-                    continue
-                group = group_records.get(group_id)
-                curator_teacher_id = override.teacher_id if override and override.teacher_id is not None else (item.teacher_id or getattr(group, "curator_teacher_id", None))
-                curator_room = override.room_name if override and override.room_name is not None else (item.room_name or getattr(group, "curator_room_name", None))
-                if not curator_teacher_id:
-                    continue
-                assignment = (
-                    "Информационный час" if item.hour_type == "information" else "Кураторский час",
-                    groups.get(group_id, group_id), curator_room or "—",
-                )
-                for slot in range(item.time_slot, item.time_slot + item.duration):
-                    rows_by_teacher[curator_teacher_id][slot].append(assignment)
+        for group, occurrence in timetable_curators(db, curator_schedule, group_records.values(),
+                                                     academic_year_id, selected_day, selected_date):
+            if not occurrence.teacher_id:
+                continue
+            assignment = (occurrence.subject, group.number, occurrence.room or "—")
+            for slot in occurrence.slots:
+                rows_by_teacher[occurrence.teacher_id][slot].append(assignment)
 
+        last_assignment = max((max(slots) for slots in rows_by_teacher.values()), default=0)
         if grid:
-            last_slot = max(grid.slots_for(actual_week), max((max(slots) for slots in rows_by_teacher.values()), default=0))
+            last_slot = max(grid.slots_for(actual_week), last_assignment)
         else:
-            last_slot = max(
-                [entry.time_slot for entry in day_entries]
-                + [item.time_slot + item.duration - 1 for item in curator_hours if item.day_of_week == selected_day]
-                + [DEFAULT_GRID_SLOTS]
-            )
+            last_slot = max(DEFAULT_GRID_SLOTS, last_assignment, max((entry.time_slot for entry in day_entries), default=0))
         for first_slot in range(1, last_slot + 1, DEFAULT_GRID_SLOTS):
             if first_slot > 1:
                 story.append(Spacer(1, 5 * mm))

@@ -1,18 +1,27 @@
 function useScheduleCuratorHours({
     curatorHours, curatorOverrides, daysOff, groupBreakDays, localDate, calendarDateForDay,
-    currentGroup, currentGroupNumber, getTeacherName, isArchived, activeCardId, errorMessage,
+    currentGroup, currentGroupNumber, currentTerm, getTeacherName, isArchived, activeCardId, errorMessage,
     selectedGroupId, selectedAcademicYearId, loadCuratorOverrides,
 }) {
-    const { ref } = Vue;
+    const { ref, watch } = Vue;
 
     const curatorEdit = ref(null);
+    watch(selectedGroupId, () => {
+        curatorEdit.value = null;
+        activeCardId.value = null;
+    });
 
     const curatorHourForDate = (day, slot) => {
-        const hour = curatorHours.value.filter(item => item.day_of_week === day && slot >= item.time_slot && slot < item.time_slot + item.duration)[0];
+        const groupId = Number(selectedGroupId.value);
+        const atSlot = curatorHours.value.filter(item => item.day_of_week === day && slot >= item.time_slot && slot < item.time_slot + item.duration);
+        const hour = atSlot.find(item => Number(item.group_id) === groupId && groupId)
+            ?? atSlot.find(item => !item.group_id);
         if (!hour) return null;
         const date = calendarDateForDay(day);
         if (!date) return null;
         const scheduleDate = localDate(date);
+        const term = currentTerm.value;
+        if (!term || scheduleDate < term.start_date || scheduleDate > term.end_date) return null;
         if (daysOff.value.some(item => item.day_date === scheduleDate) || groupBreakDays.value.some(item => item.day_date === scheduleDate)) return null;
         const override = curatorOverrides.value.find(item => Number(item.curator_hour_id) === Number(hour.id) && item.schedule_date === scheduleDate);
         return {

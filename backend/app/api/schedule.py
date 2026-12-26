@@ -17,6 +17,7 @@ from ..data_access import group_has_classes_on_date, in_academic_year, plan_scop
 from ..schedule_slots import MAX_GRID_SLOTS
 from ..security import require_admin, require_user, verify_password
 from ..services.academic_calendar import ensure_week_editable
+from ..services.curator_schedule import slot_curator_occurrences
 from ..services.generation_jobs import generation_lock
 from ..services.schedule_grid import get_default_grid_slots
 from ..services.schedule_entries import (
@@ -223,35 +224,14 @@ def get_schedule_available_options(group_id: int, term_id: int, week_number: int
         for room_name in entry_room_names(entry):
             if room_name != "Без кабинета":
                 room_occupancy[room_name] = room_occupancy.get(room_name, 0) + 1
-    hours = db.query(models.CuratorHour).filter(
-        models.CuratorHour.is_active.is_(True),
-        models.CuratorHour.day_of_week == day_of_week,
-        models.CuratorHour.time_slot <= time_slot,
-        models.CuratorHour.time_slot + models.CuratorHour.duration > time_slot,
-    ).all()
-    overrides = {
-        (item.group_id, item.curator_hour_id): item
-        for item in db.query(models.GroupCuratorHourOverride).filter_by(schedule_date=target_date).all()
-    }
-    groups = db.query(models.Group).all()
-    for hour in hours:
-        targets = [group for group in groups if group.id == hour.group_id] if hour.group_id else groups
-        for group in targets:
-            if not group_has_classes_on_date(db, group.id, term.academic_year_id, target_date):
-                continue
-            override = overrides.get((group.id, hour.id))
-            if override and override.is_hidden:
-                continue
-            if group.id == group_id:
-                return {"plans": [], "teachers": [], "rooms": []}
-            teacher_id = override.teacher_id if override and override.teacher_id is not None else (hour.teacher_id or group.curator_teacher_id)
-            room = override.room_name if override and override.room_name is not None else (hour.room_name or group.curator_room_name)
-            if teacher_id:
-                curator_teachers.add(teacher_id)
-            if room:
-                room_name = room.strip()
-                if room_name != "Без кабинета":
-                    room_occupancy[room_name] = room_occupancy.get(room_name, 0) + 1
+    for curator_group_id, hour in slot_curator_occurrences(db, term.academic_year_id, target_date, day_of_week, time_slot):
+        if curator_group_id == group_id:
+            return {"plans": [], "teachers": [], "rooms": []}
+        if hour.teacher_id:
+            curator_teachers.add(hour.teacher_id)
+        if hour.room and hour.room.strip() != "Без кабинета":
+            room_name = hour.room.strip()
+            room_occupancy[room_name] = room_occupancy.get(room_name, 0) + 1
     working_teacher_ids = {
         teacher.id for teacher in db.query(models.Teacher).filter_by(is_active=True).all()
         if teacher.id not in curator_teachers and teacher_works_on_day(teacher, day_of_week)

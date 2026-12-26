@@ -38,6 +38,55 @@ function calendarResponses(defaultSlots, lessons = [], requests = []) {
 
 const firstDaySlots = window => [...window.document.querySelectorAll('.schedule-grid > div:first-child [data-slot]')];
 
+test('switching groups clears curator overrides and discards older responses, even after returning to a group', async t => {
+  const pending = new Map();
+  let delayOverrides = false;
+  const fallback = calendarResponses(12);
+  const hidden = {group_id: 11, curator_hour_id: 31, schedule_date: '2020-09-07', is_hidden: true};
+  const window = openPage(t, 'index', async url => {
+    if (url === '/groups/?academic_year_id=8') return reply([{ id: 11, number: 345 }, { id: 12, number: 346 }]);
+    if (url.startsWith('/group-terms/')) return reply([11, 12].map(group => ({
+      id: group + 10, group_id: group, name: 'Семестр', start_week: 1, weeks: 2,
+      start_date: '2020-09-07', end_date: '2020-09-20',
+    })));
+    if (url === '/curator-hours/?include_group_hours=true') return reply([
+      {id: 31, day_of_week: 1, time_slot: 2, duration: 1, hour_type: 'curator'},
+      {id: 32, group_id: 12, day_of_week: 1, time_slot: 3, duration: 1, hour_type: 'information'},
+    ]);
+    if (url.startsWith('/group-curator-hour-overrides/')) {
+      const id = Number(url.split('=').at(-1));
+      if (!delayOverrides) return reply(id === 11 ? [hidden] : []);
+      if (!pending.has(id)) pending.set(id, []);
+      return new Promise(resolve => pending.get(id).push(data => resolve(reply(data))));
+    }
+    return fallback(url);
+  });
+  const group = window.document.querySelector('.schedule-toolbar__group select');
+  const chooseGroup = async id => {
+    group.value = String(id);
+    group.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait();
+  };
+  const slot = number => firstDaySlots(window)[number - 1].textContent;
+  await wait();
+  assert.match(slot(2), /час удалён/);
+  assert.doesNotMatch(slot(3), /Информационный час/);
+  delayOverrides = true;
+  await chooseGroup(12);
+  assert.match(slot(2), /Кураторский час/);
+  assert.match(slot(3), /Информационный час/);
+  await chooseGroup(11);
+  await chooseGroup(12);
+  pending.get(12)[1]([]);
+  await wait();
+  pending.get(11)[0]([hidden]);
+  pending.get(12)[0]([{...hidden, group_id: 12}]);
+  await wait();
+  assert.match(slot(2), /Кураторский час/);
+  assert.doesNotMatch(slot(2), /час удалён/);
+  assert.match(slot(3), /Информационный час/);
+});
+
 test('the main grid adds and remembers one editable slot at a time through slot 30', async t => {
   const requests = [];
   const window = openPage(t, 'index', calendarResponses(12, [], requests));
