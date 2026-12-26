@@ -2701,6 +2701,107 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(saved_override.schedule_date, date(2026, 9, 1))
         self.assertTrue(saved_override.is_hidden)
 
+    def test_curator_hour_changes_reject_existing_lessons_without_changing_the_schedule(self):
+        item = self.fixture()
+        common_path = "/curator-hours/common"
+        original = {"day_of_week": 2, "time_slot": 5}
+        saved = self.client.put(common_path, json=[original]).json()
+        lesson = self.client.post("/schedule/", json={
+            "group_id": item.group.id, "term_id": item.term.id, "plan_id": item.plan.id,
+            "week_number": 1, "day_of_week": 2, "time_slot": 4,
+            "subject_name": item.plan.subject_name, "teacher_id": item.teacher.id, "room_name": item.room.name,
+        })
+        self.assertEqual(lesson.status_code, 200, lesson.text)
+        legacy = models.ScheduleEntry(
+            group_id=item.group.id, term_id=item.term.id, week_number=1,
+            day_of_week=4, time_slot=7, subject_name=item.plan.subject_name,
+            teacher_id=item.teacher.id, room_name=item.room.name,
+        )
+        self.db.add(legacy)
+        self.db.commit()
+
+        rejected = self.client.put(common_path, json=[original, {"day_of_week": 2, "time_slot": 3, "duration": 2}])
+        self.assertEqual(rejected.status_code, 409, rejected.text)
+        self.assertIn("345", rejected.json()["detail"])
+        self.assertIn("01.09.2026", rejected.json()["detail"])
+        self.assertIn("№4", rejected.json()["detail"])
+        legacy_slot = {"day_of_week": 4, "time_slot": 7}
+        self.assertEqual(self.client.post("/curator-hours/", json=legacy_slot).status_code, 409)
+
+        individual = {**legacy_slot, "time_slot": 6, "group_id": item.group.id,
+                      "teacher_id": item.teacher.id, "room_name": item.room.name}
+        created = self.client.post("/curator-hours/", json=individual)
+        self.assertEqual(created.status_code, 200, created.text)
+        hour_id = created.json()["id"]
+        self.assertEqual(self.client.put(f"/curator-hours/{hour_id}", json={**individual, **legacy_slot}).status_code, 409)
+        self.assertEqual(self.client.get("/curator-hours/").json(), saved)
+        self.assertEqual(self.db.get(models.CuratorHour, hour_id).time_slot, 6)
+        self.assertEqual({row.id for row in self.db.query(models.ScheduleEntry)}, {lesson.json()["id"], legacy.id})
+
+    def test_individual_hours_render_in_both_pdf_exports_and_semester_with_slot_precedence(self):
+        item = self.fixture()
+        other = models.Group(number=346, curator_teacher_id=item.teacher.id)
+        self.db.add(other)
+        self.db.flush()
+        self.db.add(models.GroupTerm(
+            group_id=other.id, academic_year_id=item.year.id, term_number=1, name="Семестр",
+            start_week=1, weeks=1, start_date=item.term.start_date, end_date=item.term.end_date,
+        ))
+        self.db.commit()
+        info = self.client.post("/curator-hours/", json={
+            "group_id": item.group.id, "day_of_week": 2, "time_slot": 5, "duration": 2,
+            "teacher_id": item.teacher.id, "room_name": item.room.name, "hour_type": "information",
+        })
+        self.assertEqual(info.status_code, 200, info.text)
+        self.assertEqual(self.client.put("/curator-hours/common", json=[
+            {"day_of_week": 2, "time_slot": 4, "duration": 2},
+        ]).status_code, 200)
+        self.assertNotIn(info.json(), self.client.get("/curator-hours/").json())
+        self.assertIn(info.json(), self.client.get("/curator-hours/?include_group_hours=true").json())
+
+        params = {"day": 2, "week_number": 1, "academic_year_id": item.year.id}
+        for path, repetitions in (("/export/schedule.pdf", 1), ("/export/teachers.pdf", 2)):
+            with self.subTest(path=path):
+                result = self.client.get(path, params=params)
+                self.assertEqual(result.status_code, 200)
+                output = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(result.content)).pages)
+                self.assertEqual("".join(output.split()).count("Информационныйчас"), repetitions, output)
+                self.assertIn("345", output)
+                self.assertIn("101", output)
+
+        report = self.client.post("/export/semester-schedule", json={
+            "academic_year_id": item.year.id, "groups": [345, 346],
+            "start_date": "2026-09-01", "end_date": "2026-09-01",
+        })
+        self.assertEqual(report.status_code, 200, report.text)
+        for cell, expected in zip(report.json()[0]["days"][0]["cells"], (
+            [(4, "Кураторский час"), (5, "Информационный час"), (6, "Информационный час")],
+            [(4, "Кураторский час"), (5, "Кураторский час")],
+        ), strict=True):
+            self.assertEqual([(lesson["slot"], lesson["subject"]) for lesson in cell["lessons"]], expected)
+        workload = self.client.get("/teachers-workload/week", params={"week_start": "2026-08-31"}).json()
+        self.assertEqual(next(row for row in workload if row["id"] == item.teacher.id)["curator_hours"], 4)
+
+        hidden = self.client.put(
+            f"/group-curator-hour-overrides/{item.group.id}/{info.json()['id']}",
+            params={"academic_year_id": item.year.id},
+            json={"schedule_date": "2026-09-01", "is_hidden": True},
+        )
+        self.assertEqual(hidden.status_code, 200, hidden.text)
+        lesson = self.client.post("/schedule/", json={
+            "group_id": item.group.id, "term_id": item.term.id, "plan_id": item.plan.id,
+            "week_number": 1, "day_of_week": 2, "time_slot": 6,
+            "subject_name": item.plan.subject_name, "teacher_id": item.teacher.id, "room_name": item.room.name,
+        })
+        self.assertEqual(lesson.status_code, 200, lesson.text)
+        restore = self.client.put(
+            f"/group-curator-hour-overrides/{item.group.id}/{info.json()['id']}",
+            params={"academic_year_id": item.year.id},
+            json={"schedule_date": "2026-09-01", "is_hidden": False},
+        )
+        self.assertEqual(restore.status_code, 409, restore.text)
+        self.assertTrue(self.db.get(models.GroupCuratorHourOverride, hidden.json()["id"]).is_hidden)
+
     def test_term_only_lessons_block_calendar_changes_and_curator_overrides(self):
         item = self.fixture()
         other = models.Group(number=711)
