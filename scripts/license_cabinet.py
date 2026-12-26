@@ -113,7 +113,9 @@ table{{width:100%;border-collapse:collapse}} td{{border-top:1px solid #ddd}} .hi
         return HTMLResponse(html, status_code=status, headers={
             "Cache-Control": "no-store",
             "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
-            "Referrer-Policy": "no-referrer",
+            # Browsers send a null Origin for a form POST under no-referrer.
+            # Keep the origin available for same-origin submissions only.
+            "Referrer-Policy": "same-origin",
         })
 
     @app.get("/")

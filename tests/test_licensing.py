@@ -54,6 +54,7 @@ def test_issuer_is_local_authenticated_and_csrf_protected(tmp_path):
         assert client.get("/").status_code == 401
         auth = ("issuer", "temporary-password")
         page = client.get("/", auth=auth)
+        assert page.headers["referrer-policy"] == "same-origin"
         csrf = re.search(r'name="csrf" value="([^"]+)"', page.text)[1]
         data = {"csrf": csrf, "label": "<Тест>", "installation": "a" * 32,
                 "valid_through": (datetime.now(timezone.utc).date() + timedelta(days=1)).isoformat()}
