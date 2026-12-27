@@ -43,8 +43,6 @@ def scheduled_week_workload(db, week_start, academic_year_id=None):
     for weekday in schedule.weekdays:
         day = week_start + timedelta(days=weekday - 1)
         for group in groups:
-            if day.weekday() == 5 and not group.has_saturday:
-                continue
             occurrences = tuple(schedule.for_group(group, weekday, day))
             if not occurrences:
                 continue

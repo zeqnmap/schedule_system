@@ -290,8 +290,7 @@ def make_model(db, week, groups, teachers, rooms, demands, course_plans, strict_
             day = weekday - 1
             occurrence_date = calendar_date_for_slot(year, week, day)
             if (
-                (weekday == 6 and not group.has_saturday)
-                or not term.start_date
+                not term.start_date
                 or not term.end_date
                 or occurrence_date < term.start_date
                 or occurrence_date > term.end_date

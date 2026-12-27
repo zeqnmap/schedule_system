@@ -1,5 +1,6 @@
 """Curator hours and group-specific overrides."""
 
+from collections import Counter
 from datetime import date
 from typing import List, Optional
 
@@ -201,7 +202,19 @@ def _slot_positions(slot):
     return {(slot.day_of_week, number) for number in range(slot.time_slot, slot.time_slot + slot.duration)}
 
 
-def _check_scheduled_lessons(db: Session, positions, group_id=None):
+def _validate_assignment(db: Session, group_id, teacher_id, room_name):
+    if group_id is not None:
+        if db.get(models.Group, group_id) is None:
+            raise HTTPException(status_code=404, detail="Группа не найдена")
+        if teacher_id is None:
+            raise HTTPException(status_code=400, detail="Для группового кураторского часа выберите куратора")
+        if not room_name:
+            raise HTTPException(status_code=400, detail="Для группового кураторского часа выберите кабинет")
+    if teacher_id is not None and db.get(models.Teacher, teacher_id) is None:
+        raise HTTPException(status_code=404, detail="Преподаватель не найден")
+
+
+def _check_scheduled_lessons(db: Session, positions, group_id=None, teacher_id=None, room_name=None):
     entry, year, term, group = models.ScheduleEntry, models.AcademicYear, models.GroupTerm, models.Group
     query = (db.query(entry, year, group.number)
              .join(group, entry.group_id == group.id)
@@ -209,19 +222,42 @@ def _check_scheduled_lessons(db: Session, positions, group_id=None):
              .outerjoin(year, year.id == func.coalesce(entry.academic_year_id, term.academic_year_id))
              .filter(entry.time_slot.in_({slot for _, slot in positions})))
     if group_id is not None:
-        query = query.filter(entry.group_id == group_id)
+        conditions = [entry.group_id == group_id]
+        if teacher_id is not None:
+            conditions.extend([entry.teacher_id == teacher_id, entry.teacher2_id == teacher_id])
+        if room_name and room_name != "Без кабинета":
+            conditions.extend([func.trim(entry.room_name) == room_name, func.trim(entry.room2_name) == room_name])
+        query = query.filter(or_(*conditions))
+    target_group = db.get(group, group_id) if group_id is not None else None
+    room = db.query(models.Room).filter_by(name=room_name).first() if room_name and room_name != "Без кабинета" else None
+    capacity = max(1, room.max_simultaneous_groups or 1) if room else 1
+    room_use = Counter()
     for lesson, lesson_year, number in query:
         target_date = schedule_entry_date(lesson, lesson_year)
         weekday = target_date.isoweekday() if target_date else lesson.day_of_week
         if (weekday, lesson.time_slot) not in positions:
             continue
-        if target_date and not group_has_classes_on_date(db, lesson.group_id, lesson_year.id if lesson_year else None, target_date):
+        year_id = lesson_year.id if lesson_year else None
+        if target_date and not group_has_classes_on_date(db, lesson.group_id, year_id, target_date):
+            continue
+        if target_group is not None and (
+            (weekday == 6 and not target_group.has_saturday)
+            or not group_has_classes_on_date(db, target_group.id, year_id, target_date)
+        ):
             continue
         date_label = f" {target_date:%d.%m.%Y}" if target_date else ""
-        raise HTTPException(status_code=409, detail=(
-            f"У группы {number}{date_label} на уроке №{lesson.time_slot} уже есть занятие. "
-            "Выберите свободный слот для кураторского или информационного часа."
-        ))
+        message = None
+        if group_id is None or group_id == lesson.group_id:
+            message = f"У группы {number}{date_label} на уроке №{lesson.time_slot} уже есть занятие."
+        elif teacher_id is not None and teacher_id in (lesson.teacher_id, lesson.teacher2_id):
+            message = f"Преподаватель{date_label} на уроке №{lesson.time_slot} уже занят у группы {number}."
+        elif room_name and room_name != "Без кабинета" and room_name in entry_room_names(lesson):
+            key = year_id, target_date or (lesson.week_number, weekday), lesson.time_slot
+            room_use[key] += 1
+            if room_use[key] >= capacity:
+                message = f"Кабинет{date_label} на уроке №{lesson.time_slot} уже занят."
+        if message:
+            raise HTTPException(status_code=409, detail=message + " Выберите свободный слот для кураторского или информационного часа.")
 
 
 @router.put("/curator-hours/common", response_model=List[schemas.CuratorHourOut])
@@ -277,12 +313,8 @@ def create_curator_hour(data: schemas.CuratorHourCreate, _: models.User = Depend
     db.connection().execute(text("BEGIN IMMEDIATE"))
     group_id = data.group_id or None
     is_common = group_id is None
-    if not is_common and not db.query(models.Group).filter_by(id=group_id).first():
-        raise HTTPException(status_code=404, detail="Группа не найдена")
-    if not is_common and data.teacher_id is None:
-        raise HTTPException(status_code=400, detail="Для группового кураторского часа выберите куратора")
-    if not is_common and not (data.room_name or "").strip():
-        raise HTTPException(status_code=400, detail="Для группового кураторского часа выберите кабинет")
+    room_name = (data.room_name or "").strip()
+    _validate_assignment(db, group_id, data.teacher_id, room_name)
     for slot in range(data.time_slot, data.time_slot + data.duration):
         exists = db.query(models.CuratorHour).filter(
             common_curator_hour_filter() if is_common else or_(common_curator_hour_filter(), models.CuratorHour.group_id == group_id),
@@ -306,7 +338,7 @@ def create_curator_hour(data: schemas.CuratorHourCreate, _: models.User = Depend
                 raise HTTPException(status_code=409, detail="Этот куратор уже занят в это время")
             if any(item.room_name and data.room_name and item.room_name.strip() == data.room_name.strip() for item in same_time):
                 raise HTTPException(status_code=409, detail="Этот кабинет уже занят кураторским часом")
-    _check_scheduled_lessons(db, _slot_positions(data), group_id)
+    _check_scheduled_lessons(db, _slot_positions(data), group_id, data.teacher_id, room_name)
     payload = data.model_dump(exclude={"group_id"})
     if payload.get("room_name"):
         payload["room_name"] = payload["room_name"].strip()
@@ -324,8 +356,8 @@ def update_curator_hour(item_id: int, data: schemas.CuratorHourCreate, _: models
     _validate_slot(data)
     group_id = (data.group_id if data.group_id is not None else item.group_id) or None
     is_common = group_id is None
-    if not is_common and (data.teacher_id is None or not (data.room_name or "").strip()):
-        raise HTTPException(status_code=400, detail="Для группового кураторского часа выберите куратора и кабинет")
+    room_name = (data.room_name or "").strip()
+    _validate_assignment(db, group_id, data.teacher_id, room_name)
     for slot in range(data.time_slot, data.time_slot + data.duration):
         exists = db.query(models.CuratorHour).filter(
             models.CuratorHour.id != item_id,
@@ -350,8 +382,10 @@ def update_curator_hour(item_id: int, data: schemas.CuratorHourCreate, _: models
                 raise HTTPException(status_code=409, detail="Этот куратор уже занят в это время")
             if any(other.room_name and data.room_name and other.room_name.strip() == data.room_name.strip() for other in same_time):
                 raise HTTPException(status_code=409, detail="Этот кабинет уже занят кураторским часом")
-    if item.group_id != group_id or _slot_positions(item) != _slot_positions(data):
-        _check_scheduled_lessons(db, _slot_positions(data), group_id)
+    if (item.group_id, _slot_positions(item), item.teacher_id, (item.room_name or "").strip()) != (
+        group_id, _slot_positions(data), data.teacher_id, room_name,
+    ):
+        _check_scheduled_lessons(db, _slot_positions(data), group_id, data.teacher_id, room_name)
     for key, value in data.model_dump(exclude={"group_id"}).items():
         setattr(item, key, value.strip() if key == "room_name" and value else value)
     item.group_id = group_id

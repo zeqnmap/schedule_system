@@ -39,6 +39,8 @@ class CuratorSchedule:
         }
 
     def for_group(self, group, weekday, target_date):
+        if weekday == 6 and not group.has_saturday:
+            return
         individual = self.hours.get((group.id, weekday), ())
         common = self.hours.get((None, weekday), ())
         reserved = set()

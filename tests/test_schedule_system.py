@@ -2802,6 +2802,91 @@ class ScheduleSystemTests(unittest.TestCase):
         self.assertEqual(restore.status_code, 409, restore.text)
         self.assertTrue(self.db.get(models.GroupCuratorHourOverride, hidden.json()["id"]).is_hidden)
 
+    def test_curator_hours_follow_the_groups_saturday_setting_in_all_exports(self):
+        item = self.fixture()
+        selected = {"day": 6, "week_number": 1, "academic_year_id": item.year.id}
+        semester = {"academic_year_id": item.year.id, "groups": [item.group.number],
+                    "start_date": "2026-09-05", "end_date": "2026-09-05"}
+        response = self.client.post("/curator-hours/", json={
+            "group_id": item.group.id, "day_of_week": 6, "time_slot": 4,
+            "teacher_id": item.teacher.id, "room_name": item.room.name, "hour_type": "information",
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+
+        for enabled in (False, True):
+            item.group.has_saturday = enabled
+            self.db.commit()
+            with self.subTest(saturday=enabled):
+                for path in ("/export/schedule.pdf", "/export/teachers.pdf"):
+                    response = self.client.get(path, params=selected)
+                    self.assertEqual(response.status_code, 200)
+                    output = "".join("".join(page.extract_text().split())
+                                     for page in PdfReader(io.BytesIO(response.content)).pages)
+                    self.assertEqual("Информационныйчас" in output, enabled)
+                report = self.client.post("/export/semester-schedule", json=semester)
+                self.assertEqual(report.status_code, 200 if enabled else 404)
+                if enabled:
+                    self.assertEqual(report.json()[0]["days"][0]["cells"][0]["lessons"][0]["slot"], 4)
+
+    def test_individual_curator_hours_check_regular_lessons_in_other_groups(self):
+        item = self.fixture()
+        other = models.Group(number=346)
+        free_teacher = models.Teacher(name="Другой преподаватель")
+        free_room = models.Room(name="102")
+        self.db.add_all([other, free_teacher, free_room])
+        self.db.flush()
+        self.db.add(models.GroupTerm(
+            group_id=other.id, academic_year_id=item.year.id, term_number=1, name="Семестр",
+            start_week=1, weeks=1, start_date=item.term.start_date, end_date=item.term.end_date,
+        ))
+        self.db.commit()
+        lesson = self.client.post("/schedule/", json={
+            "group_id": item.group.id, "term_id": item.term.id, "plan_id": item.plan.id,
+            "week_number": 1, "day_of_week": 2, "time_slot": 4,
+            "subject_name": item.plan.subject_name, "teacher_id": item.teacher.id, "room_name": item.room.name,
+        })
+        self.assertEqual(lesson.status_code, 200, lesson.text)
+
+        hour = {"group_id": other.id, "day_of_week": 2, "time_slot": 4,
+                "teacher_id": free_teacher.id, "room_name": free_room.name}
+        cases = (
+            ({"teacher_id": item.teacher.id}, "Преподаватель"),
+            ({"room_name": item.room.name}, "Кабинет"),
+        )
+        for change, message in cases:
+            response = self.client.post("/curator-hours/", json={**hour, **change})
+            self.assertEqual(response.status_code, 409, response.text)
+            self.assertIn(message, response.json()["detail"])
+
+        created = self.client.post("/curator-hours/", json=hour)
+        self.assertEqual(created.status_code, 200, created.text)
+        path = f"/curator-hours/{created.json()['id']}"
+        for method, url in (("POST", "/curator-hours/"), ("PUT", path)):
+            for change in ({"group_id": 10000}, {"teacher_id": 10000}):
+                response = self.client.request(method, url, json={**hour, **change})
+                self.assertEqual(response.status_code, 404, response.text)
+            for change in ({"teacher_id": None}, {"room_name": ""}):
+                response = self.client.request(method, url, json={**hour, **change})
+                self.assertEqual(response.status_code, 400, response.text)
+        for change, message in cases:
+            response = self.client.put(path, json={**hour, **change})
+            self.assertEqual(response.status_code, 409, response.text)
+            self.assertIn(message, response.json()["detail"])
+
+        availability = self.client.get("/schedule/available-options", params={
+            "group_id": item.group.id, "term_id": item.term.id, "week_number": 1,
+            "day_of_week": 2, "time_slot": 4, "exclude_entry_id": lesson.json()["id"],
+        }).json()
+        self.assertNotIn(free_teacher.id, availability["teachers"])
+        self.assertNotIn(free_room.name, availability["rooms"])
+        item.room.max_simultaneous_groups = 2
+        self.db.commit()
+        self.assertEqual(self.client.put(path, json={**hour, "room_name": item.room.name}).status_code, 200)
+        item.term.is_active = False
+        self.db.commit()
+        self.assertEqual(self.client.put(path, json={**hour, "teacher_id": item.teacher.id}).status_code, 200)
+        self.assertEqual(self.db.query(models.ScheduleEntry).count(), 1)
+
     def test_term_only_lessons_block_calendar_changes_and_curator_overrides(self):
         item = self.fixture()
         other = models.Group(number=711)
