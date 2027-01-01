@@ -62,19 +62,22 @@ async def application_lifespan(app: FastAPI):
         yield
 
 
+def create_initial_owner(db, login: str, password: str) -> None:
+    login = login.strip()
+    if not login or len(login) > 256:
+        raise RuntimeError("Укажите ADMIN_LOGIN длиной от 1 до 256 символов.")
+    if not is_bootstrap_password_configured(password) or len(password) > 1024:
+        raise RuntimeError("Для создания первого владельца задайте собственный ADMIN_PASSWORD (до 1024 символов).")
+    db.add(models.User(
+        login=login,
+        password_hash=hash_password(password),
+        role=OWNER_ROLE,
+        is_admin=True,
+    ))
+    db.commit()
+
+
 def bootstrap_admin():
-    db = database.SessionLocal()
-    try:
+    with database.SessionLocal() as db:
         if db.query(models.User).count() == 0:
-            password = os.getenv("ADMIN_PASSWORD", "")
-            if not is_bootstrap_password_configured(password):
-                raise RuntimeError("Для создания первого владельца задайте собственный ADMIN_PASSWORD.")
-            db.add(models.User(
-                login=os.getenv("ADMIN_LOGIN", "admin").strip(),
-                password_hash=hash_password(password),
-                role=OWNER_ROLE,
-                is_admin=True,
-            ))
-            db.commit()
-    finally:
-        db.close()
+            create_initial_owner(db, os.getenv("ADMIN_LOGIN", "admin"), os.getenv("ADMIN_PASSWORD", ""))
